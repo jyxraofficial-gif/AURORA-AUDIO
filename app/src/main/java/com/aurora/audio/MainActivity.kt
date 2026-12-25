@@ -65,6 +65,17 @@ data class Playlist(
     val songUris: List<String>
 )
 
+private fun MediaItem.toSong(): Song {
+    val metadata = mediaMetadata
+    return Song(
+        title = metadata.title?.toString()?.takeIf { it.isNotBlank() } ?: "Unknown title",
+        artist = metadata.artist?.toString()?.takeIf { it.isNotBlank() } ?: "Unknown artist",
+        album = metadata.albumTitle?.toString()?.takeIf { it.isNotBlank() } ?: "Unknown album",
+        uri = localConfiguration?.uri?.toString() ?: mediaId,
+        artworkUri = metadata.artworkUri?.toString()
+    )
+}
+
 private fun Song.toMediaItem(): MediaItem = MediaItem.Builder()
     .setMediaId(uri)
     .setUri(uri)
@@ -522,6 +533,14 @@ private fun AuroraAudioContent(player: MediaController) {
         repeatMode = player.repeatMode
         isPlaying = player.isPlaying
         currentIndex = player.currentMediaItemIndex
+        // Rebuild the UI queue from the service-owned player after Activity recreation.
+        // Playback can continue in the MediaSessionService while this screen is destroyed.
+        val restoredQueue = (0 until player.mediaItemCount).map { index ->
+            player.getMediaItemAt(index).toSong()
+        }
+        if (restoredQueue.isNotEmpty()) {
+            playbackQueue = restoredQueue
+        }
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
@@ -540,6 +559,11 @@ private fun AuroraAudioContent(player: MediaController) {
                 reason: Int
             ) {
                 currentIndex = player.currentMediaItemIndex
+                if (playbackQueue.isEmpty() && player.mediaItemCount > 0) {
+                    playbackQueue = (0 until player.mediaItemCount).map { index ->
+                        player.getMediaItemAt(index).toSong()
+                    }
+                }
             }
         }
 
