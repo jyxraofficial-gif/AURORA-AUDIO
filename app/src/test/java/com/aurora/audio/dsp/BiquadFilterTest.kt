@@ -236,6 +236,41 @@ class BiquadFilterTest {
 
 
     @Test
+    fun frequenciesAboveUsableNyquistAreBypassed() {
+        val sampleRate = 16000
+        val frequency = 7600.0
+        val filter = BiquadFilter()
+
+        // 16 kHz is not reproducible in a 16 kHz stream. It must not be
+        // clamped to 7.6 kHz and boost a different, audible frequency.
+        filter.configure(
+            sampleRate = sampleRate,
+            frequency = 16000f,
+            gainDb = 12f,
+            q = 4.318f,
+            type = BiquadType.PEAKING
+        )
+
+        var sumSquares = 0.0
+        var count = 0
+        repeat(sampleRate * 2) { index ->
+            val input = kotlin.math.sin(
+                2.0 * Math.PI * frequency * index / sampleRate
+            ).toFloat()
+            val output = filter.process(input)
+            assertTrue(output.isFinite())
+            if (index >= sampleRate) {
+                sumSquares += output.toDouble() * output
+                count++
+            }
+        }
+
+        val outputRms = kotlin.math.sqrt(sumSquares / count)
+        val inputRms = 1.0 / kotlin.math.sqrt(2.0)
+        assertEquals("Out-of-range EQ bands must be bypassed", inputRms, outputRms, 0.001)
+    }
+
+    @Test
     fun extremeConfigurationsRemainStableOverLongSignal() {
         val sampleRate = 48000
         val types = BiquadType.values()
