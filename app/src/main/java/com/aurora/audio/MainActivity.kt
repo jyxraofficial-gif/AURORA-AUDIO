@@ -654,20 +654,29 @@ private fun AuroraAudioContent(player: MediaController) {
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TextButton(onClick = { returnToPlayerOnBack = true; showPlayer = false }) {
-                            Text("⌄  LIBRARY", color = Accent)
+                        TextButton(
+                            onClick = { returnToPlayerOnBack = true; showPlayer = false },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+                        ) {
+                            Text("⌄ LIBRARY", color = Accent, maxLines = 1)
                         }
-
-                        Spacer(Modifier.weight(1f))
-
-                        TextButton(onClick = { showAudioStudio = !showAudioStudio; showQueue = false }) {
-                            Text("AUDIO STUDIO", color = Accent)
+                        TextButton(
+                            onClick = { showAudioStudio = !showAudioStudio; showQueue = false },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+                        ) {
+                            Text("AUDIO STUDIO", color = Accent, maxLines = 1)
                         }
-
-                        TextButton(onClick = { showQueue = !showQueue; showAudioStudio = false }) {
-                            Text("QUEUE", color = Accent)
+                        TextButton(
+                            onClick = { showQueue = !showQueue; showAudioStudio = false },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+                        ) {
+                            Text("QUEUE", color = Accent, maxLines = 1)
                         }
                     }
 
@@ -979,55 +988,53 @@ private fun AuroraAudioContent(player: MediaController) {
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            TextButton(
+                            IconButton(
                                 onClick = {
                                     shuffle = !shuffle
                                     player.shuffleModeEnabled = shuffle
-                                }
+                                },
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Text(
-                                    if (shuffle) "🔀 ON" else "🔀",
-                                    color = if (shuffle) Accent else Muted
+                                    "🔀",
+                                    color = if (shuffle) Accent else Muted,
+                                    style = MaterialTheme.typography.titleLarge
                                 )
                             }
-
-                            TextButton(
-                                onClick = { player.seekToPreviousMediaItem() }
+                            IconButton(
+                                onClick = { player.seekToPreviousMediaItem() },
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Text("⏮", color = Color.White,
-                                    style = MaterialTheme.typography.headlineMedium)
+                                    style = MaterialTheme.typography.titleLarge)
                             }
-
                             Button(
                                 onClick = {
                                     if (player.isPlaying) player.pause()
                                     else player.play()
                                 },
-                                modifier = Modifier.size(76.dp),
+                                modifier = Modifier.size(64.dp),
                                 shape = RoundedCornerShape(50.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Accent
-                                ),
+                                colors = ButtonDefaults.buttonColors(containerColor = Accent),
                                 contentPadding = PaddingValues(0.dp)
                             ) {
                                 Text(
                                     if (isPlaying) "Ⅱ" else "▶",
                                     color = Background,
-                                    style = MaterialTheme.typography.headlineLarge
+                                    style = MaterialTheme.typography.headlineMedium
                                 )
                             }
-
-                            TextButton(
-                                onClick = { player.seekToNextMediaItem() }
+                            IconButton(
+                                onClick = { player.seekToNextMediaItem() },
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Text("⏭", color = Color.White,
-                                    style = MaterialTheme.typography.headlineMedium)
+                                    style = MaterialTheme.typography.titleLarge)
                             }
-
-                            TextButton(
+                            IconButton(
                                 onClick = {
                                     repeatMode = when (repeatMode) {
                                         Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
@@ -1035,7 +1042,8 @@ private fun AuroraAudioContent(player: MediaController) {
                                         else -> Player.REPEAT_MODE_OFF
                                     }
                                     player.repeatMode = repeatMode
-                                }
+                                },
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Text(
                                     when (repeatMode) {
@@ -1043,8 +1051,8 @@ private fun AuroraAudioContent(player: MediaController) {
                                         Player.REPEAT_MODE_ONE -> "🔂"
                                         else -> "↻"
                                     },
-                                    color = if (repeatMode == Player.REPEAT_MODE_OFF)
-                                        Muted else Accent
+                                    color = if (repeatMode == Player.REPEAT_MODE_OFF) Muted else Accent,
+                                    style = MaterialTheme.typography.titleLarge
                                 )
                             }
                         }
@@ -1132,9 +1140,10 @@ private fun AuroraAudioContent(player: MediaController) {
 
                         Spacer(Modifier.height(12.dp))
 
-                        TabRow(
+                        ScrollableTabRow(
                             selectedTabIndex = listOf("Songs", "Albums", "Artists", "Favourites", "Playlists")
-                                .indexOf(libraryTab)
+                                .indexOf(libraryTab),
+                            edgePadding = 8.dp
                         ) {
                             listOf("Songs", "Albums", "Artists", "Favourites", "Playlists").forEach { tab ->
                                 Tab(
@@ -1222,16 +1231,18 @@ private fun AuroraAudioContent(player: MediaController) {
                                                 onClick = {
                                                     playlistToRename = playlist.name
                                                     newPlaylistName = playlist.name
-                                                }
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                                             ) {
-                                                Text("EDIT", color = Accent)
+                                                Text("EDIT", color = Accent, maxLines = 1)
                                             }
                                             TextButton(
                                                 onClick = {
                                                     playlistToDelete = playlist.name
-                                                }
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                                             ) {
-                                                Text("DELETE", color = Color(0xFFFF7777))
+                                                Text("DELETE", color = Color(0xFFFF7777), maxLines = 1)
                                             }
                                         }
                                         HorizontalDivider(color = Panel)
