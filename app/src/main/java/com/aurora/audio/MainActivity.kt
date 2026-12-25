@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import com.aurora.audio.dsp.AuroraDspProcessor
+import com.aurora.audio.dsp.AuroraRenderersFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -208,8 +210,15 @@ fun AuroraAudioScreen() {
     var dragging by remember { mutableStateOf(false) }
     var sliderPosition by remember { mutableFloatStateOf(0f) }
 
+    val dspProcessor = remember {
+        AuroraDspProcessor()
+    }
+
     val player = remember {
-        ExoPlayer.Builder(context).build()
+        ExoPlayer.Builder(
+            context,
+            AuroraRenderersFactory(context, dspProcessor)
+        ).build()
     }
 
     DisposableEffect(player) {
