@@ -77,6 +77,7 @@ fun AuroraAudioScreen() {
     }
 
     var songs by remember { mutableStateOf<List<Song>>(emptyList()) }
+    var searchQuery by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var currentIndex by remember { mutableIntStateOf(-1) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -509,12 +510,31 @@ fun AuroraAudioScreen() {
                             color = Color.White
                         )
                     } else {
-                        Text("${songs.size} songs found", color = Accent)
+                        val filteredSongs = songs.withIndex().filter { (_, song) ->
+                            song.title.contains(searchQuery, ignoreCase = true) ||
+                                song.artist.contains(searchQuery, ignoreCase = true) ||
+                                song.album.contains(searchQuery, ignoreCase = true)
+                        }
+
+                        Text("${filteredSongs.size} of ${songs.size} songs", color = Accent)
+
+                        Spacer(Modifier.height(12.dp))
+
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = { Text("Search songs, artists, albums") },
+                            singleLine = true
+                        )
 
                         Spacer(Modifier.height(12.dp))
 
                         LazyColumn {
-                            itemsIndexed(songs) { index, song ->
+                            itemsIndexed(filteredSongs) { _, indexedSong ->
+                                val index = indexedSong.index
+                                val song = indexedSong.value
+
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
