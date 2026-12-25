@@ -1,8 +1,8 @@
 package com.aurora.audio
 
-import android.content.Intent
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -24,6 +24,11 @@ class AuroraPlaybackService : MediaSessionService() {
             setAudioAttributes(AudioAttributes.DEFAULT, true)
             setHandleAudioBecomingNoisy(true)
             setWakeMode(C.WAKE_MODE_LOCAL)
+            addListener(object : Player.Listener {
+                override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                    AuroraDspRuntime.audioSessionId = audioSessionId
+                }
+            })
         }
 
         player = exoPlayer
@@ -35,11 +40,10 @@ class AuroraPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        mediaSession?.run {
-            player.release()
-            release()
-        }
+        AuroraDspRuntime.audioSessionId = 0
+        mediaSession?.release()
         mediaSession = null
+        player?.release()
         player = null
         super.onDestroy()
     }
