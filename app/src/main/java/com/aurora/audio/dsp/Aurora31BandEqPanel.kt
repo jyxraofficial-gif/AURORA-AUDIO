@@ -116,13 +116,19 @@ fun Aurora31BandEqPanel(
     fun applyPreset(preset: SavedEqPreset) {
         preamp = preset.preampDb
         gains = preset.gainsDb
+        engineEnabled = true
+        eqEnabled = true
         settings.update {
             it.copy(
+                enabled = true,
+                graphicEqEnabled = true,
                 preampDb = preset.preampDb,
                 bandGainsDb = preset.gainsDb
             )
         }
         preferences.edit()
+            .putBoolean("dsp_enabled", true)
+            .putBoolean("dsp_eq_enabled", true)
             .putFloat("dsp_preamp", preset.preampDb)
             .putString("dsp_bands", preset.gainsDb.joinToString(","))
             .apply()
