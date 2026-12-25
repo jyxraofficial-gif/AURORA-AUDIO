@@ -1,20 +1,31 @@
 package com.aurora.audio.dsp
 
 import androidx.media3.common.C
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.pow
 
-class AuroraDspProcessor : BaseAudioProcessor() {
+@OptIn(markerClass = [UnstableApi::class])
+class AuroraDspProcessor(
+    val settings: AuroraDspSettings = AuroraDspSettings()
+) : BaseAudioProcessor() {
 
-    @Volatile
-    var preampDb: Float = 0f
+    private val frequencies = floatArrayOf(
+        20f, 25f, 31.5f, 40f, 50f, 63f, 80f, 100f,
+        125f, 160f, 200f, 250f, 315f, 400f, 500f,
+        630f, 800f, 1000f, 1250f, 1600f, 2000f,
+        2500f, 3150f, 4000f, 5000f, 6300f,
+        8000f, 10000f, 12500f, 16000f, 20000f
+    )
 
-    @Volatile
-    var limiterEnabled: Boolean = true
-
-    private var gain = 1f
+    private var filters: Array<Array<BiquadFilter>> = emptyArray()
+    private var previousGains: List<Float>? = null
+    private var previousEqEnabled = false
+    private var sampleGain = 1f
 
     override fun onConfigure(
         inputAudioFormat: AudioProcessor.AudioFormat
@@ -27,53 +38,111 @@ class AuroraDspProcessor : BaseAudioProcessor() {
     }
 
     override fun onFlush() {
-        gain = Math.pow(10.0, preampDb.coerceIn(-24f, 12f) / 20.0).toFloat()
+        val channels = inputAudioFormat.channelCount
+        filters = Array(channels) {
+            Array(frequencies.size) { BiquadFilter() }
+        }
+        previousGains = null
+        previousEqEnabled = false
     }
 
-    override fun queueInput(inputBuffer: ByteBuffer) {
-        val encoding = inputAudioFormat.encoding
-        val bytes = inputBuffer.remaining()
-        val outputBuffer = replaceOutputBuffer(bytes)
-            .order(ByteOrder.nativeOrder())
+    private fun updateFilters(config: DspConfig) {
+        if (previousGains == config.bandGainsDb &&
+            previousEqEnabled == config.graphicEqEnabled
+        ) return
 
-        when (encoding) {
-            C.ENCODING_PCM_16BIT -> {
-                while (inputBuffer.remaining() >= 2) {
-                    val sample = inputBuffer.short / 32768f
-                    var processed = sample * gain
+        val rate = inputAudioFormat.sampleRate
 
-                    if (limiterEnabled) {
-                        processed = processed.coerceIn(-1f, 1f)
-                    }
-
-                    val result = (processed * 32767f)
-                        .toInt()
-                        .coerceIn(-32768, 32767)
-
-                    outputBuffer.putShort(result.toShort())
-                }
-            }
-
-            C.ENCODING_PCM_FLOAT -> {
-                while (inputBuffer.remaining() >= 4) {
-                    val sample = inputBuffer.float
-                    var processed = sample * gain
-
-                    if (limiterEnabled) {
-                        processed = processed.coerceIn(-1f, 1f)
-                    }
-
-                    outputBuffer.putFloat(processed)
-                }
+        for (channel in filters.indices) {
+            for (band in frequencies.indices) {
+                filters[channel][band].configure(
+                    sampleRate = rate,
+                    frequency = frequencies[band],
+                    gainDb = if (config.graphicEqEnabled) {
+                        config.bandGainsDb.getOrElse(band) { 0f }
+                    } else {
+                        0f
+                    },
+                    q = 4.318f,
+                    type = BiquadType.PEAKING
+                )
             }
         }
 
-        inputBuffer.position(inputBuffer.limit())
-        outputBuffer.flip()
+        previousGains = config.bandGainsDb
+        previousEqEnabled = config.graphicEqEnabled
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val config = settings.snapshot()
+        val encoding = inputAudioFormat.encoding
+        val channels = inputAudioFormat.channelCount
+
+        if (config.enabled) {
+            updateFilters(config)
+        }
+
+        sampleGain = if (config.enabled) {
+            10.0.pow(config.preampDb.coerceIn(-24f, 12f) / 20.0).toFloat()
+        } else {
+            1f
+        }
+
+        val output = replaceOutputBuffer(inputBuffer.remaining())
+            .order(ByteOrder.nativeOrder())
+
+        var sampleIndex = 0
+
+        while (inputBuffer.hasRemaining()) {
+            val channel = sampleIndex % channels
+            val input = when (encoding) {
+                C.ENCODING_PCM_16BIT -> inputBuffer.short / 32768f
+                C.ENCODING_PCM_FLOAT -> inputBuffer.float
+                else -> 0f
+            }
+
+            var processed = if (input.isFinite()) {
+                input * sampleGain
+            } else {
+                0f
+            }
+
+            if (!input.isFinite() || !processed.isFinite()) {
+                if (channel in filters.indices) {
+                    filters[channel].forEach { it.reset() }
+                }
+                processed = 0f
+            } else if (config.enabled && config.graphicEqEnabled) {
+                for (filter in filters[channel]) {
+                    processed = filter.process(processed)
+                }
+            }
+
+            if (!processed.isFinite()) {
+                processed = 0f
+            }
+
+            if (config.enabled && config.limiterEnabled) {
+                processed = processed.coerceIn(-1f, 1f)
+            }
+
+            when (encoding) {
+                C.ENCODING_PCM_16BIT -> {
+                    val result = (processed * 32768f)
+                        .toInt().coerceIn(-32768, 32767)
+                    output.putShort(result.toShort())
+                }
+                C.ENCODING_PCM_FLOAT -> output.putFloat(processed)
+                else -> Unit // Unsupported encodings are rejected by onConfigure().
+            }
+
+            sampleIndex++
+        }
+
+        output.flip()
     }
 
     fun updatePreamp(valueDb: Float) {
-        preampDb = valueDb.coerceIn(-24f, 12f)
-        gain = Math.pow(10.0, preampDb / 20.0).toFloat()
+        settings.setPreamp(valueDb)
     }
 }
