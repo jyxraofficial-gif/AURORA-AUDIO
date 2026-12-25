@@ -111,6 +111,8 @@ fun Aurora31BandEqPanel(
     }
     var showSaveDialog by remember { mutableStateOf(false) }
     var newPresetName by remember { mutableStateOf("") }
+    var presetBeingRenamed by remember { mutableStateOf<String?>(null) }
+    var renamePresetValue by remember { mutableStateOf("") }
     var presetMessage by remember { mutableStateOf<String?>(null) }
 
     fun applyPreset(preset: SavedEqPreset) {
@@ -211,11 +213,19 @@ fun Aurora31BandEqPanel(
                 TextButton(onClick = { applyPreset(preset) }) {
                     Text(preset.name, color = Color(0xFF55C8FF))
                 }
-                TextButton(onClick = {
-                    customPresets = customPresets.filterNot { it.name == preset.name }
-                    writeCustomEqPresets(preferences, customPresets)
-                }) {
-                    Text("DELETE", color = Color(0xFFFF8A8A))
+                Row {
+                    TextButton(onClick = {
+                        presetBeingRenamed = preset.name
+                        renamePresetValue = preset.name
+                    }) {
+                        Text("RENAME", color = Color(0xFF9BA8C7))
+                    }
+                    TextButton(onClick = {
+                        customPresets = customPresets.filterNot { it.name == preset.name }
+                        writeCustomEqPresets(preferences, customPresets)
+                    }) {
+                        Text("DELETE", color = Color(0xFFFF8A8A))
+                    }
                 }
             }
         }
@@ -291,6 +301,47 @@ fun Aurora31BandEqPanel(
         ) {
             Text("RESET CUSTOM EQ", color = Color(0xFF55C8FF))
         }
+    }
+
+    presetBeingRenamed?.let { originalName ->
+        AlertDialog(
+            onDismissRequest = { presetBeingRenamed = null },
+            title = { Text("Rename EQ preset") },
+            text = {
+                OutlinedTextField(
+                    value = renamePresetValue,
+                    onValueChange = { renamePresetValue = it.take(32) },
+                    label = { Text("New preset name") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val name = renamePresetValue.trim()
+                        if (name.isNotBlank()) {
+                            val existing = customPresets.firstOrNull {
+                                it.name.equals(originalName, ignoreCase = true)
+                            }
+                            if (existing != null) {
+                                customPresets = (customPresets.filterNot {
+                                    it.name.equals(originalName, ignoreCase = true) ||
+                                        it.name.equals(name, ignoreCase = true)
+                                } + existing.copy(name = name)).takeLast(30)
+                                writeCustomEqPresets(preferences, customPresets)
+                                presetMessage = "Renamed preset to $name"
+                                presetBeingRenamed = null
+                            }
+                        }
+                    },
+                    enabled = renamePresetValue.isNotBlank() &&
+                        !renamePresetValue.trim().equals(originalName, ignoreCase = true)
+                ) { Text("RENAME") }
+            },
+            dismissButton = {
+                TextButton(onClick = { presetBeingRenamed = null }) { Text("CANCEL") }
+            }
+        )
     }
 
     if (showSaveDialog) {
