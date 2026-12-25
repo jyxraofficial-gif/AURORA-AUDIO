@@ -2,6 +2,7 @@ package com.aurora.audio
 
 import android.Manifest
 import android.content.ContentUris
+import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -76,10 +77,19 @@ fun AuroraAudioScreen() {
         )
     }
 
+    val preferences = remember {
+        context.getSharedPreferences("aurora_audio", Context.MODE_PRIVATE)
+    }
+
     var songs by remember { mutableStateOf<List<Song>>(emptyList()) }
     var searchQuery by remember { mutableStateOf("") }
     var libraryTab by remember { mutableStateOf("Songs") }
-    var favouriteSongs by remember { mutableStateOf(setOf<String>()) }
+    var favouriteSongs by remember {
+        mutableStateOf(
+            preferences.getStringSet("favourite_songs", emptySet())?.toSet()
+                ?: emptySet()
+        )
+    }
     var selectedLibraryGroup by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     var currentIndex by remember { mutableIntStateOf(-1) }
@@ -645,6 +655,9 @@ fun AuroraAudioScreen() {
                                                 } else {
                                                     favouriteSongs + song.uri
                                                 }
+                                                preferences.edit()
+                                                    .putStringSet("favourite_songs", favouriteSongs.toSet())
+                                                    .apply()
                                             }
                                         ) {
                                             Text(
