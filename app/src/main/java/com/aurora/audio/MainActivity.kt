@@ -299,10 +299,19 @@ private fun AuroraAudioContent(player: MediaController) {
     var returnToPlayerOnBack by remember { mutableStateOf(false) }
     var shuffle by remember { mutableStateOf(false) }
     var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
+    var sleepTimerMinutes by remember { mutableIntStateOf(0) }
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var dragging by remember { mutableStateOf(false) }
     var sliderPosition by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(sleepTimerMinutes, player) {
+        if (sleepTimerMinutes > 0) {
+            delay(sleepTimerMinutes * 60_000L)
+            player.pause()
+            sleepTimerMinutes = 0
+        }
+    }
 
     val dspProcessor = AuroraDspRuntime.processor
 
@@ -1014,6 +1023,23 @@ private fun AuroraAudioContent(player: MediaController) {
                                         Muted else Accent
                                 )
                             }
+                        }
+
+                        TextButton(
+                            onClick = {
+                                sleepTimerMinutes = when (sleepTimerMinutes) {
+                                    0 -> 15
+                                    15 -> 30
+                                    30 -> 60
+                                    else -> 0
+                                }
+                            }
+                        ) {
+                            Text(
+                                if (sleepTimerMinutes == 0) "Sleep timer: Off"
+                                else "Sleep timer: ${sleepTimerMinutes} min",
+                                color = if (sleepTimerMinutes == 0) Muted else Accent
+                            )
                         }
 
                         Spacer(Modifier.height(24.dp))
