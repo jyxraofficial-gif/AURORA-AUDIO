@@ -131,4 +131,55 @@ class AuroraDspSettingsTest {
         assertTrue(config.bandGainsDb.all { it == 0f })
     }
 
+
+    @Test
+    fun malformedBandListsAreNormalizedTo31SafeValues() {
+        val settings = AuroraDspSettings()
+        settings.update {
+            it.copy(bandGainsDb = listOf(20f, -20f, Float.NaN))
+        }
+
+        val bands = settings.snapshot().bandGainsDb
+        assertEquals(31, bands.size)
+        assertEquals(12f, bands[0], 0f)
+        assertEquals(-12f, bands[1], 0f)
+        assertEquals(0f, bands[2], 0f)
+        assertTrue(bands.drop(3).all { it == 0f })
+    }
+
+    @Test
+    fun concurrentUpdatesDoNotLoseAtomicChanges() {
+        val settings = AuroraDspSettings()
+        val workers = List(4) {
+            Thread {
+                repeat(1000) {
+                    settings.update { current ->
+                        current.copy(preampDb = current.preampDb + 0.01f)
+                    }
+                }
+            }
+        }
+
+        workers.forEach { it.start() }
+        workers.forEach { it.join() }
+
+        assertEquals(12f, settings.snapshot().preampDb, 0.0001f)
+    }
+
+    @Test
+    fun dspConfigFlagsSurviveBandAndPreampUpdates() {
+        val settings = AuroraDspSettings()
+        settings.update {
+            it.copy(enabled = false, graphicEqEnabled = true, limiterEnabled = false)
+        }
+        settings.setPreamp(4f)
+        settings.setBandGain(12, -5f)
+
+        val config = settings.snapshot()
+        assertFalse(config.enabled)
+        assertTrue(config.graphicEqEnabled)
+        assertFalse(config.limiterEnabled)
+        assertEquals(4f, config.preampDb, 0f)
+        assertEquals(-5f, config.bandGainsDb[12], 0f)
+    }
 }
