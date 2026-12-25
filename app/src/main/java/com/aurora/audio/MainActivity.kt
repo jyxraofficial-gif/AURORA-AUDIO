@@ -56,7 +56,8 @@ data class Song(
     val title: String,
     val artist: String,
     val album: String,
-    val uri: String
+    val uri: String,
+    val artworkUri: String? = null
 )
 
 data class Playlist(
@@ -72,6 +73,7 @@ private fun Song.toMediaItem(): MediaItem = MediaItem.Builder()
             .setTitle(title)
             .setArtist(artist)
             .setAlbumTitle(album)
+            .apply { artworkUri?.let { setArtworkUri(Uri.parse(it)) } }
             .build()
     )
     .build()
@@ -452,6 +454,7 @@ private fun AuroraAudioContent(player: MediaController) {
                     MediaStore.Audio.Media.TITLE,
                     MediaStore.Audio.Media.ARTIST,
                     MediaStore.Audio.Media.ALBUM,
+                    MediaStore.Audio.Media.ALBUM_ID,
                     MediaStore.Audio.Media._ID
                 )
 
@@ -473,6 +476,9 @@ private fun AuroraAudioContent(player: MediaController) {
                     val albumColumn = cursor.getColumnIndexOrThrow(
                         MediaStore.Audio.Media.ALBUM
                     )
+                    val albumIdColumn = cursor.getColumnIndexOrThrow(
+                        MediaStore.Audio.Media.ALBUM_ID
+                    )
                     val idColumn = cursor.getColumnIndexOrThrow(
                         MediaStore.Audio.Media._ID
                     )
@@ -489,7 +495,8 @@ private fun AuroraAudioContent(player: MediaController) {
                                 uri = ContentUris.withAppendedId(
                                     MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                                     cursor.getLong(idColumn)
-                                ).toString()
+                                ).toString(),
+                                artworkUri = "content://media/external/audio/albumart/${cursor.getLong(albumIdColumn)}"
                             )
                         )
                     }
