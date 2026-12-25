@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
+import androidx.core.content.ContextCompat
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.activity.compose.BackHandler
@@ -154,15 +155,16 @@ private fun rememberAuroraMediaController(): MediaController? {
     val context = androidx.compose.ui.platform.LocalContext.current
     var controller by remember { mutableStateOf<MediaController?>(null) }
     val controllerFuture = remember(context) {
+        val appContext = context.applicationContext
         MediaController.Builder(
-            context,
-            SessionToken(context, ComponentName(context, AuroraPlaybackService::class.java))
+            appContext,
+            SessionToken(appContext, ComponentName(appContext, AuroraPlaybackService::class.java))
         ).buildAsync()
     }
     DisposableEffect(controllerFuture) {
         controllerFuture.addListener(
             { controller = runCatching { controllerFuture.get() }.getOrNull() },
-            context.mainExecutor
+            ContextCompat.getMainExecutor(context)
         )
         onDispose {
             MediaController.releaseFuture(controllerFuture)
