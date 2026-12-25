@@ -78,6 +78,8 @@ fun AuroraAudioScreen() {
 
     var songs by remember { mutableStateOf<List<Song>>(emptyList()) }
     var searchQuery by remember { mutableStateOf("") }
+    var libraryTab by remember { mutableStateOf("Songs") }
+    var selectedLibraryGroup by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     var currentIndex by remember { mutableIntStateOf(-1) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -530,25 +532,92 @@ fun AuroraAudioScreen() {
 
                         Spacer(Modifier.height(12.dp))
 
+                        TabRow(
+                            selectedTabIndex = listOf("Songs", "Albums", "Artists")
+                                .indexOf(libraryTab)
+                        ) {
+                            listOf("Songs", "Albums", "Artists").forEach { tab ->
+                                Tab(
+                                    selected = libraryTab == tab,
+                                    onClick = {
+                                        libraryTab = tab
+                                        selectedLibraryGroup = null
+                                        searchQuery = ""
+                                    },
+                                    text = { Text(tab) }
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+
+                        val visibleSongs = when (libraryTab) {
+                            "Albums" -> filteredSongs.filter {
+                                selectedLibraryGroup == null ||
+                                    it.value.album == selectedLibraryGroup
+                            }
+                            "Artists" -> filteredSongs.filter {
+                                selectedLibraryGroup == null ||
+                                    it.value.artist == selectedLibraryGroup
+                            }
+                            else -> filteredSongs
+                        }
+
+                        val libraryGroups = when (libraryTab) {
+                            "Albums" -> filteredSongs.map { it.value.album }
+                                .filter { it.isNotBlank() }.distinct().sorted()
+                            "Artists" -> filteredSongs.map { it.value.artist }
+                                .filter { it.isNotBlank() }.distinct().sorted()
+                            else -> emptyList()
+                        }
+
                         LazyColumn {
-                            itemsIndexed(filteredSongs) { _, indexedSong ->
-                                val index = indexedSong.index
-                                val song = indexedSong.value
+                            if (libraryTab != "Songs" && selectedLibraryGroup == null) {
+                                itemsIndexed(libraryGroups) { _, group ->
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { selectedLibraryGroup = group }
+                                            .padding(vertical = 14.dp)
+                                    ) {
+                                        Text(group, color = Color.White,
+                                            style = MaterialTheme.typography.titleMedium)
+                                        Text(
+                                            if (libraryTab == "Albums") "Album" else "Artist",
+                                            color = Muted
+                                        )
+                                        HorizontalDivider(color = Panel)
+                                    }
+                                }
+                            } else {
+                                if (selectedLibraryGroup != null) {
+                                    item {
+                                        TextButton(
+                                            onClick = { selectedLibraryGroup = null }
+                                        ) {
+                                            Text("← Back to ${libraryTab}")
+                                        }
+                                    }
+                                }
 
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { playSong(index) }
-                                        .padding(vertical = 12.dp)
-                                ) {
-                                    Text(
-                                        song.title,
-                                        color = Color.White,
-                                        style = MaterialTheme.typography.titleMedium
-                                    )
-                                    Text(song.artist, color = Muted)
+                                itemsIndexed(visibleSongs) { _, indexedSong ->
+                                    val index = indexedSong.index
+                                    val song = indexedSong.value
 
-                                    HorizontalDivider(color = Panel)
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { playSong(index) }
+                                            .padding(vertical = 12.dp)
+                                    ) {
+                                        Text(
+                                            song.title,
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.titleMedium
+                                        )
+                                        Text(song.artist, color = Muted)
+                                        HorizontalDivider(color = Panel)
+                                    }
                                 }
                             }
                         }
