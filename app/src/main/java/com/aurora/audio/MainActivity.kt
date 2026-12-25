@@ -582,8 +582,16 @@ fun AuroraAudioScreen() {
                                     ) {
                                         Text(group, color = Color.White,
                                             style = MaterialTheme.typography.titleMedium)
+                                        val trackCount = filteredSongs.count { indexed ->
+                                            if (libraryTab == "Albums") {
+                                                indexed.value.album == group
+                                            } else {
+                                                indexed.value.artist == group
+                                            }
+                                        }
+
                                         Text(
-                                            if (libraryTab == "Albums") "Album" else "Artist",
+                                            "$trackCount ${if (trackCount == 1) "track" else "tracks"}",
                                             color = Muted
                                         )
                                         HorizontalDivider(color = Panel)
