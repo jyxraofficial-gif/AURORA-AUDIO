@@ -136,42 +136,76 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private data class AuroraControllerConnection(
+    val controller: MediaController? = null,
+    val error: String? = null
+)
+
 @OptIn(markerClass = [UnstableApi::class])
 @Composable
 fun AuroraAudioScreen() {
+    var retryKey by remember { mutableIntStateOf(0) }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val controller = rememberAuroraMediaController()
-    if (controller == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(color = Accent)
-        }
-        return
-    }
-    AuroraAudioContent(player = controller)
-}
-
-@Composable
-private fun rememberAuroraMediaController(): MediaController? {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    var controller by remember { mutableStateOf<MediaController?>(null) }
-    val controllerFuture = remember(context) {
+    var connection by remember { mutableStateOf(AuroraControllerConnection()) }
+    val controllerFuture = remember(context, retryKey) {
         val appContext = context.applicationContext
         MediaController.Builder(
             appContext,
             SessionToken(appContext, ComponentName(appContext, AuroraPlaybackService::class.java))
         ).buildAsync()
     }
+
     DisposableEffect(controllerFuture) {
+        var disposed = false
         controllerFuture.addListener(
-            { controller = runCatching { controllerFuture.get() }.getOrNull() },
+            {
+                if (!disposed) {
+                    connection = try {
+                        AuroraControllerConnection(controller = controllerFuture.get())
+                    } catch (error: Exception) {
+                        AuroraControllerConnection(
+                            error = error.cause?.message ?: error.message ?: "Could not connect to the playback service."
+                        )
+                    }
+                }
+            },
             ContextCompat.getMainExecutor(context)
         )
         onDispose {
+            disposed = true
             MediaController.releaseFuture(controllerFuture)
-            controller = null
         }
     }
-    return controller
+
+    val controller = connection.controller
+    if (controller == null) {
+        Box(
+            Modifier.fillMaxSize().background(Background).padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (connection.error == null) {
+                    CircularProgressIndicator(color = Accent)
+                    Spacer(Modifier.height(16.dp))
+                    Text("Connecting to AURORA playback…", color = Color.White)
+                } else {
+                    Text("Playback service unavailable", color = Color.White,
+                        style = MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.height(8.dp))
+                    Text(connection.error ?: "Connection failed", color = Muted)
+                    Spacer(Modifier.height(16.dp))
+                    Button(onClick = {
+                        connection = AuroraControllerConnection()
+                        retryKey++
+                    }) {
+                        Text("Retry connection")
+                    }
+                }
+            }
+        }
+        return
+    }
+    AuroraAudioContent(player = controller)
 }
 
 @OptIn(markerClass = [UnstableApi::class])
