@@ -3,6 +3,10 @@ package com.aurora.audio
 import android.Manifest
 import android.content.ContentUris
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
@@ -11,6 +15,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -22,6 +27,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.MediaItem
@@ -34,6 +41,7 @@ import kotlinx.coroutines.withContext
 data class Song(
     val title: String,
     val artist: String,
+    val album: String,
     val uri: String
 )
 
@@ -109,6 +117,7 @@ fun AuroraAudioScreen() {
                 val projection = arrayOf(
                     MediaStore.Audio.Media.TITLE,
                     MediaStore.Audio.Media.ARTIST,
+                    MediaStore.Audio.Media.ALBUM,
                     MediaStore.Audio.Media._ID
                 )
 
@@ -127,6 +136,9 @@ fun AuroraAudioScreen() {
                     val artistColumn = cursor.getColumnIndexOrThrow(
                         MediaStore.Audio.Media.ARTIST
                     )
+                    val albumColumn = cursor.getColumnIndexOrThrow(
+                        MediaStore.Audio.Media.ALBUM
+                    )
                     val idColumn = cursor.getColumnIndexOrThrow(
                         MediaStore.Audio.Media._ID
                     )
@@ -138,6 +150,8 @@ fun AuroraAudioScreen() {
                                     ?: "Unknown title",
                                 artist = cursor.getString(artistColumn)
                                     ?: "Unknown artist",
+                                album = cursor.getString(albumColumn)
+                                    ?: "Unknown album",
                                 uri = ContentUris.withAppendedId(
                                     MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                                     cursor.getLong(idColumn)
@@ -216,6 +230,7 @@ fun AuroraAudioScreen() {
     }
 
     val currentSong = songs.getOrNull(currentIndex)
+    val albumArtwork = rememberAlbumArtwork(currentSong?.uri)
 
     MaterialTheme {
         Surface(
@@ -302,11 +317,20 @@ fun AuroraAudioScreen() {
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                "A U R O R A\nA U D I O",
-                                color = Accent,
-                                style = MaterialTheme.typography.headlineMedium
-                            )
+                            if (albumArtwork != null) {
+                                Image(
+                                    bitmap = albumArtwork.asImageBitmap(),
+                                    contentDescription = "Album artwork",
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                            } else {
+                                Text(
+                                    "A U R O R A\nA U D I O",
+                                    color = Accent,
+                                    style = MaterialTheme.typography.headlineMedium
+                                )
+                            }
                         }
 
                         Spacer(Modifier.height(28.dp))
@@ -326,6 +350,16 @@ fun AuroraAudioScreen() {
                             color = Muted,
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1
+                        )
+
+                        Spacer(Modifier.height(4.dp))
+
+                        Text(
+                            currentSong.album,
+                            color = Muted.copy(alpha = 0.75f),
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
 
                         Spacer(Modifier.height(24.dp))
@@ -503,6 +537,40 @@ fun AuroraAudioScreen() {
             }
         }
     }
+}
+
+
+@Composable
+fun rememberAlbumArtwork(uri: String?): Bitmap? {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var artwork by remember(uri) { mutableStateOf<Bitmap?>(null) }
+
+    LaunchedEffect(uri) {
+        artwork = null
+
+        if (uri != null) {
+            artwork = withContext(Dispatchers.IO) {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(context, Uri.parse(uri))
+                    val picture = retriever.embeddedPicture
+                    if (picture != null) {
+                        BitmapFactory.decodeByteArray(
+                            picture, 0, picture.size
+                        )
+                    } else {
+                        null
+                    }
+                } catch (_: Exception) {
+                    null
+                } finally {
+                    retriever.release()
+                }
+            }
+        }
+    }
+
+    return artwork
 }
 
 fun formatTime(milliseconds: Long): String {
