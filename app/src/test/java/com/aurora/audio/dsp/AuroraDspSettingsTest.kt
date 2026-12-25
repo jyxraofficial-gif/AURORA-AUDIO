@@ -1,0 +1,134 @@
+package com.aurora.audio.dsp
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class AuroraDspSettingsTest {
+
+    @Test
+    fun defaultSettingsHave31ZeroGainBands() {
+        val settings = AuroraDspSettings()
+        val config = settings.snapshot()
+
+        assertEquals(31, config.bandGainsDb.size)
+        assertTrue(config.bandGainsDb.all { it == 0f })
+        assertEquals(0f, config.preampDb, 0f)
+    }
+
+    @Test
+    fun preampIsClampedToMaximum() {
+        val settings = AuroraDspSettings()
+
+        settings.setPreamp(20f)
+
+        assertEquals(12f, settings.snapshot().preampDb, 0f)
+    }
+
+    @Test
+    fun preampIsClampedToMinimum() {
+        val settings = AuroraDspSettings()
+
+        settings.setPreamp(-30f)
+
+        assertEquals(-24f, settings.snapshot().preampDb, 0f)
+    }
+
+    @Test
+    fun bandGainIsClampedToMaximum() {
+        val settings = AuroraDspSettings()
+
+        settings.setBandGain(0, 20f)
+
+        assertEquals(12f, settings.snapshot().bandGainsDb[0], 0f)
+    }
+
+    @Test
+    fun bandGainIsClampedToMinimum() {
+        val settings = AuroraDspSettings()
+
+        settings.setBandGain(0, -20f)
+
+        assertEquals(-12f, settings.snapshot().bandGainsDb[0], 0f)
+    }
+
+    @Test
+    fun invalidBandIndexesDoNotChangeSettings() {
+        val settings = AuroraDspSettings()
+        val before = settings.snapshot()
+
+        settings.setBandGain(-1, 5f)
+        settings.setBandGain(31, 5f)
+
+        assertEquals(before, settings.snapshot())
+    }
+
+    @Test
+    fun resetEqualizerRestoresZeroGains() {
+        val settings = AuroraDspSettings()
+
+        settings.setPreamp(8f)
+        settings.setBandGain(5, 6f)
+
+        settings.resetEqualizer()
+
+        val config = settings.snapshot()
+
+        assertEquals(0f, config.preampDb, 0f)
+        assertTrue(config.bandGainsDb.all { it == 0f })
+    }
+
+    @Test
+    fun resetPreservesOtherDspOptions() {
+        val settings = AuroraDspSettings()
+
+        settings.update {
+            it.copy(
+                enabled = false,
+                graphicEqEnabled = true,
+                limiterEnabled = false
+            )
+        }
+
+        settings.setBandGain(2, 5f)
+        settings.resetEqualizer()
+
+        val config = settings.snapshot()
+
+        assertFalse(config.enabled)
+        assertTrue(config.graphicEqEnabled)
+        assertFalse(config.limiterEnabled)
+    }
+
+    @Test
+    fun nonFinitePreampValuesFallBackToZero() {
+        val settings = AuroraDspSettings()
+        listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY).forEach {
+            settings.setPreamp(it)
+            assertEquals(0f, settings.snapshot().preampDb, 0f)
+        }
+    }
+
+    @Test
+    fun nonFiniteBandGainsFallBackToZero() {
+        val settings = AuroraDspSettings()
+        listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY).forEach {
+            settings.setBandGain(0, it)
+            assertEquals(0f, settings.snapshot().bandGainsDb[0], 0f)
+        }
+    }
+
+    @Test
+    fun directUpdatesRejectNonFiniteDspValues() {
+        val settings = AuroraDspSettings()
+        settings.update {
+            it.copy(
+                preampDb = Float.NaN,
+                bandGainsDb = List(31) { Float.POSITIVE_INFINITY }
+            )
+        }
+        val config = settings.snapshot()
+        assertEquals(0f, config.preampDb, 0f)
+        assertTrue(config.bandGainsDb.all { it == 0f })
+    }
+
+}

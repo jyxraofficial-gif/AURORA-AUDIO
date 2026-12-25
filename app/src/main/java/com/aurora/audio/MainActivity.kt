@@ -15,6 +15,8 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -39,6 +41,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.aurora.audio.dsp.AuroraDspProcessor
+import com.aurora.audio.dsp.Aurora31BandEqPanel
 import com.aurora.audio.dsp.AuroraRenderersFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -108,6 +111,7 @@ private val Panel = Color(0xFF151B2B)
 private val Accent = Color(0xFF8DAEFF)
 private val Muted = Color(0xFF9BA8C7)
 
+@OptIn(markerClass = [UnstableApi::class])
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -117,6 +121,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(markerClass = [UnstableApi::class])
 @Composable
 fun AuroraAudioScreen() {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -594,6 +599,13 @@ fun AuroraAudioScreen() {
                         )
 
                         Spacer(Modifier.height(12.dp))
+
+                        Aurora31BandEqPanel(
+                            settings = dspProcessor.settings,
+                            preferences = preferences
+                        )
+
+                        Spacer(Modifier.height(16.dp))
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
