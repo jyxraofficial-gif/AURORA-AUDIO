@@ -79,6 +79,7 @@ fun AuroraAudioScreen() {
     var songs by remember { mutableStateOf<List<Song>>(emptyList()) }
     var searchQuery by remember { mutableStateOf("") }
     var libraryTab by remember { mutableStateOf("Songs") }
+    var favouriteSongs by remember { mutableStateOf(setOf<String>()) }
     var selectedLibraryGroup by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     var currentIndex by remember { mutableIntStateOf(-1) }
@@ -513,9 +514,14 @@ fun AuroraAudioScreen() {
                         )
                     } else {
                         val filteredSongs = songs.withIndex().filter { (_, song) ->
-                            song.title.contains(searchQuery, ignoreCase = true) ||
+                            (
+                                song.title.contains(searchQuery, ignoreCase = true) ||
                                 song.artist.contains(searchQuery, ignoreCase = true) ||
                                 song.album.contains(searchQuery, ignoreCase = true)
+                            ) && (
+                                libraryTab != "Favourites" ||
+                                song.uri in favouriteSongs
+                            )
                         }
 
                         Text("${filteredSongs.size} of ${songs.size} songs", color = Accent)
@@ -533,10 +539,10 @@ fun AuroraAudioScreen() {
                         Spacer(Modifier.height(12.dp))
 
                         TabRow(
-                            selectedTabIndex = listOf("Songs", "Albums", "Artists")
+                            selectedTabIndex = listOf("Songs", "Albums", "Artists", "Favourites")
                                 .indexOf(libraryTab)
                         ) {
-                            listOf("Songs", "Albums", "Artists").forEach { tab ->
+                            listOf("Songs", "Albums", "Artists", "Favourites").forEach { tab ->
                                 Tab(
                                     selected = libraryTab == tab,
                                     onClick = {
@@ -572,7 +578,7 @@ fun AuroraAudioScreen() {
                         }
 
                         LazyColumn {
-                            if (libraryTab != "Songs" && selectedLibraryGroup == null) {
+                            if ((libraryTab == "Albums" || libraryTab == "Artists") && selectedLibraryGroup == null) {
                                 itemsIndexed(libraryGroups) { _, group ->
                                     Column(
                                         modifier = Modifier
@@ -612,20 +618,42 @@ fun AuroraAudioScreen() {
                                     val index = indexedSong.index
                                     val song = indexedSong.value
 
-                                    Column(
+                                    Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clickable { playSong(index) }
-                                            .padding(vertical = 12.dp)
+                                            .padding(vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            song.title,
-                                            color = Color.White,
-                                            style = MaterialTheme.typography.titleMedium
-                                        )
-                                        Text(song.artist, color = Muted)
-                                        HorizontalDivider(color = Panel)
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable { playSong(index) }
+                                                .padding(vertical = 4.dp)
+                                        ) {
+                                            Text(
+                                                song.title,
+                                                color = Color.White,
+                                                style = MaterialTheme.typography.titleMedium
+                                            )
+                                            Text(song.artist, color = Muted)
+                                        }
+
+                                        TextButton(
+                                            onClick = {
+                                                favouriteSongs = if (song.uri in favouriteSongs) {
+                                                    favouriteSongs - song.uri
+                                                } else {
+                                                    favouriteSongs + song.uri
+                                                }
+                                            }
+                                        ) {
+                                            Text(
+                                                if (song.uri in favouriteSongs) "♥" else "♡",
+                                                color = Accent
+                                            )
+                                        }
                                     }
+                                    HorizontalDivider(color = Panel)
                                 }
                             }
                         }
