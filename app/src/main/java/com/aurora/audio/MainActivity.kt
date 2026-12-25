@@ -3,6 +3,7 @@ package com.aurora.audio
 import android.Manifest
 import android.content.ContentUris
 import android.content.Context
+import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -38,11 +39,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
 import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
-import com.aurora.audio.dsp.AuroraDspProcessor
+import com.aurora.audio.dsp.AuroraDspRuntime
 import com.aurora.audio.dsp.Aurora31BandEqPanel
-import com.aurora.audio.dsp.AuroraRenderersFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -60,6 +62,18 @@ data class Playlist(
     val name: String,
     val songUris: List<String>
 )
+
+private fun Song.toMediaItem(): MediaItem = MediaItem.Builder()
+    .setMediaId(uri)
+    .setUri(uri)
+    .setMediaMetadata(
+        MediaMetadata.Builder()
+            .setTitle(title)
+            .setArtist(artist)
+            .setAlbumTitle(album)
+            .build()
+    )
+    .build()
 
 private fun loadPlaylists(context: Context): List<Playlist> {
     val preferences = context.getSharedPreferences(
@@ -124,6 +138,43 @@ class MainActivity : ComponentActivity() {
 @OptIn(markerClass = [UnstableApi::class])
 @Composable
 fun AuroraAudioScreen() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val controller = rememberAuroraMediaController()
+    if (controller == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = Accent)
+        }
+        return
+    }
+    AuroraAudioContent(player = controller)
+}
+
+@Composable
+private fun rememberAuroraMediaController(): MediaController? {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var controller by remember { mutableStateOf<MediaController?>(null) }
+    val controllerFuture = remember(context) {
+        MediaController.Builder(
+            context,
+            SessionToken(context, ComponentName(context, AuroraPlaybackService::class.java))
+        ).buildAsync()
+    }
+    DisposableEffect(controllerFuture) {
+        controllerFuture.addListener(
+            { controller = runCatching { controllerFuture.get() }.getOrNull() },
+            context.mainExecutor
+        )
+        onDispose {
+            MediaController.releaseFuture(controllerFuture)
+            controller = null
+        }
+    }
+    return controller
+}
+
+@OptIn(markerClass = [UnstableApi::class])
+@Composable
+private fun AuroraAudioContent(player: MediaController) {
     val context = androidx.compose.ui.platform.LocalContext.current
 
     val audioPermission = if (Build.VERSION.SDK_INT >= 33) {
@@ -215,27 +266,12 @@ fun AuroraAudioScreen() {
     var dragging by remember { mutableStateOf(false) }
     var sliderPosition by remember { mutableFloatStateOf(0f) }
 
-    val dspProcessor = remember {
-        AuroraDspProcessor()
-    }
-
-    val player = remember {
-        ExoPlayer.Builder(
-            context,
-            AuroraRenderersFactory(context, dspProcessor)
-        ).build()
-    }
-
-    DisposableEffect(player) {
-        onDispose {
-            player.release()
-        }
-    }
+    val dspProcessor = AuroraDspRuntime.processor
 
     LaunchedEffect(player, isPlaying, currentIndex) {
         if (currentIndex >= 0) {
             delay(300)
-            audioSessionId = player.audioSessionId
+            audioSessionId = AuroraDspRuntime.audioSessionId
         }
     }
 
@@ -484,7 +520,7 @@ fun AuroraAudioScreen() {
 
         playbackQueue = songs
         player.setMediaItems(
-            playbackQueue.map { MediaItem.fromUri(it.uri) }
+            playbackQueue.map { it.toMediaItem() }
         )
         player.prepare()
         player.seekTo(index, 0L)
@@ -502,7 +538,7 @@ fun AuroraAudioScreen() {
 
         playbackQueue = tracks
         player.setMediaItems(
-            tracks.map { MediaItem.fromUri(it.uri) }
+            tracks.map { it.toMediaItem() }
         )
         player.prepare()
         player.seekTo(startIndex.coerceIn(0, tracks.lastIndex), 0L)
@@ -601,7 +637,7 @@ fun AuroraAudioScreen() {
                         Spacer(Modifier.height(12.dp))
 
                         Aurora31BandEqPanel(
-                            settings = dspProcessor.settings,
+                            settings = AuroraDspRuntime.settings,
                             preferences = preferences
                         )
 
