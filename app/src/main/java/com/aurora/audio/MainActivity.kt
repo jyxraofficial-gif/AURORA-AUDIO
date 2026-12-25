@@ -468,9 +468,21 @@ private fun AuroraAudioContent(player: MediaController) {
     }
 
     DisposableEffect(player, songs) {
+        shuffle = player.shuffleModeEnabled
+        repeatMode = player.repeatMode
+        isPlaying = player.isPlaying
+        currentIndex = player.currentMediaItemIndex
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
+            }
+
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                shuffle = shuffleModeEnabled
+            }
+
+            override fun onRepeatModeChanged(repeatModeValue: Int) {
+                repeatMode = repeatModeValue
             }
 
             override fun onMediaItemTransition(
