@@ -1,0 +1,257 @@
+package com.aurora.audio
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.content.ContentUris
+import android.os.Build
+import android.os.Bundle
+import android.provider.MediaStore
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.compose.material3.IconButton
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+data class Song(
+    val title: String,
+    val artist: String,
+    val uri: String
+)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            AuroraAudioScreen()
+        }
+    }
+}
+
+@Composable
+fun AuroraAudioScreen() {
+    val context = LocalContext.current
+
+    val audioPermission = if (Build.VERSION.SDK_INT >= 33) {
+        Manifest.permission.READ_MEDIA_AUDIO
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+
+    var hasPermission by remember {
+        mutableStateOf(
+            context.checkSelfPermission(audioPermission) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+
+    var songs by remember { mutableStateOf<List<Song>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+
+    var currentSong by remember { mutableStateOf<Song?>(null) }
+    var isPlaying by remember { mutableStateOf(false) }
+
+    val player = remember {
+        ExoPlayer.Builder(context).build()
+    }
+
+    DisposableEffect(player) {
+        onDispose {
+            player.release()
+        }
+    }
+
+
+
+    val permissionLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { granted ->
+            hasPermission = granted
+        }
+
+    LaunchedEffect(hasPermission) {
+        if (hasPermission) {
+            loading = true
+
+            songs = withContext(Dispatchers.IO) {
+                val result = mutableListOf<Song>()
+
+                val projection = arrayOf(
+                    MediaStore.Audio.Media.TITLE,
+                    MediaStore.Audio.Media.ARTIST,
+                    MediaStore.Audio.Media._ID
+                )
+
+                val selection =
+                    "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+
+                context.contentResolver.query(
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                    projection,
+                    selection,
+                    null,
+                    "${MediaStore.Audio.Media.TITLE} ASC"
+                )?.use { cursor ->
+                    val titleColumn = cursor.getColumnIndexOrThrow(
+                        MediaStore.Audio.Media.TITLE
+                    )
+                    val artistColumn = cursor.getColumnIndexOrThrow(
+                        MediaStore.Audio.Media.ARTIST
+                    )
+                    val idColumn = cursor.getColumnIndexOrThrow(
+                        MediaStore.Audio.Media._ID
+                    )
+
+                    while (cursor.moveToNext()) {
+                        result.add(
+                            Song(
+                                title = cursor.getString(titleColumn)
+                                    ?: "Unknown title",
+                                artist = cursor.getString(artistColumn)
+                                    ?: "Unknown artist",
+                                uri = ContentUris.withAppendedId(
+                                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                                    cursor.getLong(idColumn)
+                                ).toString()
+                            )
+                        )
+                    }
+                }
+
+                result
+            }
+
+            loading = false
+        }
+    }
+
+    MaterialTheme {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = Color(0xFF080B14)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(20.dp)
+            ) {
+                Text(
+                    "AURORA AUDIO",
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = Color.White
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Text(
+                    "YOUR MUSIC LIBRARY",
+                    color = Color(0xFF9BA8C7)
+                )
+
+                Spacer(modifier = Modifier.height(24.dp))
+
+                if (!hasPermission) {
+                    Button(
+                        onClick = {
+                            permissionLauncher.launch(audioPermission)
+                        }
+                    ) {
+                        Text("Allow music access")
+                    }
+                } else if (loading) {
+                    CircularProgressIndicator()
+                } else if (songs.isEmpty()) {
+                    Text(
+                        "No music files found on your device.",
+                        color = Color.White
+                    )
+                } else {
+                    Text(
+                        "${songs.size} songs found",
+                        color = Color(0xFF8DAEFF)
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    currentSong?.let { song ->
+                        Text(
+                            "NOW PLAYING",
+                            color = Color(0xFF8DAEFF),
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                        Text(song.title, color = Color.White)
+                        Text(song.artist, color = Color(0xFF9BA8C7))
+
+                        IconButton(
+                            onClick = {
+                                if (isPlaying) {
+                                    player.pause()
+                                    isPlaying = false
+                                } else {
+                                    player.play()
+                                    isPlaying = true
+                                }
+                            }
+                        ) {
+                            Text(
+                                if (isPlaying) "PAUSE" else "PLAY",
+                                color = Color.White
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
+
+                    LazyColumn {
+                        items(songs) { song ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        currentSong = song
+                                        player.setMediaItem(
+                                            MediaItem.fromUri(song.uri)
+                                        )
+                                        player.prepare()
+                                        player.play()
+                                        isPlaying = true
+                                    }
+                                    .padding(vertical = 12.dp)
+                            ) {
+                                Text(
+                                    song.title,
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+
+                                Text(
+                                    song.artist,
+                                    color = Color(0xFF9BA8C7),
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+
+                            HorizontalDivider(
+                                color = Color(0xFF252D40)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
