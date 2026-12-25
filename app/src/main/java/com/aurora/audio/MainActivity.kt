@@ -38,6 +38,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 
 data class Song(
     val title: String,
@@ -45,6 +47,56 @@ data class Song(
     val album: String,
     val uri: String
 )
+
+data class Playlist(
+    val name: String,
+    val songUris: List<String>
+)
+
+private fun loadPlaylists(context: Context): List<Playlist> {
+    val preferences = context.getSharedPreferences(
+        "aurora_audio", Context.MODE_PRIVATE
+    )
+    val saved = preferences.getString("playlists", "[]") ?: "[]"
+
+    return try {
+        val array = JSONArray(saved)
+        (0 until array.length()).mapNotNull { index ->
+            val item = array.getJSONObject(index)
+            val name = item.optString("name")
+            val tracks = item.getJSONArray("songs")
+            if (name.isBlank()) {
+                null
+            } else {
+                Playlist(
+                    name = name,
+                    songUris = (0 until tracks.length()).map {
+                        tracks.getString(it)
+                    }
+                )
+            }
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
+private fun savePlaylists(context: Context, playlists: List<Playlist>) {
+    val array = JSONArray()
+
+    playlists.forEach { playlist ->
+        val item = JSONObject()
+        item.put("name", playlist.name)
+        item.put("songs", JSONArray(playlist.songUris))
+        array.put(item)
+    }
+
+    context.getSharedPreferences(
+        "aurora_audio", Context.MODE_PRIVATE
+    ).edit()
+        .putString("playlists", array.toString())
+        .apply()
+}
 
 private val Background = Color(0xFF080B14)
 private val Panel = Color(0xFF151B2B)
@@ -82,6 +134,21 @@ fun AuroraAudioScreen() {
     }
 
     var songs by remember { mutableStateOf<List<Song>>(emptyList()) }
+    var playlists by remember {
+        mutableStateOf(loadPlaylists(context))
+    }
+    var selectedPlaylist by remember { mutableStateOf<String?>(null) }
+    var showCreatePlaylist by remember { mutableStateOf(false) }
+    var newPlaylistName by remember { mutableStateOf("") }
+    var songToAddToPlaylist by remember { mutableStateOf<Song?>(null) }
+    var playlistToRename by remember { mutableStateOf<String?>(null) }
+    var playlistToDelete by remember { mutableStateOf<String?>(null) }
+    var playbackQueue by remember { mutableStateOf<List<Song>>(emptyList()) }
+
+    LaunchedEffect(playlists) {
+        savePlaylists(context, playlists)
+    }
+
     var searchQuery by remember { mutableStateOf("") }
     var libraryTab by remember { mutableStateOf("Songs") }
     var favouriteSongs by remember {
@@ -232,8 +299,9 @@ fun AuroraAudioScreen() {
     fun playSong(index: Int) {
         if (songs.isEmpty()) return
 
+        playbackQueue = songs
         player.setMediaItems(
-            songs.map { MediaItem.fromUri(it.uri) }
+            playbackQueue.map { MediaItem.fromUri(it.uri) }
         )
         player.prepare()
         player.seekTo(index, 0L)
@@ -243,7 +311,26 @@ fun AuroraAudioScreen() {
         showPlayer = true
     }
 
-    val currentSong = songs.getOrNull(currentIndex)
+    fun playPlaylist(playlist: Playlist, startIndex: Int = 0) {
+        val tracks = playlist.songUris.mapNotNull { uri ->
+            songs.firstOrNull { it.uri == uri }
+        }
+        if (tracks.isEmpty()) return
+
+        playbackQueue = tracks
+        player.setMediaItems(
+            tracks.map { MediaItem.fromUri(it.uri) }
+        )
+        player.prepare()
+        player.seekTo(startIndex.coerceIn(0, tracks.lastIndex), 0L)
+        player.play()
+        currentIndex = startIndex.coerceIn(0, tracks.lastIndex)
+        returnToPlayerOnBack = false
+        showQueue = false
+        showPlayer = true
+    }
+
+    val currentSong = playbackQueue.getOrNull(currentIndex)
     val albumArtwork = rememberAlbumArtwork(currentSong?.uri)
 
     MaterialTheme {
@@ -283,11 +370,14 @@ fun AuroraAudioScreen() {
                         LazyColumn(
                             modifier = Modifier.weight(1f).fillMaxWidth()
                         ) {
-                            itemsIndexed(songs) { index, song ->
+                            itemsIndexed(playbackQueue) { index, song ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable { playSong(index) }
+                                        .clickable {
+                                            player.seekTo(index, 0L)
+                                            player.play()
+                                        }
                                         .padding(vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -549,10 +639,10 @@ fun AuroraAudioScreen() {
                         Spacer(Modifier.height(12.dp))
 
                         TabRow(
-                            selectedTabIndex = listOf("Songs", "Albums", "Artists", "Favourites")
+                            selectedTabIndex = listOf("Songs", "Albums", "Artists", "Favourites", "Playlists")
                                 .indexOf(libraryTab)
                         ) {
-                            listOf("Songs", "Albums", "Artists", "Favourites").forEach { tab ->
+                            listOf("Songs", "Albums", "Artists", "Favourites", "Playlists").forEach { tab ->
                                 Tab(
                                     selected = libraryTab == tab,
                                     onClick = {
@@ -576,6 +666,7 @@ fun AuroraAudioScreen() {
                                 selectedLibraryGroup == null ||
                                     it.value.artist == selectedLibraryGroup
                             }
+                            "Playlists" -> emptyList()
                             else -> filteredSongs
                         }
 
@@ -587,8 +678,133 @@ fun AuroraAudioScreen() {
                             else -> emptyList()
                         }
 
+                        val activePlaylist = playlists.firstOrNull {
+                            it.name == selectedPlaylist
+                        }
+                        val activePlaylistSongs = activePlaylist?.songUris?.mapNotNull { uri ->
+                            songs.firstOrNull { it.uri == uri }
+                        } ?: emptyList()
+
                         LazyColumn {
-                            if ((libraryTab == "Albums" || libraryTab == "Artists") && selectedLibraryGroup == null) {
+                            if (libraryTab == "Playlists") {
+                                item {
+                                    Button(
+                                        onClick = {
+                                            newPlaylistName = ""
+                                            showCreatePlaylist = true
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("+ CREATE PLAYLIST")
+                                    }
+                                }
+
+                                if (selectedPlaylist == null) {
+                                    itemsIndexed(playlists) { _, playlist ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clickable {
+                                                        selectedPlaylist = playlist.name
+                                                    }
+                                            ) {
+                                                Text(
+                                                    playlist.name,
+                                                    color = Color.White,
+                                                    style = MaterialTheme.typography.titleMedium
+                                                )
+                                                Text(
+                                                    "${playlist.songUris.size} tracks",
+                                                    color = Muted
+                                                )
+                                            }
+                                            TextButton(
+                                                onClick = {
+                                                    playlistToRename = playlist.name
+                                                    newPlaylistName = playlist.name
+                                                }
+                                            ) {
+                                                Text("EDIT", color = Accent)
+                                            }
+                                            TextButton(
+                                                onClick = {
+                                                    playlistToDelete = playlist.name
+                                                }
+                                            ) {
+                                                Text("DELETE", color = Color(0xFFFF7777))
+                                            }
+                                        }
+                                        HorizontalDivider(color = Panel)
+                                    }
+                                } else {
+                                    item {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            TextButton(
+                                                onClick = { selectedPlaylist = null }
+                                            ) {
+                                                Text("← PLAYLISTS", color = Accent)
+                                            }
+                                            Spacer(Modifier.weight(1f))
+                                            Button(
+                                                onClick = {
+                                                    activePlaylist?.let {
+                                                        playPlaylist(it)
+                                                    }
+                                                },
+                                                enabled = activePlaylistSongs.isNotEmpty()
+                                            ) {
+                                                Text("PLAY ALL")
+                                            }
+                                        }
+                                    }
+
+                                    itemsIndexed(activePlaylistSongs) { index, song ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clickable {
+                                                        activePlaylist?.let {
+                                                            playPlaylist(it, index)
+                                                        }
+                                                    }
+                                            ) {
+                                                Text(song.title, color = Color.White)
+                                                Text(song.artist, color = Muted)
+                                            }
+                                            TextButton(
+                                                onClick = {
+                                                    playlists = playlists.map { playlist ->
+                                                        if (playlist.name == selectedPlaylist) {
+                                                            playlist.copy(
+                                                                songUris = playlist.songUris.filterNot {
+                                                                    it == song.uri
+                                                                }
+                                                            )
+                                                        } else playlist
+                                                    }
+                                                }
+                                            ) {
+                                                Text("REMOVE", color = Color(0xFFFF7777))
+                                            }
+                                        }
+                                        HorizontalDivider(color = Panel)
+                                    }
+                                }
+                            } else if ((libraryTab == "Albums" || libraryTab == "Artists") && selectedLibraryGroup == null) {
                                 itemsIndexed(libraryGroups) { _, group ->
                                     Column(
                                         modifier = Modifier
@@ -650,6 +866,14 @@ fun AuroraAudioScreen() {
 
                                         TextButton(
                                             onClick = {
+                                                songToAddToPlaylist = song
+                                            }
+                                        ) {
+                                            Text("+", color = Accent)
+                                        }
+
+                                        TextButton(
+                                            onClick = {
                                                 favouriteSongs = if (song.uri in favouriteSongs) {
                                                     favouriteSongs - song.uri
                                                 } else {
@@ -672,6 +896,178 @@ fun AuroraAudioScreen() {
                         }
                     }
                 }
+            }
+
+            if (showCreatePlaylist) {
+                AlertDialog(
+                    onDismissRequest = {
+                        showCreatePlaylist = false
+                        newPlaylistName = ""
+                    },
+                    title = { Text("Create playlist") },
+                    text = {
+                        OutlinedTextField(
+                            value = newPlaylistName,
+                            onValueChange = { newPlaylistName = it },
+                            label = { Text("Playlist name") },
+                            singleLine = true
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                val name = newPlaylistName.trim()
+                                if (name.isNotEmpty() &&
+                                    playlists.none { it.name.equals(name, true) }
+                                ) {
+                                    val song = songToAddToPlaylist
+                                    playlists = playlists + Playlist(
+                                        name,
+                                        song?.let { listOf(it.uri) } ?: emptyList()
+                                    )
+                                }
+                                showCreatePlaylist = false
+                                newPlaylistName = ""
+                                songToAddToPlaylist = null
+                            }
+                        ) {
+                            Text("CREATE")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = {
+                                showCreatePlaylist = false
+                                newPlaylistName = ""
+                            }
+                        ) {
+                            Text("CANCEL")
+                        }
+                    }
+                )
+            }
+
+            if (songToAddToPlaylist != null && !showCreatePlaylist) {
+                AlertDialog(
+                    onDismissRequest = { songToAddToPlaylist = null },
+                    title = { Text("Add to playlist") },
+                    text = {
+                        Column {
+                            if (playlists.isEmpty()) {
+                                Text("Create your first playlist to add this song.")
+                            } else {
+                                playlists.forEach { playlist ->
+                                    TextButton(
+                                        onClick = {
+                                            val song = songToAddToPlaylist
+                                            if (song != null) {
+                                                playlists = playlists.map { existing ->
+                                                    if (existing.name == playlist.name) {
+                                                        existing.copy(
+                                                            songUris = (
+                                                                existing.songUris + song.uri
+                                                            ).distinct()
+                                                        )
+                                                    } else existing
+                                                }
+                                            }
+                                            songToAddToPlaylist = null
+                                        }
+                                    ) {
+                                        Text(playlist.name)
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                newPlaylistName = ""
+                                showCreatePlaylist = true
+                            }
+                        ) {
+                            Text("CREATE NEW")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = { songToAddToPlaylist = null }
+                        ) {
+                            Text("CANCEL")
+                        }
+                    }
+                )
+            }
+
+            if (playlistToRename != null) {
+                AlertDialog(
+                    onDismissRequest = { playlistToRename = null },
+                    title = { Text("Rename playlist") },
+                    text = {
+                        OutlinedTextField(
+                            value = newPlaylistName,
+                            onValueChange = { newPlaylistName = it },
+                            label = { Text("New name") },
+                            singleLine = true
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                val oldName = playlistToRename
+                                val newName = newPlaylistName.trim()
+                                if (oldName != null && newName.isNotEmpty() &&
+                                    playlists.none {
+                                        it.name.equals(newName, true) && it.name != oldName
+                                    }
+                                ) {
+                                    playlists = playlists.map {
+                                        if (it.name == oldName) it.copy(name = newName)
+                                        else it
+                                    }
+                                    if (selectedPlaylist == oldName) {
+                                        selectedPlaylist = newName
+                                    }
+                                }
+                                playlistToRename = null
+                                newPlaylistName = ""
+                            }
+                        ) {
+                            Text("SAVE")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { playlistToRename = null }) {
+                            Text("CANCEL")
+                        }
+                    }
+                )
+            }
+
+            if (playlistToDelete != null) {
+                AlertDialog(
+                    onDismissRequest = { playlistToDelete = null },
+                    title = { Text("Delete playlist?") },
+                    text = { Text("This will delete the playlist, not the music files.") },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                val name = playlistToDelete
+                                playlists = playlists.filterNot { it.name == name }
+                                if (selectedPlaylist == name) selectedPlaylist = null
+                                playlistToDelete = null
+                            }
+                        ) {
+                            Text("DELETE", color = Color(0xFFFF7777))
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { playlistToDelete = null }) {
+                            Text("CANCEL")
+                        }
+                    }
+                )
             }
         }
     }
