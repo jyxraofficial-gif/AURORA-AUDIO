@@ -7,6 +7,9 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
+import android.media.audiofx.Equalizer
+import android.media.audiofx.BassBoost
+import android.media.audiofx.Virtualizer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -163,6 +166,40 @@ fun AuroraAudioScreen() {
     var isPlaying by remember { mutableStateOf(false) }
     var showPlayer by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
+    var showAudioStudio by remember { mutableStateOf(false) }
+
+    var audioSessionId by remember { mutableIntStateOf(0) }
+    var equalizerEnabled by remember {
+        mutableStateOf(preferences.getBoolean("eq_enabled", true))
+    }
+    var bassBoostEnabled by remember {
+        mutableStateOf(preferences.getBoolean("bass_enabled", false))
+    }
+    var virtualizerEnabled by remember {
+        mutableStateOf(preferences.getBoolean("virtualizer_enabled", false))
+    }
+    var bassBoostStrength by remember {
+        mutableFloatStateOf(preferences.getInt("bass_strength", 500).toFloat())
+    }
+    var virtualizerStrength by remember {
+        mutableFloatStateOf(preferences.getInt("virtualizer_strength", 500).toFloat())
+    }
+    var equalizerBandLevels by remember {
+        mutableStateOf<List<Float>>(emptyList())
+    }
+    var equalizerBandFrequencies by remember {
+        mutableStateOf<List<Int>>(emptyList())
+    }
+    var equalizerMinLevel by remember { mutableFloatStateOf(-15f) }
+    var equalizerMaxLevel by remember { mutableFloatStateOf(15f) }
+    var equalizerPresetNames by remember { mutableStateOf<List<String>>(emptyList()) }
+    var equalizerEffect by remember { mutableStateOf<Equalizer?>(null) }
+    var bassBoostEffect by remember { mutableStateOf<BassBoost?>(null) }
+    var virtualizerEffect by remember { mutableStateOf<Virtualizer?>(null) }
+    var audioEffectsAvailable by remember { mutableStateOf(false) }
+    var audioEffectMessage by remember {
+        mutableStateOf("Play a song to initialize audio effects.")
+    }
     var returnToPlayerOnBack by remember { mutableStateOf(false) }
     var shuffle by remember { mutableStateOf(false) }
     var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
@@ -179,6 +216,136 @@ fun AuroraAudioScreen() {
         onDispose {
             player.release()
         }
+    }
+
+    LaunchedEffect(player, isPlaying, currentIndex) {
+        if (currentIndex >= 0) {
+            delay(300)
+            audioSessionId = player.audioSessionId
+        }
+    }
+
+    DisposableEffect(player, audioSessionId) {
+        var eq: Equalizer? = null
+        var bass: BassBoost? = null
+        var virtual: Virtualizer? = null
+
+        if (audioSessionId > 0) {
+            try {
+                eq = Equalizer(0, audioSessionId)
+                eq.enabled = equalizerEnabled
+
+                val range = eq.bandLevelRange
+                equalizerMinLevel = range[0] / 100f
+                equalizerMaxLevel = range[1] / 100f
+
+                val bands = eq.numberOfBands.toInt()
+                equalizerBandLevels = (0 until bands).map {
+                    eq.getBandLevel(it.toShort()) / 100f
+                }
+                equalizerBandFrequencies = (0 until bands).map {
+                    eq.getCenterFreq(it.toShort())
+                }
+
+                equalizerPresetNames = (0 until eq.numberOfPresets.toInt()).map {
+                    eq.getPresetName(it.toShort()).toString()
+                }
+
+                bass = BassBoost(0, audioSessionId)
+                bass.enabled = bassBoostEnabled
+                bass.setStrength(bassBoostStrength.toInt().coerceIn(0, 1000).toShort())
+
+                virtual = Virtualizer(0, audioSessionId)
+                virtual.enabled = virtualizerEnabled
+                virtual.setStrength(virtualizerStrength.toInt().coerceIn(0, 1000).toShort())
+
+                equalizerEffect = eq
+                bassBoostEffect = bass
+                virtualizerEffect = virtual
+                audioEffectsAvailable = true
+                audioEffectMessage = "Audio effects connected to the active player session."
+            } catch (error: Exception) {
+                try { eq?.release() } catch (_: Exception) {}
+                try { bass?.release() } catch (_: Exception) {}
+                try { virtual?.release() } catch (_: Exception) {}
+                equalizerEffect = null
+                bassBoostEffect = null
+                virtualizerEffect = null
+                audioEffectsAvailable = false
+                audioEffectMessage = "Some audio effects are unavailable on this device."
+            }
+        } else {
+            equalizerEffect = null
+            bassBoostEffect = null
+            virtualizerEffect = null
+            audioEffectsAvailable = false
+            audioEffectMessage = "Play a song to initialize audio effects."
+        }
+
+        onDispose {
+            try { eq?.release() } catch (_: Exception) {}
+            try { bass?.release() } catch (_: Exception) {}
+            try { virtual?.release() } catch (_: Exception) {}
+            equalizerEffect = null
+            bassBoostEffect = null
+            virtualizerEffect = null
+        }
+    }
+
+    LaunchedEffect(audioSessionId, equalizerEffect) {
+        val effect = equalizerEffect ?: return@LaunchedEffect
+
+        try {
+            val saved = preferences.getString("eq_band_levels", null)
+            if (!saved.isNullOrBlank()) {
+                val values = saved.split(",").mapNotNull { it.toFloatOrNull() }
+                val range = effect.bandLevelRange
+
+                if (values.size == effect.numberOfBands.toInt()) {
+                    values.forEachIndexed { index, value ->
+                        val level = (value * 100).toInt()
+                            .coerceIn(range[0].toInt(), range[1].toInt())
+                        effect.setBandLevel(index.toShort(), level.toShort())
+                    }
+                    equalizerBandLevels = values.map {
+                        it.coerceIn(range[0] / 100f, range[1] / 100f)
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    LaunchedEffect(equalizerEnabled) {
+        try { equalizerEffect?.enabled = equalizerEnabled } catch (_: Exception) {}
+        preferences.edit().putBoolean("eq_enabled", equalizerEnabled).apply()
+    }
+
+    LaunchedEffect(bassBoostEnabled) {
+        try { bassBoostEffect?.enabled = bassBoostEnabled } catch (_: Exception) {}
+        preferences.edit().putBoolean("bass_enabled", bassBoostEnabled).apply()
+    }
+
+    LaunchedEffect(virtualizerEnabled) {
+        try { virtualizerEffect?.enabled = virtualizerEnabled } catch (_: Exception) {}
+        preferences.edit().putBoolean("virtualizer_enabled", virtualizerEnabled).apply()
+    }
+
+    LaunchedEffect(bassBoostStrength) {
+        try {
+            bassBoostEffect?.setStrength(
+                bassBoostStrength.toInt().coerceIn(0, 1000).toShort()
+            )
+        } catch (_: Exception) {}
+        preferences.edit().putInt("bass_strength", bassBoostStrength.toInt()).apply()
+    }
+
+    LaunchedEffect(virtualizerStrength) {
+        try {
+            virtualizerEffect?.setStrength(
+                virtualizerStrength.toInt().coerceIn(0, 1000).toShort()
+            )
+        } catch (_: Exception) {}
+        preferences.edit().putInt("virtualizer_strength", virtualizerStrength.toInt()).apply()
     }
 
     val permissionLauncher =
@@ -288,6 +455,8 @@ fun AuroraAudioScreen() {
     BackHandler(enabled = showPlayer || returnToPlayerOnBack) {
         if (showQueue) {
             showQueue = false
+        } else if (showAudioStudio) {
+            showAudioStudio = false
         } else if (showPlayer) {
             showPlayer = false
         } else {
@@ -355,7 +524,11 @@ fun AuroraAudioScreen() {
 
                         Spacer(Modifier.weight(1f))
 
-                        TextButton(onClick = { showQueue = !showQueue }) {
+                        TextButton(onClick = { showAudioStudio = !showAudioStudio; showQueue = false }) {
+                            Text("AUDIO STUDIO", color = Accent)
+                        }
+
+                        TextButton(onClick = { showQueue = !showQueue; showAudioStudio = false }) {
                             Text("QUEUE", color = Accent)
                         }
                     }
@@ -398,6 +571,165 @@ fun AuroraAudioScreen() {
                                 }
                                 HorizontalDivider(color = Panel)
                             }
+                        }
+                    } else if (showAudioStudio) {
+                        Text(
+                            "AURORA AUDIO STUDIO",
+                            color = Accent,
+                            style = MaterialTheme.typography.titleLarge
+                        )
+                        Text(
+                            audioEffectMessage,
+                            color = Muted,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+
+                        Spacer(Modifier.height(12.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("GRAPHIC EQUALIZER", color = Color.White)
+                            Switch(
+                                checked = equalizerEnabled,
+                                onCheckedChange = { equalizerEnabled = it }
+                            )
+                        }
+
+                        if (equalizerBandLevels.isEmpty()) {
+                            Text(
+                                "Equalizer bands will appear when your device provides an active audio session.",
+                                color = Muted
+                            )
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.weight(1f).fillMaxWidth()
+                            ) {
+                                itemsIndexed(equalizerBandLevels) { index, level ->
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)
+                                    ) {
+                                        val frequency = equalizerBandFrequencies.getOrNull(index) ?: 0
+                                        val frequencyLabel = if (frequency >= 1000000) {
+                                            "%.1f kHz".format(frequency / 1000000f)
+                                        } else {
+                                            "${frequency / 1000} Hz"
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(frequencyLabel, color = Color.White)
+                                            Text("%.1f dB".format(level), color = Accent)
+                                        }
+
+                                        Slider(
+                                            value = level.coerceIn(equalizerMinLevel, equalizerMaxLevel),
+                                            onValueChange = { newValue ->
+                                                val updated = equalizerBandLevels.toMutableList()
+                                                updated[index] = newValue
+                                                equalizerBandLevels = updated
+                                                try {
+                                                    equalizerEffect?.setBandLevel(
+                                                        index.toShort(),
+                                                        (newValue * 100).toInt().toShort()
+                                                    )
+                                                } catch (_: Exception) {}
+                                                preferences.edit()
+                                                    .putString(
+                                                        "eq_band_levels",
+                                                        updated.joinToString(",")
+                                                    ).apply()
+                                            },
+                                            valueRange = equalizerMinLevel..equalizerMaxLevel,
+                                            enabled = equalizerEnabled,
+                                            colors = SliderDefaults.colors(
+                                                thumbColor = Accent,
+                                                activeTrackColor = Accent
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(color = Panel)
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("BASS BOOST", color = Color.White)
+                            Switch(
+                                checked = bassBoostEnabled,
+                                onCheckedChange = { bassBoostEnabled = it }
+                            )
+                        }
+                        Slider(
+                            value = bassBoostStrength,
+                            onValueChange = { bassBoostStrength = it },
+                            valueRange = 0f..1000f,
+                            enabled = bassBoostEnabled
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("VIRTUALIZER", color = Color.White)
+                            Switch(
+                                checked = virtualizerEnabled,
+                                onCheckedChange = { virtualizerEnabled = it }
+                            )
+                        }
+                        Slider(
+                            value = virtualizerStrength,
+                            onValueChange = { virtualizerStrength = it },
+                            valueRange = 0f..1000f,
+                            enabled = virtualizerEnabled
+                        )
+
+                        Text("DEVICE EQ PRESETS", color = Accent)
+                        if (equalizerPresetNames.isEmpty()) {
+                            Text("No system presets reported by this device.", color = Muted)
+                        } else {
+                            equalizerPresetNames.forEachIndexed { index, name ->
+                                TextButton(
+                                    onClick = {
+                                        try {
+                                            equalizerEffect?.usePreset(index.toShort())
+                                            equalizerBandLevels = equalizerBandLevels.indices.map { band ->
+                                                (equalizerEffect?.getBandLevel(band.toShort()) ?: 0) / 100f
+                                            }
+                                        } catch (_: Exception) {}
+                                    }
+                                ) {
+                                    Text(name, color = Color.White)
+                                }
+                            }
+                        }
+
+                        TextButton(
+                            onClick = {
+                                equalizerBandLevels = equalizerBandLevels.map { 0f }
+                                equalizerBandLevels.forEachIndexed { index, _ ->
+                                    try {
+                                        equalizerEffect?.setBandLevel(index.toShort(), 0)
+                                    } catch (_: Exception) {}
+                                }
+                                try { equalizerEffect?.usePreset(0) } catch (_: Exception) {}
+                            }
+                        ) {
+                            Text("RESET EQUALIZER", color = Accent)
+                        }
+
+                        TextButton(onClick = { showAudioStudio = false }) {
+                            Text("← BACK TO PLAYER", color = Accent)
                         }
                     } else {
                         Spacer(Modifier.height(18.dp))
