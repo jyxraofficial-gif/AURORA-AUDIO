@@ -8,6 +8,8 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.pow
+import kotlin.math.abs
+import kotlin.math.sign
 
 @OptIn(markerClass = [UnstableApi::class])
 class AuroraDspProcessor(
@@ -135,7 +137,7 @@ class AuroraDspProcessor(
             }
 
             if (config.enabled && config.limiterEnabled) {
-                processed = processed.coerceIn(-1f, 1f)
+                processed = applySoftLimiter(processed)
             }
 
             when (encoding) {
@@ -152,6 +154,14 @@ class AuroraDspProcessor(
         }
 
         output.flip()
+    }
+
+    private fun applySoftLimiter(sample: Float): Float {
+        val magnitude = abs(sample)
+        if (magnitude <= 0.9f) return sample
+        val t = ((magnitude - 0.9f) / 0.3f).coerceIn(0f, 1f)
+        val limitedMagnitude = 0.9f + 0.3f * (t - t * t + t * t * t / 3f)
+        return sign(sample) * limitedMagnitude
     }
 
     fun updatePreamp(valueDb: Float) {
