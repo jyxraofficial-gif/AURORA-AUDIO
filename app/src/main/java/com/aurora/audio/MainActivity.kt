@@ -300,7 +300,7 @@ private fun AuroraAudioContent(player: MediaController) {
     var loading by remember { mutableStateOf(false) }
     var currentIndex by remember { mutableIntStateOf(-1) }
     var isPlaying by remember { mutableStateOf(false) }
-    var showPlayer by remember(player) { mutableStateOf(player.mediaItemCount > 0) }
+    var showPlayer by remember(player) { mutableStateOf(true) }
     var showQueue by remember { mutableStateOf(false) }
     var showAudioStudio by remember { mutableStateOf(false) }
     var visualizerEnabled by remember {
@@ -783,7 +783,111 @@ private fun AuroraAudioContent(player: MediaController) {
             color = activePalette.background
         ) {
             Box(Modifier.fillMaxSize()) {
-            if (showPlayer && currentSong != null) {
+            if (showPlayer && currentSong == null) {
+                Column(
+                    modifier = Modifier.fillMaxSize()
+                        .background(Color(0xFF080808))
+                        .padding(horizontal = 26.dp, vertical = 22.dp)
+                        .padding(bottom = 78.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(42.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "WALKMAN  ·  MUSIC PLAYER",
+                            color = activePalette.accent,
+                            style = MaterialTheme.typography.labelSmall,
+                            letterSpacing = 1.3.sp
+                        )
+                        Spacer(Modifier.weight(1f))
+                        TextButton(
+                            onClick = { showPlayer = false; showQueue = false; showAudioStudio = false },
+                            contentPadding = PaddingValues(horizontal = 8.dp)
+                        ) { Text("LIBRARY", color = Color.White.copy(alpha = 0.82f)) }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Box(
+                        modifier = Modifier.size(252.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            val center = Offset(size.width / 2f, size.height / 2f)
+                            val radius = size.minDimension * 0.47f
+                            drawCircle(Color(0xFF17191D), radius, center)
+                            for (i in 1..18) {
+                                drawCircle(
+                                    color = Color.White.copy(alpha = if (i % 3 == 0) 0.055f else 0.025f),
+                                    radius = radius * (i / 19f),
+                                    center = center,
+                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())
+                                )
+                            }
+                            drawCircle(
+                                color = activePalette.accent.copy(alpha = 0.72f),
+                                radius = radius * 0.17f,
+                                center = center
+                            )
+                            drawCircle(
+                                color = Color(0xFF080808),
+                                radius = radius * 0.045f,
+                                center = center
+                            )
+                        }
+                        Text(
+                            "A",
+                            color = Color.White.copy(alpha = 0.78f),
+                            style = MaterialTheme.typography.headlineLarge
+                        )
+                    }
+                    Spacer(Modifier.height(38.dp))
+                    Text(
+                        "YOUR MUSIC. YOUR WALKMAN.",
+                        color = activePalette.accent,
+                        style = MaterialTheme.typography.labelSmall,
+                        letterSpacing = 1.6.sp
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        if (!hasPermission) "Ready when you are" else "Choose your first track",
+                        color = Color.White,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Light
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        if (!hasPermission)
+                            "Allow access to your music library to bring your collection into AURORA."
+                        else
+                            "Your player is ready. Open your library and start listening.",
+                        color = Muted,
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                    Spacer(Modifier.height(24.dp))
+                    Button(
+                        onClick = {
+                            if (!hasPermission) permissionLauncher.launch(audioPermission)
+                            else { showPlayer = false; showQueue = false; showAudioStudio = false }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        shape = RoundedCornerShape(4.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = activePalette.accent,
+                            contentColor = Color(0xFF080808)
+                        )
+                    ) {
+                        Text(
+                            if (!hasPermission) "ALLOW MUSIC LIBRARY ACCESS" else "OPEN MUSIC LIBRARY",
+                            style = MaterialTheme.typography.labelLarge,
+                            letterSpacing = 0.7.sp
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                }
+            } else if (showPlayer && currentSong != null) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1840,7 +1944,7 @@ private fun AuroraAudioContent(player: MediaController) {
                     }
                 }
             }
-            if (currentSong != null) {
+            if (currentSong != null || showPlayer) {
                 Row(
                     modifier = Modifier.align(Alignment.BottomCenter)
                         .fillMaxWidth()
