@@ -41,7 +41,28 @@ fun AuroraPlayerArtwork(
                 )
             )
     ) {
-        if (artwork != null) {
+        if (visualizerEnabled) {
+            Canvas(Modifier.fillMaxSize()) {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(Color(0xFF294A78).copy(alpha = 0.52f), Color(0xFF10182D), Color(0xFF080B14)),
+                        center = center,
+                        radius = size.minDimension * 0.78f
+                    ),
+                    radius = size.minDimension * 0.78f,
+                    center = center
+                )
+                for (ring in 0..3) {
+                    drawCircle(
+                        color = VisualAccent.copy(alpha = 0.10f - ring * 0.018f),
+                        radius = size.minDimension * (0.20f + ring * 0.13f),
+                        center = center,
+                        style = Stroke(width = 1.2f)
+                    )
+                }
+            }
+        } else if (artwork != null) {
             Image(
                 bitmap = artwork.asImageBitmap(),
                 contentDescription = "Album artwork",
@@ -96,8 +117,7 @@ fun AuroraPlayerArtwork(
         if (visualizerEnabled) {
             AuroraLiveVisualizer(
                 levels = levels,
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .fillMaxWidth().height(94.dp)
+                modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)
             )
         }
     }
@@ -181,15 +201,20 @@ fun AuroraSignalTimeline(
             strokeWidth = 1f
         )
         for (index in 0 until count) {
-            val source = levels.getOrNull(index * levels.size / count) ?: 0f
-            val envelope = source.coerceIn(0f, 1f)
-            val base = 0.10f + envelope * 0.90f
-            val height = size.height * (0.12f + base * 0.38f)
+            val normalizedIndex = index.toFloat() / (count - 1)
+            val samplePosition = normalizedIndex * (levels.lastIndex.coerceAtLeast(0))
+            val lower = samplePosition.toInt().coerceIn(0, levels.lastIndex.coerceAtLeast(0))
+            val upper = (lower + 1).coerceAtMost(levels.lastIndex.coerceAtLeast(0))
+            val fraction = samplePosition - lower
+            val envelope = if (levels.isEmpty()) 0f else
+                (levels[lower] * (1f - fraction) + levels[upper] * fraction).coerceIn(0f, 1f)
+            val energy = kotlin.math.sqrt(envelope)
+            val height = size.height * (0.10f + energy * 0.78f)
             val x = slot * (index + 0.5f)
-            val played = index.toFloat() / count <= safeProgress
+            val played = normalizedIndex <= safeProgress
             val distanceFromHead = kotlin.math.abs(x - headX) / size.width.coerceAtLeast(1f)
             val headGlow = (1f - distanceFromHead * 18f).coerceIn(0f, 1f)
-            val alpha = if (played) 0.68f + envelope * 0.30f else 0.22f + envelope * 0.24f
+            val alpha = if (played) 0.64f + energy * 0.34f else 0.18f + energy * 0.30f
             drawLine(
                 color = if (played) VisualAccent.copy(alpha = alpha)
                     else Color(0xFF9BA8C7).copy(alpha = alpha),
@@ -216,9 +241,16 @@ fun AuroraSignalTimeline(
             strokeWidth = 2.4f,
             cap = StrokeCap.Round
         )
+        val headEnergy = if (levels.isEmpty()) 0f else
+            levels[(safeProgress * levels.lastIndex).toInt().coerceIn(0, levels.lastIndex)].coerceIn(0f, 1f)
         drawCircle(
-            color = Color.White.copy(alpha = if (isPlaying) 0.95f else 0.72f),
-            radius = 3.2f,
+            color = VisualAccent.copy(alpha = 0.12f + headEnergy * 0.22f),
+            radius = 7.5f + headEnergy * 5f,
+            center = Offset(headX, centerY)
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = if (isPlaying) 0.96f else 0.72f),
+            radius = 2.8f + headEnergy * 1.2f,
             center = Offset(headX, centerY)
         )
     }
