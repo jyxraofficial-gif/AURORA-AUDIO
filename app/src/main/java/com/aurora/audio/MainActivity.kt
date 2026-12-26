@@ -3,6 +3,8 @@ package com.aurora.audio
 import android.Manifest
 import android.content.ContentUris
 import android.content.Context
+import android.content.ContextWrapper
+import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -24,6 +26,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,6 +42,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
@@ -277,6 +283,13 @@ private fun AuroraAudioContent(player: MediaController) {
     var showPlayer by remember(player) { mutableStateOf(player.mediaItemCount > 0) }
     var showQueue by remember { mutableStateOf(false) }
     var showAudioStudio by remember { mutableStateOf(false) }
+    var visualizerEnabled by remember {
+        mutableStateOf(preferences.getBoolean("visualizer_enabled", true))
+    }
+
+    LaunchedEffect(visualizerEnabled) {
+        preferences.edit().putBoolean("visualizer_enabled", visualizerEnabled).apply()
+    }
 
     var audioSessionId by remember { mutableIntStateOf(0) }
     var graphicEqEnabled by remember {
@@ -603,16 +616,15 @@ private fun AuroraAudioContent(player: MediaController) {
         }
     }
 
-    BackHandler(enabled = showPlayer || returnToPlayerOnBack) {
-        if (showQueue) {
-            showQueue = false
-        } else if (showAudioStudio) {
-            showAudioStudio = false
-        } else if (showPlayer) {
-            showPlayer = false
-        } else {
-            showPlayer = true
-            returnToPlayerOnBack = false
+    BackHandler(enabled = showPlayer || returnToPlayerOnBack || showQueue || showAudioStudio) {
+        when {
+            showQueue -> showQueue = false
+            showAudioStudio -> showAudioStudio = false
+            !showPlayer -> {
+                showPlayer = true
+                returnToPlayerOnBack = false
+            }
+            else -> context.findActivity()?.moveTaskToBack(true)
         }
     }
 
@@ -966,13 +978,32 @@ private fun AuroraAudioContent(player: MediaController) {
                             } else {
                                 Text(
                                     "A U R O R A\nA U D I O",
-                                    color = Accent,
+                                    color = Accent.copy(alpha = 0.45f),
                                     style = MaterialTheme.typography.headlineMedium
+                                )
+                            }
+                            if (visualizerEnabled) {
+                                AuroraVisualizer(
+                                    isPlaying = isPlaying,
+                                    modifier = Modifier.fillMaxSize()
                                 )
                             }
                         }
 
-                        Spacer(Modifier.height(28.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("AUDIO VISUALIZER", color = Muted,
+                                style = MaterialTheme.typography.labelMedium)
+                            Switch(
+                                checked = visualizerEnabled,
+                                onCheckedChange = { visualizerEnabled = it }
+                            )
+                        }
+
+                        Spacer(Modifier.height(12.dp))
 
                         Text(
                             currentSong.title,
@@ -1002,6 +1033,12 @@ private fun AuroraAudioContent(player: MediaController) {
                         )
 
                         Spacer(Modifier.height(24.dp))
+
+                        AuroraWaveformTimeline(
+                            progress = sliderPosition,
+                            isPlaying = isPlaying,
+                            modifier = Modifier.fillMaxWidth().height(30.dp)
+                        )
 
                         Slider(
                             value = sliderPosition,
@@ -1694,4 +1731,88 @@ fun formatTime(milliseconds: Long): String {
     val minutes = totalSeconds / 60
     val seconds = totalSeconds % 60
     return "%d:%02d".format(minutes, seconds)
+}
+
+
+@Composable
+private fun AuroraVisualizer(isPlaying: Boolean, modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "aurora_visualizer")
+    val animatedPhase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 6.28318f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "visualizer_phase"
+    )
+    val phase = if (isPlaying) animatedPhase else 0.65f
+
+    Canvas(modifier = modifier) {
+        val barCount = 44
+        val slot = size.width / barCount
+        val centerY = size.height / 2f
+        for (index in 0 until barCount) {
+            val wave = kotlin.math.abs(kotlin.math.sin(index * 0.31f + phase))
+            val secondary = kotlin.math.abs(kotlin.math.cos(index * 0.17f - phase * 0.7f))
+            val height = size.height * (0.08f + 0.30f * wave + 0.16f * secondary)
+            val x = slot * (index + 0.5f)
+            drawLine(
+                color = Accent.copy(alpha = if (isPlaying) 0.82f else 0.48f),
+                start = Offset(x, centerY - height),
+                end = Offset(x, centerY + height),
+                strokeWidth = (slot * 0.42f).coerceAtLeast(2f),
+                cap = StrokeCap.Round
+            )
+        }
+    }
+}
+
+@Composable
+private fun AuroraWaveformTimeline(
+    progress: Float,
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val transition = rememberInfiniteTransition(label = "aurora_timeline")
+    val animatedPhase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 6.28318f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "timeline_phase"
+    )
+    val phase = if (isPlaying) animatedPhase else 0.8f
+    val safeProgress = progress.coerceIn(0f, 1f)
+
+    Canvas(modifier = modifier) {
+        val barCount = 76
+        val slot = size.width / barCount
+        val centerY = size.height / 2f
+        for (index in 0 until barCount) {
+            val wave = kotlin.math.abs(kotlin.math.sin(index * 0.29f + phase))
+            val detail = kotlin.math.abs(kotlin.math.cos(index * 0.13f + phase * 0.6f))
+            val height = size.height * (0.12f + 0.34f * wave + 0.18f * detail)
+            val x = slot * (index + 0.5f)
+            val played = index.toFloat() / barCount <= safeProgress
+            drawLine(
+                color = if (played) Accent else Muted.copy(alpha = 0.38f),
+                start = Offset(x, centerY - height),
+                end = Offset(x, centerY + height),
+                strokeWidth = (slot * 0.52f).coerceAtLeast(1.5f),
+                cap = StrokeCap.Round
+            )
+        }
+    }
+}
+
+private fun Context.findActivity(): Activity? {
+    var current: Context = this
+    while (current is ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
+    }
+    return current as? Activity
 }
