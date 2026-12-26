@@ -837,7 +837,7 @@ private fun AuroraAudioContent(player: MediaController) {
                             )
                         }
                         Text(
-                            "A",
+                            "V",
                             color = Color.White.copy(alpha = 0.78f),
                             style = MaterialTheme.typography.headlineLarge
                         )
