@@ -344,6 +344,40 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
         savePlaylists(context, playlists)
     }
 
+    var selectedAudioFolders by remember {
+        mutableStateOf(preferences.getStringSet("saf_audio_folders", emptySet())?.toSet() ?: emptySet())
+    }
+    var pendingFolderScan by remember { mutableStateOf<Uri?>(null) }
+    val audioFolderPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            selectedAudioFolders = selectedAudioFolders + uri.toString()
+            preferences.edit().putStringSet("saf_audio_folders", selectedAudioFolders).apply()
+            pendingFolderScan = uri
+        }
+    }
+
+    LaunchedEffect(pendingFolderScan) {
+        val folderUri = pendingFolderScan ?: return@LaunchedEffect
+        loading = true
+        val folderSongs = withContext(Dispatchers.IO) {
+            SafAudioFolderScanner.scan(context, folderUri)
+        }
+        songs = (songs + folderSongs).distinctBy { it.uri }
+        loading = false
+        pendingFolderScan = null
+    }
+
+    LaunchedEffect(selectedAudioFolders) {
+        preferences.edit().putStringSet("saf_audio_folders", selectedAudioFolders).apply()
+    }
+
     var searchQuery by remember { mutableStateOf("") }
     var libraryTab by remember { mutableStateOf("Songs") }
     var favouriteSongs by remember {
@@ -1733,6 +1767,26 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                         } ?: emptyList()
 
                         LazyColumn {
+                            item {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { audioFolderPicker.launch(null) },
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text("ADD AUDIO FOLDER", maxLines = 1) }
+                                    OutlinedButton(
+                                        onClick = {
+                                            selectedAudioFolders.forEach { raw ->
+                                                pendingFolderScan = Uri.parse(raw)
+                                            }
+                                        },
+                                        enabled = selectedAudioFolders.isNotEmpty() && !loading,
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text("RESCAN FOLDERS", maxLines = 1) }
+                                }
+                            }
                             if (libraryTab == "Playlists") {
                                 item {
                                     Button(
