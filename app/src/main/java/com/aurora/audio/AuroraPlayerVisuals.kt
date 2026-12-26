@@ -108,7 +108,7 @@ fun AuroraPlayerArtwork(
                 accentColor = accentColor,
                 secondaryColor = secondaryColor,
                 tertiaryColor = tertiaryColor,
-                modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)
+                modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 4.dp)
             )
         }
     }
