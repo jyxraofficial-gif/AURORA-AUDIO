@@ -320,10 +320,10 @@ private fun AuroraAudioContent(player: MediaController) {
     var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
     var sleepTimerMinutes by remember {
         mutableIntStateOf(
-            ((preferences.getLong("sleep_timer_deadline_ms", 0L) -
-                System.currentTimeMillis() + 59_999L) / 60_000L)
-                .coerceAtLeast(0L)
-                .toInt()
+            SleepTimerDeadline.remainingMinutes(
+                preferences.getLong("sleep_timer_deadline_ms", 0L),
+                System.currentTimeMillis()
+            )
         )
     }
     var playbackSpeed by remember { mutableFloatStateOf(player.playbackParameters.speed) }
