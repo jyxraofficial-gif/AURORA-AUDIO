@@ -15,6 +15,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.layout.ContentScale
@@ -63,9 +64,7 @@ fun AuroraPlayerArtwork(
             )
     ) {
         if (artwork != null) {
-            // Keep real album art visible in every visualizer mode. The previous
-            // branch replaced artwork with a generic canvas whenever the
-            // visualizer was enabled, making the player look empty.
+            // Preserve the source album cover as the focus of the Walkman player.
             Image(
                 bitmap = artwork.asImageBitmap(),
                 contentDescription = "Album artwork",
@@ -141,6 +140,6 @@ fun AuroraPlayerArtwork(
             }
         }
 
-artwork visualizer overlay    }
+    }
 }
 
