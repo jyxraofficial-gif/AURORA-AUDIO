@@ -19,8 +19,8 @@ data class TimedLyricLine(
  * [offset:] metadata, fractional timestamps with 1–3 digits, and word-level timestamps.
  */
 object LrcLyricsParser {
-    private val lineTimestamp = Regex("""\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?]""")
-    private val wordTimestamp = Regex("""<(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?>""")
+    private val lineTimestamp = Regex("""\[(?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?]""")
+    private val wordTimestamp = Regex("""<(?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?>""")
     private val offsetTag = Regex("""\[offset:([+-]?\d+)]""", RegexOption.IGNORE_CASE)
     private val metadataTag = Regex("""\[[A-Za-z][A-Za-z0-9_-]*:[^]]*]""")
 
@@ -69,16 +69,17 @@ object LrcLyricsParser {
         wordTimestamp.replace(text, "").trim()
 
     private fun timestamp(groups: List<String>): Long {
-        val minutes = groups.getOrNull(1)?.toLongOrNull() ?: return 0L
-        val seconds = groups.getOrNull(2)?.toLongOrNull() ?: return 0L
-        val fraction = groups.getOrNull(3).orEmpty()
+        val hours = groups.getOrNull(1)?.toLongOrNull() ?: 0L
+        val minutes = groups.getOrNull(2)?.toLongOrNull() ?: return 0L
+        val seconds = groups.getOrNull(3)?.toLongOrNull() ?: return 0L
+        val fraction = groups.getOrNull(4).orEmpty()
         val millis = when (fraction.length) {
             1 -> fraction.toLongOrNull()?.times(100L) ?: 0L
             2 -> fraction.toLongOrNull()?.times(10L) ?: 0L
             3 -> fraction.toLongOrNull() ?: 0L
             else -> 0L
         }
-        return (minutes * 60L + seconds) * 1000L + millis
+        return ((hours * 60L + minutes) * 60L + seconds) * 1000L + millis
     }
 
     private fun safeAdd(first: Long, second: Long): Long =
