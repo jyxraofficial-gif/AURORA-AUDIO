@@ -49,7 +49,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
@@ -2301,80 +2300,6 @@ fun formatTime(milliseconds: Long): String {
     return "%d:%02d".format(minutes, seconds)
 }
 
-
-@Composable
-private fun AuroraVisualizer(isPlaying: Boolean, modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "aurora_visualizer")
-    val animatedPhase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 6.28318f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "visualizer_phase"
-    )
-    val phase = if (isPlaying) animatedPhase else 0.65f
-
-    Canvas(modifier = modifier) {
-        val barCount = 44
-        val slot = size.width / barCount
-        val centerY = size.height / 2f
-        for (index in 0 until barCount) {
-            val wave = kotlin.math.abs(kotlin.math.sin(index * 0.31f + phase))
-            val secondary = kotlin.math.abs(kotlin.math.cos(index * 0.17f - phase * 0.7f))
-            val height = size.height * (0.08f + 0.30f * wave + 0.16f * secondary)
-            val x = slot * (index + 0.5f)
-            drawLine(
-                color = Accent.copy(alpha = if (isPlaying) 0.82f else 0.48f),
-                start = Offset(x, centerY - height),
-                end = Offset(x, centerY + height),
-                strokeWidth = (slot * 0.42f).coerceAtLeast(2f),
-                cap = StrokeCap.Round
-            )
-        }
-    }
-}
-
-@Composable
-private fun AuroraWaveformTimeline(
-    progress: Float,
-    isPlaying: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val transition = rememberInfiniteTransition(label = "aurora_timeline")
-    val animatedPhase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 6.28318f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "timeline_phase"
-    )
-    val phase = if (isPlaying) animatedPhase else 0.8f
-    val safeProgress = progress.coerceIn(0f, 1f)
-
-    Canvas(modifier = modifier) {
-        val barCount = 76
-        val slot = size.width / barCount
-        val centerY = size.height / 2f
-        for (index in 0 until barCount) {
-            val wave = kotlin.math.abs(kotlin.math.sin(index * 0.29f + phase))
-            val detail = kotlin.math.abs(kotlin.math.cos(index * 0.13f + phase * 0.6f))
-            val height = size.height * (0.12f + 0.34f * wave + 0.18f * detail)
-            val x = slot * (index + 0.5f)
-            val played = index.toFloat() / barCount <= safeProgress
-            drawLine(
-                color = if (played) Accent else Muted.copy(alpha = 0.38f),
-                start = Offset(x, centerY - height),
-                end = Offset(x, centerY + height),
-                strokeWidth = (slot * 0.52f).coerceAtLeast(1.5f),
-                cap = StrokeCap.Round
-            )
-        }
-    }
-}
 
 private fun Context.findActivity(): Activity? {
     var current: Context = this
