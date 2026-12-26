@@ -2,6 +2,8 @@ package com.aurora.audio.dsp
 
 import android.content.SharedPreferences
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
@@ -184,48 +186,54 @@ fun Aurora31BandEqPanel(
 
         Text("PRESETS", color = Color(0xFF55C8FF))
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            builtInEqPresets().take(3).forEach { preset ->
-                TextButton(
+            builtInEqPresets().forEach { preset ->
+                OutlinedButton(
                     onClick = { applyPreset(preset) },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                ) { Text(preset.name, color = Color.White) }
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            builtInEqPresets().drop(3).forEach { preset ->
-                TextButton(
-                    onClick = { applyPreset(preset) },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                ) { Text(preset.name, color = Color.White) }
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.heightIn(min = 40.dp)
+                ) {
+                    Text(preset.name, color = Color.White, maxLines = 1)
+                }
             }
         }
         customPresets.forEach { preset ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
             ) {
-                TextButton(onClick = { applyPreset(preset) }) {
-                    Text(preset.name, color = Color(0xFF55C8FF))
+                TextButton(
+                    onClick = { applyPreset(preset) },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        preset.name,
+                        color = Color(0xFF55C8FF),
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
                 }
-                Row {
-                    TextButton(onClick = {
+                TextButton(
+                    onClick = {
                         presetBeingRenamed = preset.name
                         renamePresetValue = preset.name
-                    }) {
-                        Text("RENAME", color = Color(0xFF9BA8C7))
-                    }
-                    TextButton(onClick = {
+                    },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                ) {
+                    Text("RENAME", color = Color(0xFF9BA8C7), maxLines = 1)
+                }
+                TextButton(
+                    onClick = {
                         customPresets = customPresets.filterNot { it.name == preset.name }
                         writeCustomEqPresets(preferences, customPresets)
-                    }) {
-                        Text("DELETE", color = Color(0xFFFF8A8A))
-                    }
+                    },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                ) {
+                    Text("DELETE", color = Color(0xFFFF8A8A), maxLines = 1)
                 }
             }
         }
