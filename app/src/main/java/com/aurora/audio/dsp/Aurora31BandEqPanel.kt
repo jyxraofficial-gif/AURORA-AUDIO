@@ -213,7 +213,7 @@ fun Aurora31BandEqPanel(
     }
 
     Column(Modifier.fillMaxWidth()) {
-        Text("AURORA 31-BAND EQ", color = accentColor)
+        Text("VELORA 31-BAND EQ", color = accentColor)
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -382,7 +382,7 @@ fun Aurora31BandEqPanel(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             OutlinedButton(
-                onClick = { exportPresetsLauncher.launch("Aurora-EQ-Presets.json") },
+                onClick = { exportPresetsLauncher.launch("Velora-EQ-Presets.json") },
                 modifier = Modifier.weight(1f)
             ) { Text("EXPORT", maxLines = 1) }
             OutlinedButton(
