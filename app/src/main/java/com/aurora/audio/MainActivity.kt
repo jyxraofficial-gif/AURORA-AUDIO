@@ -1249,44 +1249,19 @@ private fun AuroraAudioContent(player: MediaController) {
                         )
                         Spacer(Modifier.height(12.dp))
 
-                        Column(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(formatTime(position), color = Color.White,
-                                    style = MaterialTheme.typography.labelMedium)
-                                Spacer(Modifier.weight(1f))
-                                Text(
-                                    "${(currentIndex + 1).coerceAtLeast(1)} / ${playbackQueue.size.coerceAtLeast(1)}",
-                                    color = Muted,
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                                Spacer(Modifier.weight(1f))
-                                Text(formatTime(duration), color = Color.White.copy(alpha = 0.78f),
-                                    style = MaterialTheme.typography.labelMedium)
+                        OpenWalkmanSeekTimeline(
+                            positionFraction = sliderPosition,
+                            elapsedLabel = formatTime(position),
+                            queueLabel = "${(currentIndex + 1).coerceAtLeast(1)} / ${playbackQueue.size.coerceAtLeast(1)}",
+                            durationLabel = formatTime(duration),
+                            accent = activePalette.accent,
+                            muted = Muted,
+                            onProgressChange = { sliderPosition = it },
+                            onDraggingChange = { dragging = it },
+                            onSeek = { fraction ->
+                                if (duration > 0L) player.seekTo((fraction * duration).toLong())
                             }
-                            Slider(
-                                value = sliderPosition,
-                                onValueChange = {
-                                    dragging = true
-                                    sliderPosition = it
-                                },
-                                onValueChangeFinished = {
-                                    if (duration > 0L) {
-                                        player.seekTo((sliderPosition * duration).toLong())
-                                    }
-                                    dragging = false
-                                },
-                                colors = SliderDefaults.colors(
-                                    thumbColor = activePalette.accent,
-                                    activeTrackColor = activePalette.accent,
-                                    inactiveTrackColor = Color(0xFF414141)
-                                )
-                            )
-                        }
+                        )
 
                         Spacer(Modifier.height(14.dp))
 
