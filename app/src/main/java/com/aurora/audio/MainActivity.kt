@@ -793,18 +793,24 @@ private fun AuroraAudioContent(player: MediaController) {
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            "NOW PLAYING",
+                            "WALKMAN  ·  NOW PLAYING",
                             color = activePalette.accent,
-                            style = MaterialTheme.typography.labelLarge
+                            style = MaterialTheme.typography.labelSmall,
+                            letterSpacing = 1.2.sp
                         )
                         Spacer(Modifier.weight(1f))
-                        TextButton(onClick = { showAudioStudio = true; showQueue = false }) {
-                            Text("AUDIO", color = activePalette.accent)
-                        }
+                        TextButton(
+                            onClick = { showQueue = true; showAudioStudio = false },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) { Text("QUEUE", color = Color.White.copy(alpha = 0.82f)) }
+                        TextButton(
+                            onClick = { showAudioStudio = true; showQueue = false },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) { Text("SOUND", color = Color.White.copy(alpha = 0.82f)) }
                     }
 
                     if (showQueue) {
@@ -1129,7 +1135,7 @@ private fun AuroraAudioContent(player: MediaController) {
                             accentColor = activePalette.accent,
                             secondaryColor = activePalette.secondary,
                             tertiaryColor = activePalette.tertiary,
-                            modifier = Modifier.fillMaxWidth().height((screenHeightDp * 0.40f).coerceIn(300f, 420f).dp),
+                            modifier = Modifier.fillMaxWidth().widthIn(max = 260.dp).aspectRatio(1f),
                             onSwipe = { direction ->
                                 when (direction) {
                                     "up" -> { returnToPlayerOnBack = true; showPlayer = false; showQueue = false; showAudioStudio = false }
@@ -1140,128 +1146,72 @@ private fun AuroraAudioContent(player: MediaController) {
                             }
                         )
 
-                        Spacer(Modifier.height(10.dp))
-
-                        if (visualizerEnabled) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                listOf("BARS" to "SPECTRUM", "WAVE" to "PULSE", "RADIAL" to "RADIAL", "LIQUID" to "LIQUID", "RIPPLE" to "DOT RIPPLE")
-                                    .forEach { (mode, label) ->
-                                        val selected = visualizerMode == mode
-                                        FilterChip(
-                                            selected = selected,
-                                            onClick = { visualizerMode = mode },
-                                            label = { Text(label, maxLines = 1,
-                                                style = MaterialTheme.typography.labelSmall) },
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = activePalette.accent.copy(alpha = 0.22f),
-                                                selectedLabelColor = activePalette.accent,
-                                                labelColor = Muted
-                                            )
-                                        )
-                                    }
-                            }
-                            Text(
-                                "LIVE FFT SPECTRUM  ·  32 FREQUENCY BANDS",
-                                color = Muted,
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                        }
-
                         Spacer(Modifier.height(12.dp))
 
                         Text(
+                            audioTechnicalInfo ?: "LOCAL AUDIO",
+                            color = activePalette.accent,
+                            style = MaterialTheme.typography.labelSmall,
+                            letterSpacing = 1.1.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(7.dp))
+                        Text(
                             currentSong.title,
                             color = Color.White,
-                            style = MaterialTheme.typography.headlineSmall,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Light,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-
-                        Spacer(Modifier.height(6.dp))
-
+                        Spacer(Modifier.height(3.dp))
                         Text(
                             currentSong.artist,
-                            color = Muted,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1
-                        )
-                        Text(
-                            audioTechnicalInfo ?: "AUDIO DETAILS UNAVAILABLE",
-                            color = activePalette.secondary.copy(alpha = 0.92f),
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-
-                        Spacer(Modifier.height(4.dp))
-
-                        Text(
-                            currentSong.album,
-                            color = Muted.copy(alpha = 0.75f),
+                            color = Color.White.copy(alpha = 0.78f),
                             style = MaterialTheme.typography.bodyMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-
-                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            currentSong.album,
+                            color = Muted,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(12.dp))
 
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(
-                                            Color(0xC91D2B43),
-                                            Color(0xB5152034),
-                                            Color(0xC9121A2B)
-                                        )
-                                    ),
-                                    RoundedCornerShape(24.dp)
-                                )
-                                .border(
-                                    1.dp,
-                                    Brush.linearGradient(
-                                        listOf(
-                                            Color.White.copy(alpha = 0.22f),
-                                            activePalette.accent.copy(alpha = 0.26f),
-                                            activePalette.secondary.copy(alpha = 0.12f),
-                                            Color.White.copy(alpha = 0.06f)
-                                        )
-                                    ),
-                                    RoundedCornerShape(24.dp)
-                                )
-                                .padding(horizontal = 16.dp, vertical = 13.dp)
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                Text(formatTime(position), color = Color.White,
+                                    style = MaterialTheme.typography.labelMedium)
+                                Spacer(Modifier.weight(1f))
                                 Text(
-                                    "PLAYBACK TIMELINE",
+                                    "${(currentIndex + 1).coerceAtLeast(1)} / ${playbackQueue.size.coerceAtLeast(1)}",
                                     color = Muted,
                                     style = MaterialTheme.typography.labelSmall
                                 )
                                 Spacer(Modifier.weight(1f))
-                                Text(
-                                    if (isPlaying) "PLAYING" else "PAUSED",
-                                    color = activePalette.secondary,
-                                    style = MaterialTheme.typography.labelSmall
+                                Text(formatTime(duration), color = Color.White.copy(alpha = 0.78f),
+                                    style = MaterialTheme.typography.labelMedium)
+                            }
+                            if (visualizerEnabled) {
+                                AuroraSignalTimeline(
+                                    progress = sliderPosition,
+                                    levels = liveSignalLevels,
+                                    isPlaying = isPlaying,
+                                    accentColor = activePalette.accent,
+                                    secondaryColor = activePalette.secondary,
+                                    tertiaryColor = activePalette.tertiary,
+                                    modifier = Modifier.fillMaxWidth().height(18.dp)
                                 )
                             }
-                            Spacer(Modifier.height(7.dp))
-                            AuroraSignalTimeline(
-                                progress = sliderPosition,
-                                levels = liveSignalLevels,
-                                isPlaying = isPlaying,
-                                accentColor = activePalette.accent,
-                                secondaryColor = activePalette.secondary,
-                                tertiaryColor = activePalette.tertiary,
-                                modifier = Modifier.fillMaxWidth().height(34.dp)
-                            )
-
                             Slider(
                                 value = sliderPosition,
                                 onValueChange = {
@@ -1270,32 +1220,16 @@ private fun AuroraAudioContent(player: MediaController) {
                                 },
                                 onValueChangeFinished = {
                                     if (duration > 0L) {
-                                        player.seekTo(
-                                            (sliderPosition * duration).toLong()
-                                        )
+                                        player.seekTo((sliderPosition * duration).toLong())
                                     }
                                     dragging = false
                                 },
                                 colors = SliderDefaults.colors(
                                     thumbColor = activePalette.accent,
                                     activeTrackColor = activePalette.accent,
-                                    inactiveTrackColor = Color(0xFF35425A)
+                                    inactiveTrackColor = Color(0xFF414141)
                                 )
                             )
-
-                            Row(Modifier.fillMaxWidth()) {
-                                Text(
-                                    formatTime(position),
-                                    color = Color.White.copy(alpha = 0.88f),
-                                    style = MaterialTheme.typography.labelMedium
-                                )
-                                Spacer(Modifier.weight(1f))
-                                Text(
-                                    "-${formatTime((duration - position).coerceAtLeast(0L))}",
-                                    color = Muted,
-                                    style = MaterialTheme.typography.labelMedium
-                                )
-                            }
                         }
 
                         Spacer(Modifier.height(14.dp))
@@ -1907,16 +1841,19 @@ private fun AuroraAudioContent(player: MediaController) {
                 }
             }
             if (currentSong != null) {
-                NavigationBar(
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-                    containerColor = activePalette.background.copy(alpha = 0.98f),
-                    tonalElevation = 0.dp
+                Row(
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(Color(0xFF080808))
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     listOf(
-                        Triple("♫", "Player", "player"),
-                        Triple("▦", "Library", "library"),
-                        Triple("☷", "Queue", "queue"),
-                        Triple("≋", "Sound", "sound")
+                        Triple("♫", "PLAYER", "player"),
+                        Triple("▤", "LIBRARY", "library"),
+                        Triple("≡", "QUEUE", "queue"),
+                        Triple("◉", "SOUND", "sound")
                     ).forEach { (symbol, label, destination) ->
                         val selected = when (destination) {
                             "player" -> showPlayer && !showQueue && !showAudioStudio
@@ -1924,20 +1861,19 @@ private fun AuroraAudioContent(player: MediaController) {
                             "queue" -> showQueue
                             else -> showAudioStudio
                         }
-                        NavigationBarItem(
-                            selected = selected,
+                        TextButton(
                             onClick = { openHub(destination) },
-                            icon = { Text(symbol, style = MaterialTheme.typography.titleLarge) },
-                            label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall) },
-                            alwaysShowLabel = true,
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = activePalette.accent,
-                                selectedTextColor = activePalette.accent,
-                                indicatorColor = activePalette.accent.copy(alpha = 0.15f),
-                                unselectedIconColor = Muted,
-                                unselectedTextColor = Muted
-                            )
-                        )
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 3.dp)
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(symbol,
+                                    color = if (selected) activePalette.accent else Muted,
+                                    style = MaterialTheme.typography.titleMedium)
+                                Text(label,
+                                    color = if (selected) activePalette.accent else Muted,
+                                    style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
                     }
                 }
             }
