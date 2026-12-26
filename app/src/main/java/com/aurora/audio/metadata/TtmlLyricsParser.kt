@@ -52,6 +52,7 @@ object TtmlLyricsParser {
         val effectiveFrameRate = frameRate * multiplier
         val tickRate = root.getAttribute("tickRate").toDoubleOrNull()?.takeIf { it > 0.0 }
             ?: effectiveFrameRate
+        val subFrameRate = root.getAttribute("subFrameRate").toDoubleOrNull()?.takeIf { it > 0.0 } ?: 1.0
         val output = mutableListOf<TimedLyricLine>()
         val paragraphs = root.getElementsByTagNameNS("*", "p")
         for (index in 0 until paragraphs.length) {
@@ -85,6 +86,7 @@ object TtmlLyricsParser {
         parentEnd: Long?,
         frameRate: Double,
         tickRate: Double,
+        subFrameRate: Double,
         output: MutableList<Segment>
     ) {
         var cursor = parentStart
