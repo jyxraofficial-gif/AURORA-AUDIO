@@ -98,6 +98,9 @@ jobs:
           command -v emulator
           emulator -version
           echo "===== QEMU SHARED LIBRARY CHECK ====="
+          # QEMU depends on libraries bundled in the SDK. Mirror the emulator
+          # launcher's library search path before checking the binary directly.
+          export LD_LIBRARY_PATH="$ANDROID_HOME/emulator/lib64:$ANDROID_HOME/emulator/lib64/qt/lib:$ANDROID_HOME/emulator/lib64/qt/plugins:$ANDROID_HOME/emulator/lib64/gles_swiftshader:$ANDROID_HOME/emulator/lib64/gles_angle:${LD_LIBRARY_PATH:-}"
           ldd "$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64" | tee /tmp/aurora-qemu-libraries.txt
           if grep -q "not found" /tmp/aurora-qemu-libraries.txt; then
             echo "Android Emulator is missing one or more Linux shared libraries."
