@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
 
-private data class SavedEqPreset(
+internal data class SavedEqPreset(
     val name: String,
     val preampDb: Float,
     val gainsDb: List<Float>
@@ -42,7 +42,7 @@ private fun builtInEqPresets(): List<SavedEqPreset> {
     )
 }
 
-private fun parseCustomEqPresets(json: String?): List<SavedEqPreset>? {
+internal fun parseCustomEqPresets(json: String?): List<SavedEqPreset>? {
     return try {
         val array = JSONArray(json ?: "[]")
         (0 until array.length()).mapNotNull { index ->
@@ -65,10 +65,10 @@ private fun parseCustomEqPresets(json: String?): List<SavedEqPreset>? {
     }
 }
 
-private fun readCustomEqPresets(preferences: SharedPreferences): List<SavedEqPreset> =
+internal fun readCustomEqPresets(preferences: SharedPreferences): List<SavedEqPreset> =
     parseCustomEqPresets(preferences.getString("dsp_custom_presets", "[]")) ?: emptyList()
 
-private fun encodeCustomEqPresets(presets: List<SavedEqPreset>): String {
+internal fun encodeCustomEqPresets(presets: List<SavedEqPreset>): String {
     val array = JSONArray()
     presets.take(30).forEach { preset ->
         array.put(
@@ -81,7 +81,7 @@ private fun encodeCustomEqPresets(presets: List<SavedEqPreset>): String {
     return array.toString()
 }
 
-private fun writeCustomEqPresets(
+internal fun writeCustomEqPresets(
     preferences: SharedPreferences,
     presets: List<SavedEqPreset>
 ) {
