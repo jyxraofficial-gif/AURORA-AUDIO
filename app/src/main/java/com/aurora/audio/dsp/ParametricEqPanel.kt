@@ -104,9 +104,23 @@ fun DspDiagnosticsPanel(diagnostics: DspAudioDiagnostics, accentColor: Color) {
             delay(750)
         }
     }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    fun dbfs(value: Float): String =
+        if (value > 0f && value.isFinite()) "%.1f dBFS".format(20.0 * kotlin.math.log10(value.toDouble()))
+        else "−∞ dBFS"
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("DSP SIGNAL DIAGNOSTICS", color = accentColor, style = MaterialTheme.typography.titleMedium)
-        Text("Peak %.3f · RMS %.3f".format(snapshot.peakLevel, snapshot.rmsLevel), color = Color.White)
-        Text("${snapshot.samplesProcessed} samples · ${snapshot.overRangeSamples} over-range · ${snapshot.nonFiniteSamples} invalid", color = Color(0xFF9BA8C7), style = MaterialTheme.typography.bodySmall)
+        Text("LIVE BLOCK · PEAK ${dbfs(snapshot.lastBlockPeakLevel)} · RMS ${dbfs(snapshot.lastBlockRmsLevel)}", color = Color.White, style = MaterialTheme.typography.bodySmall)
+        Text("SESSION · MAX PEAK ${dbfs(snapshot.peakLevel)} · AVG RMS ${dbfs(snapshot.rmsLevel)}", color = Color(0xFFB4BBC7), style = MaterialTheme.typography.bodySmall)
+        Text(
+            "${snapshot.samplesProcessed} samples analysed · ${snapshot.lastBlockOverRangeSamples} over-range in latest block · ${snapshot.lastBlockNonFiniteSamples} invalid",
+            color = Color(0xFF9BA8C7),
+            style = MaterialTheme.typography.bodySmall
+        )
+        Text(
+            "Pre-limiter DSP signal monitor. Over-range counts are measured before limiting; this is not a DAC-output meter.",
+            color = Color(0xFF78849A),
+            style = MaterialTheme.typography.labelSmall
+        )
     }
 }
