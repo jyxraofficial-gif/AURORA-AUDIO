@@ -295,9 +295,15 @@ private fun AuroraAudioContent(player: MediaController) {
     var visualizerEnabled by remember {
         mutableStateOf(preferences.getBoolean("visualizer_enabled", true))
     }
+    var visualizerMode by remember {
+        mutableStateOf(preferences.getString("visualizer_mode", "BARS") ?: "BARS")
+    }
 
     LaunchedEffect(visualizerEnabled) {
         preferences.edit().putBoolean("visualizer_enabled", visualizerEnabled).apply()
+    }
+    LaunchedEffect(visualizerMode) {
+        preferences.edit().putString("visualizer_mode", visualizerMode).apply()
     }
 
     var audioSessionId by remember { mutableIntStateOf(0) }
@@ -1022,6 +1028,7 @@ private fun AuroraAudioContent(player: MediaController) {
                             artist = currentSong.artist,
                             levels = liveSignalLevels,
                             visualizerEnabled = visualizerEnabled,
+                            visualizerMode = visualizerMode,
                             modifier = Modifier.fillMaxWidth().height(270.dp)
                         )
 
@@ -1040,6 +1047,35 @@ private fun AuroraAudioContent(player: MediaController) {
                                 else "◎  VISUALIZER OFF  ·  TAP TO VISUALIZE",
                                 style = MaterialTheme.typography.labelMedium,
                                 maxLines = 1
+                            )
+                        }
+
+                        if (visualizerEnabled) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf("BARS" to "SPECTRUM", "WAVE" to "WAVEFORM", "RADIAL" to "RADIAL")
+                                    .forEach { (mode, label) ->
+                                        val selected = visualizerMode == mode
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = { visualizerMode = mode },
+                                            label = { Text(label, maxLines = 1,
+                                                style = MaterialTheme.typography.labelSmall) },
+                                            modifier = Modifier.weight(1f),
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = Accent.copy(alpha = 0.22f),
+                                                selectedLabelColor = Accent,
+                                                labelColor = Muted
+                                            )
+                                        )
+                                    }
+                            }
+                            Text(
+                                "LIVE AUDIO LEVELS  ·  TIME-DOMAIN SIGNAL",
+                                color = Muted,
+                                style = MaterialTheme.typography.labelSmall
                             )
                         }
 
