@@ -13,6 +13,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -144,17 +145,7 @@ fun AuroraLiveVisualizer(
                 (levels[low] * (1f - mix) + levels[high] * mix).coerceIn(0f, 1f)
             ).coerceIn(0f, 1f)
         }
-        val palette = listOf(
-            Color(0xFFFFA45B), Color(0xFFFFC56B),
-            Color(0xFF65D6D0), Color(0xFF70B9FF), Color(0xFFB99AFF)
-        )
-        fun tint(index: Int, alpha: Float): Color {
-            val position = index.toFloat() / (count - 1) * (palette.size - 1)
-            val low = position.toInt().coerceIn(0, palette.lastIndex)
-            val high = (low + 1).coerceAtMost(palette.lastIndex)
-            return androidx.compose.ui.graphics.lerp(palette[low], palette[high], position - low)
-                .copy(alpha = alpha)
-        }
+        fun tint(index: Int, alpha: Float): Color = VisualAccent.copy(alpha = alpha)
 
         when (mode) {
             "WAVE" -> {
@@ -163,19 +154,27 @@ fun AuroraLiveVisualizer(
                     Color.White.copy(alpha = 0.14f),
                     Offset(0f, mid), Offset(size.width, mid), 1f
                 )
-                val path = androidx.compose.ui.graphics.Path()
+                val upper = androidx.compose.ui.graphics.Path()
+                val lower = androidx.compose.ui.graphics.Path()
                 for (index in 0 until count) {
                     val x = index.toFloat() / (count - 1) * size.width
-                    val amplitude = energyAt(index)
-                    val envelope = size.height * (0.035f + amplitude * 0.40f)
-                    val phase = index * 0.24f
-                    val y = mid + kotlin.math.sin(phase.toDouble()).toFloat() * envelope
-                    if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    val amplitude = size.height * (0.025f + energyAt(index) * 0.40f)
+                    val topY = mid - amplitude
+                    val bottomY = mid + amplitude
+                    if (index == 0) {
+                        upper.moveTo(x, topY)
+                        lower.moveTo(x, bottomY)
+                    } else {
+                        upper.lineTo(x, topY)
+                        lower.lineTo(x, bottomY)
+                    }
                 }
-                drawPath(path, Color(0xFF8DAEFF).copy(alpha = 0.22f),
-                    style = Stroke(width = 12f, cap = StrokeCap.Round))
-                drawPath(path, brush = Brush.horizontalGradient(palette),
-                    style = Stroke(width = 3.2f, cap = StrokeCap.Round))
+                drawPath(upper, VisualAccent.copy(alpha = 0.22f),
+                    style = Stroke(width = 10f, cap = StrokeCap.Round))
+                drawPath(lower, VisualAccent.copy(alpha = 0.22f),
+                    style = Stroke(width = 10f, cap = StrokeCap.Round))
+                drawPath(upper, VisualAccent, style = Stroke(width = 2.8f, cap = StrokeCap.Round))
+                drawPath(lower, VisualAccent, style = Stroke(width = 2.8f, cap = StrokeCap.Round))
             }
             "RADIAL" -> {
                 val baseRadius = size.minDimension * 0.20f
