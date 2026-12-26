@@ -1103,7 +1103,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                listOf("BARS" to "SPECTRUM", "WAVE" to "PULSE", "RADIAL" to "RADIAL")
+                                listOf("BARS" to "SPECTRUM", "WAVE" to "PULSE", "RADIAL" to "RADIAL", "LIQUID" to "LIQUID")
                                     .forEach { (mode, label) ->
                                         val selected = visualizerMode == mode
                                         FilterChip(
