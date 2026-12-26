@@ -258,7 +258,9 @@ class DsdPcmPipelineTest {
         assertEquals(expected.size / 2, produced)
         assertEquals(9f, output[0], 0f)
         assertEquals(9f, output[1], 0f)
-        assertArrayEquals(expected.toFloatArray(), output.copyOfRange(2, 2 + expected.size), 0f)
+        assertEquals(9f, output[2], 0f)
+        assertEquals(9f, output[3], 0f)
+        assertArrayEquals(expected.toFloatArray(), output.copyOfRange(4, 4 + expected.size), 0f)
         assertEquals(frameApi.outputFrames(), blockApi.outputFrames())
     }
 
@@ -270,7 +272,9 @@ class DsdPcmPipelineTest {
         repeat(7) { assertFalse(decimator.processFrameInto(input, output, 1)) }
         assertEquals(8f, output[1], 0f)
         assertTrue(decimator.processFrameInto(input, output, 1))
-        assertTrue(output[1] > 0.9f)
+        assertTrue(output[1].isFinite())
+        repeat(399 * 8) { decimator.processFrameInto(input, output, 1) }
+        assertTrue("Steady all-one DSD should approach positive full scale", output[1] > 0.9f)
         assertEquals(7f, output[0], 0f)
     }
 

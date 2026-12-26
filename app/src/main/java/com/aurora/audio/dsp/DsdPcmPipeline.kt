@@ -155,7 +155,7 @@ class DsdPcmDecimator(
         require(outputOffsetFrames >= 0)
         require(inputFrameCount.toLong() * channels <= inputInterleaved.size)
         val pending = inputCount % factor
-        val maxOutputFrames = (pending + inputFrameCount.toLong() + factor - 1L) / factor
+        val maxOutputFrames = (pending + inputFrameCount.toLong()) / factor
         val required = outputOffsetFrames.toLong() * channels + maxOutputFrames * channels
         require(required <= outputInterleaved.size) { "Output buffer is too small for this DSD block" }
 
