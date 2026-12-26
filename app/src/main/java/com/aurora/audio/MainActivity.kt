@@ -752,7 +752,7 @@ private fun AuroraAudioContent(player: MediaController) {
             if (showPlayer && currentSong == null) {
                 Column(
                     modifier = Modifier.fillMaxSize()
-                        .background(Color(0xFF080808))
+                        .background(Color(0xFF090A0C))
                         .padding(horizontal = 26.dp, vertical = 22.dp)
                         .padding(bottom = 78.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1450,16 +1450,7 @@ private fun AuroraAudioContent(player: MediaController) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 12.dp)
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(
-                                            Color(0xCC203B5D),
-                                            Color(0xB51A2945),
-                                            Color(0xCC111A2D)
-                                        )
-                                    ),
-                                    RoundedCornerShape(30.dp)
-                                )
+                                .background(Color(0xFF151619), RoundedCornerShape(6.dp))
                                 .border(
                                     1.dp,
                                     Brush.linearGradient(
@@ -1471,7 +1462,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                     ),
                                     RoundedCornerShape(30.dp)
                                 )
-                                .padding(22.dp),
+                                .padding(20.dp),
                             horizontalAlignment = Alignment.Start
                         ) {
                             Box(
@@ -1501,9 +1492,10 @@ private fun AuroraAudioContent(player: MediaController) {
                             }
                             Spacer(Modifier.height(20.dp))
                             Text(
-                                "Your music. Your space.",
+                                "Your music, organised.",
                                 color = Color.White,
-                                style = MaterialTheme.typography.headlineSmall
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Light
                             )
                             Spacer(Modifier.height(8.dp))
                             Text(
@@ -1568,7 +1560,7 @@ private fun AuroraAudioContent(player: MediaController) {
                             )
                         }
 
-                        Text("${filteredSongs.size} of ${songs.size} songs", color = activePalette.accent)
+                        Text("${filteredSongs.size} OF ${songs.size} TRACKS", color = Muted, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.sp)
 
                         Spacer(Modifier.height(12.dp))
 
@@ -1832,14 +1824,13 @@ private fun AuroraAudioContent(player: MediaController) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .background(activePalette.panel.copy(alpha = 0.38f), RoundedCornerShape(18.dp))
-                                            .border(1.dp, Color.White.copy(alpha = 0.045f), RoundedCornerShape(18.dp))
-                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            .background(Color(0xFF111214))
+                                            .padding(horizontal = 10.dp, vertical = 9.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Box(
                                             modifier = Modifier.size(48.dp)
-                                                .background(activePalette.panel, RoundedCornerShape(12.dp))
+                                                .background(Color(0xFF202226), RoundedCornerShape(3.dp))
                                                 .clickable { playSong(index) },
                                             contentAlignment = Alignment.Center
                                         ) {
@@ -1867,7 +1858,8 @@ private fun AuroraAudioContent(player: MediaController) {
                                                 color = Color.White,
                                                 style = MaterialTheme.typography.titleMedium
                                             )
-                                            Text(song.artist, color = Muted)
+                                            Text(song.artist, color = Muted, style = MaterialTheme.typography.bodySmall)
+                                            Text(song.album, color = Muted.copy(alpha = 0.72f), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
 
                                         TextButton(
