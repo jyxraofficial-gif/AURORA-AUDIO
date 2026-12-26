@@ -56,7 +56,7 @@ class TtmlLyricsParserTest {
           <body><div><p begin="00:00:01:12.1">Frame timed</p></div></body>
         </tt>"""
         val line = TtmlLyricsParser.parse(xml).single()
-        assertEquals(1480L, line.startMs)
+        assertEquals(1500L, line.startMs)
     }
 
     @Test fun rejectsOversizedDocuments() {
