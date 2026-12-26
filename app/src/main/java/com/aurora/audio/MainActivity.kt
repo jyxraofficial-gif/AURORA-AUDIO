@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaController
@@ -253,7 +254,6 @@ fun AuroraAudioScreen() {
 @Composable
 private fun AuroraAudioContent(player: MediaController) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val screenHeightDp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
 
     val audioPermission = if (Build.VERSION.SDK_INT >= 33) {
         Manifest.permission.READ_MEDIA_AUDIO
