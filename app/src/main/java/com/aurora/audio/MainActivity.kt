@@ -61,6 +61,7 @@ import androidx.media3.session.SessionToken
 import androidx.media3.common.Player
 import com.aurora.audio.dsp.AuroraDspRuntime
 import com.aurora.audio.dsp.Aurora31BandEqPanel
+import com.aurora.audio.bluetooth.BluetoothAudioRoutePanel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -1147,6 +1148,12 @@ private fun AuroraAudioContent(player: MediaController) {
                         ) {
                             Text("RESET EQUALIZER", color = activePalette.accent)
                         }
+
+                        BluetoothAudioRoutePanel(
+                            accentColor = activePalette.accent
+                        )
+
+                        Spacer(Modifier.height(12.dp))
 
                         TextButton(onClick = { showAudioStudio = false }) {
                             Text("← BACK TO PLAYER", color = activePalette.accent)
