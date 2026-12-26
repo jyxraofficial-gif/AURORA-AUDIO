@@ -106,15 +106,15 @@ class AuroraDspProcessor(
 
         if (config.enabled) {
             if (!previousDspEnabled) {
-                filters.forEach { channelFilters ->
-                    channelFilters.forEach { it.reset() }
-                }
+                filters.forEach { channelFilters -> channelFilters.forEach { it.reset() } }
+                lowShelfFilters.forEach { it.reset() }
+                highShelfFilters.forEach { it.reset() }
             }
             updateFilters(config)
         } else if (previousDspEnabled) {
-            filters.forEach { channelFilters ->
-                channelFilters.forEach { it.reset() }
-            }
+            filters.forEach { channelFilters -> channelFilters.forEach { it.reset() } }
+            lowShelfFilters.forEach { it.reset() }
+            highShelfFilters.forEach { it.reset() }
         }
         previousDspEnabled = config.enabled
 
@@ -146,12 +146,15 @@ class AuroraDspProcessor(
             if (!input.isFinite() || !processed.isFinite()) {
                 if (channel in filters.indices) {
                     filters[channel].forEach { it.reset() }
+                    lowShelfFilters.getOrNull(channel)?.reset()
+                    highShelfFilters.getOrNull(channel)?.reset()
                 }
                 processed = 0f
             } else if (
                 config.enabled &&
                 config.graphicEqEnabled &&
-                activeFilterBands.isNotEmpty()
+                (activeFilterBands.isNotEmpty() ||
+                    config.lowShelfGainDb != 0f || config.highShelfGainDb != 0f)
             ) {
                 val channelFilters = filters[channel]
                 for (band in activeFilterBands) processed = channelFilters[band].process(processed)
