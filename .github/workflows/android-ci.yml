@@ -12,6 +12,11 @@ on:
 permissions:
   contents: read
 
+# Keep only the newest CI run for this branch; older commits are superseded.
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -75,6 +80,24 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+
+      - name: Install emulator and Android 35 system image
+        run: sdkmanager "emulator" "system-images;android-35;google_apis;x86_64"
+
+      - name: Check emulator installation and host acceleration
+        run: |
+          echo "===== ANDROID SDK ====="
+          echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
+          command -v emulator
+          emulator -version
+          echo "===== INSTALLED EMULATOR PACKAGES ====="
+          sdkmanager --list_installed | grep -E 'emulator|system-images;android-35;google_apis;x86_64|platform-tools' || true
+          echo "===== KVM DEVICE ====="
+          if [ -e /dev/kvm ]; then
+            ls -l /dev/kvm
+          else
+            echo "/dev/kvm is absent; this runner cannot use hardware acceleration."
+          fi
 
       - name: Enable KVM group permissions
         run: |
