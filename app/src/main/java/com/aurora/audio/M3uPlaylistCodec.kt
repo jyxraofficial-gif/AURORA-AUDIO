@@ -15,7 +15,7 @@ object M3uPlaylistCodec {
         songs.take(MAX_ENTRIES).forEach { song ->
             val title = (song.artist + " - " + song.title).replace('\r', ' ').replace('\n', ' ').take(512)
             append("#EXTINF:-1,").append(title).append('\n')
-            append(song.uri.replace('\r', ' ').replace('\n', "")).append('\n')
+            append(song.uri.replace('\r', ' ').replace('\n', ' ')).append('\n')
         }
     }
 

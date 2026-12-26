@@ -161,13 +161,31 @@ private val artworkBitmapCache = object : LruCache<String, Bitmap>(16 * 1024) {
 
 @OptIn(markerClass = [UnstableApi::class])
 class MainActivity : ComponentActivity() {
+    private lateinit var walkmanSounds: WalkmanUiSoundEngine
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        walkmanSounds = WalkmanUiSoundEngine(this)
         getSharedPreferences("aurora_audio", MODE_PRIVATE)
             .edit().putBoolean("force_player_open", true).apply()
         setContent {
-            AuroraAudioScreen()
+            AuroraAudioScreen(walkmanSounds)
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        walkmanSounds.setForeground(true)
+    }
+
+    override fun onPause() {
+        walkmanSounds.setForeground(false)
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        walkmanSounds.release()
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -185,7 +203,7 @@ private data class AuroraControllerConnection(
 
 @OptIn(markerClass = [UnstableApi::class])
 @Composable
-fun AuroraAudioScreen() {
+fun AuroraAudioScreen(soundEngine: WalkmanUiSoundEngine) {
     var retryKey by remember { mutableIntStateOf(0) }
     val context = androidx.compose.ui.platform.LocalContext.current
     var connection by remember { mutableStateOf(AuroraControllerConnection()) }
@@ -247,13 +265,15 @@ fun AuroraAudioScreen() {
         }
         return
     }
-    AuroraAudioContent(player = controller)
+    AuroraAudioContent(player = controller, soundEngine = soundEngine)
 }
 
 @OptIn(markerClass = [UnstableApi::class])
 @Composable
-private fun AuroraAudioContent(player: MediaController) {
+private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSoundEngine) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    var uiSfxEnabled by remember { mutableStateOf(soundEngine.isEnabled()) }
+    var uiSfxVolume by remember { mutableFloatStateOf(soundEngine.volume()) }
 
     val audioPermission = if (Build.VERSION.SDK_INT >= 33) {
         Manifest.permission.READ_MEDIA_AUDIO
@@ -1184,6 +1204,33 @@ private fun AuroraAudioContent(player: MediaController) {
                             Text("RESET EQUALIZER", color = activePalette.accent)
                         }
 
+                        HorizontalDivider(color = activePalette.panel)
+                        Text("WALKMAN DECK SOUNDS", color = activePalette.accent)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Tactile transport feedback", color = Color.White)
+                                Text("Soft cassette and button sounds; separate from music.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Switch(checked = uiSfxEnabled, onCheckedChange = {
+                                uiSfxEnabled = it
+                                soundEngine.setEnabled(it)
+                            })
+                        }
+                        Text("SOUND LEVEL", color = Muted, style = MaterialTheme.typography.labelSmall)
+                        Slider(
+                            value = uiSfxVolume,
+                            onValueChange = {
+                                uiSfxVolume = it
+                                soundEngine.setVolume(it)
+                            },
+                            valueRange = 0.05f..0.55f,
+                            enabled = uiSfxEnabled
+                        )
+
                         BluetoothAudioRoutePanel(
                             accentColor = activePalette.accent
                         )
@@ -1287,7 +1334,10 @@ private fun AuroraAudioContent(player: MediaController) {
                             onProgressChange = { sliderPosition = it },
                             onDraggingChange = { dragging = it },
                             onSeek = { fraction ->
-                                if (duration > 0L) player.seekTo((fraction * duration).toLong())
+                                if (duration > 0L) {
+                                    soundEngine.play(WalkmanSfx.TRANSPORT)
+                                    player.seekTo((fraction * duration).toLong())
+                                }
                             },
                             onQueueClick = { showQueue = true; showAudioStudio = false }
                         )
@@ -1301,6 +1351,7 @@ private fun AuroraAudioContent(player: MediaController) {
                         ) {
                             IconButton(
                                 onClick = {
+                                    soundEngine.play(WalkmanSfx.UI_TAP)
                                     shuffle = !shuffle
                                     player.shuffleModeEnabled = shuffle
                                 },
@@ -1315,7 +1366,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                 )
                             }
                             IconButton(
-                                onClick = { player.seekToPreviousMediaItem() },
+                                onClick = { soundEngine.play(WalkmanSfx.TRANSPORT); player.seekToPreviousMediaItem() },
                                 modifier = Modifier.size(44.dp)
                                     .background(Color(0xFF191A1D), RoundedCornerShape(50.dp))
                                     .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(50.dp))
@@ -1325,6 +1376,7 @@ private fun AuroraAudioContent(player: MediaController) {
                             }
                             Button(
                                 onClick = {
+                                    soundEngine.play(WalkmanSfx.DECK_LATCH)
                                     if (player.isPlaying) player.pause()
                                     else player.play()
                                 },
@@ -1340,7 +1392,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                 )
                             }
                             IconButton(
-                                onClick = { player.seekToNextMediaItem() },
+                                onClick = { soundEngine.play(WalkmanSfx.TRANSPORT); player.seekToNextMediaItem() },
                                 modifier = Modifier.size(44.dp)
                                     .background(Color(0xFF191A1D), RoundedCornerShape(50.dp))
                                     .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(50.dp))
@@ -1350,6 +1402,7 @@ private fun AuroraAudioContent(player: MediaController) {
                             }
                             IconButton(
                                 onClick = {
+                                    soundEngine.play(WalkmanSfx.UI_TAP)
                                     repeatMode = when (repeatMode) {
                                         Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
                                         Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
@@ -1869,10 +1922,10 @@ private fun AuroraAudioContent(player: MediaController) {
                                         )
                                     }
                                 }
-                                IconButton(onClick = { if (player.isPlaying) player.pause() else player.play() }) {
+                                IconButton(onClick = { soundEngine.play(WalkmanSfx.DECK_LATCH); if (player.isPlaying) player.pause() else player.play() }) {
                                     Text(if (isPlaying) "Ⅱ" else "▶", color = activePalette.accent)
                                 }
-                                IconButton(onClick = { player.seekToNextMediaItem() }) { Text("⏭", color = Color.White) }
+                                IconButton(onClick = { soundEngine.play(WalkmanSfx.TRANSPORT); player.seekToNextMediaItem() }) { Text("⏭", color = Color.White) }
                             }
                         }
                     }
