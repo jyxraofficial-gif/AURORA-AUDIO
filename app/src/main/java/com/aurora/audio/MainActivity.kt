@@ -313,7 +313,14 @@ private fun AuroraAudioContent(player: MediaController) {
     var returnToPlayerOnBack by remember { mutableStateOf(false) }
     var shuffle by remember { mutableStateOf(false) }
     var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
-    var sleepTimerMinutes by remember { mutableIntStateOf(0) }
+    var sleepTimerMinutes by remember {
+        mutableIntStateOf(
+            ((preferences.getLong("sleep_timer_deadline_ms", 0L) -
+                System.currentTimeMillis() + 59_999L) / 60_000L)
+                .coerceAtLeast(0L)
+                .toInt()
+        )
+    }
     var playbackSpeed by remember { mutableFloatStateOf(player.playbackParameters.speed) }
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
