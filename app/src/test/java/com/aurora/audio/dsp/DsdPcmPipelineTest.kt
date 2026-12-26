@@ -76,4 +76,133 @@ class DsdPcmPipelineTest {
             Files.deleteIfExists(path)
         }
     }
+    @Test
+    fun dsfParserAcceptsValidMinimalContainer() {
+        val path = Files.createTempFile("velora-valid", ".dsf")
+        try {
+            RandomAccessFile(path.toFile(), "rw").use { file ->
+                writeAscii(file, "DSD ")
+                writeLongLe(file, 92L + 4096L)
+                writeLongLe(file, 0L)
+                writeAscii(file, "fmt ")
+                writeLongLe(file, 52L)
+                writeIntLe(file, 1)
+                writeIntLe(file, 0)
+                writeIntLe(file, 1)
+                writeIntLe(file, 1)
+                writeIntLe(file, 2_822_400)
+                writeIntLe(file, 1)
+                writeLongLe(file, 8L)
+                writeIntLe(file, 4096)
+                writeIntLe(file, 0)
+                writeAscii(file, "data")
+                writeLongLe(file, 12L + 4096L)
+                file.write(ByteArray(4096))
+                val header = DsdFileHeader.parse(file)
+                assertNotNull(header)
+                assertEquals(DsdFileHeader.Container.DSF, header!!.container)
+                assertEquals(8L, header.sampleCountPerChannel)
+                assertEquals(92L, header.dataOffset)
+            }
+        } finally {
+            Files.deleteIfExists(path)
+        }
+    }
+
+    @Test
+    fun dsfParserRejectsSampleCountThatWouldOverflowPayloadSizing() {
+        val path = Files.createTempFile("velora-overflow", ".dsf")
+        try {
+            RandomAccessFile(path.toFile(), "rw").use { file ->
+                writeAscii(file, "DSD ")
+                writeLongLe(file, 92L + 4096L)
+                writeLongLe(file, 0L)
+                writeAscii(file, "fmt ")
+                writeLongLe(file, 52L)
+                writeIntLe(file, 1)
+                writeIntLe(file, 0)
+                writeIntLe(file, 1)
+                writeIntLe(file, 1)
+                writeIntLe(file, 2_822_400)
+                writeIntLe(file, 1)
+                writeLongLe(file, Long.MAX_VALUE)
+                writeIntLe(file, 4096)
+                writeIntLe(file, 0)
+                writeAscii(file, "data")
+                writeLongLe(file, 12L + 4096L)
+                file.write(ByteArray(4096))
+                assertNull(DsdFileHeader.parse(file))
+            }
+        } finally {
+            Files.deleteIfExists(path)
+        }
+    }
+
+    @Test
+    fun dffParserAcceptsValidMinimalUncompressedContainer() {
+        val path = Files.createTempFile("velora-valid", ".dff")
+        try {
+            RandomAccessFile(path.toFile(), "rw").use { file ->
+                writeAscii(file, "FRM8")
+                writeLongBe(file, 64L)
+                writeAscii(file, "DSD ")
+                writeAscii(file, "PROP")
+                writeLongBe(file, 34L)
+                writeAscii(file, "SND ")
+                writeAscii(file, "FS  ")
+                writeLongBe(file, 4L)
+                file.writeInt(2_822_400)
+                writeAscii(file, "CHNL")
+                writeLongBe(file, 2L)
+                file.writeShort(1)
+                writeAscii(file, "DSD ")
+                writeLongBe(file, 1L)
+                file.write(0xA5)
+                file.write(0)
+                val header = DsdFileHeader.parse(file)
+                assertNotNull(header)
+                assertEquals(DsdFileHeader.Container.DFF, header!!.container)
+                assertEquals(8L, header.sampleCountPerChannel)
+                assertEquals(1, header.channels)
+                assertEquals(74L, header.dataOffset)
+            }
+        } finally {
+            Files.deleteIfExists(path)
+        }
+    }
+
+    @Test
+    fun dffParserRejectsChunksOutsideDeclaredFormBoundary() {
+        val path = Files.createTempFile("velora-form-boundary", ".dff")
+        try {
+            RandomAccessFile(path.toFile(), "rw").use { file ->
+                writeAscii(file, "FRM8")
+                writeLongBe(file, 4L)
+                writeAscii(file, "DSD ")
+                writeAscii(file, "DSD ")
+                writeLongBe(file, 1L)
+                file.write(0)
+                assertNull(DsdFileHeader.parse(file))
+            }
+        } finally {
+            Files.deleteIfExists(path)
+        }
+    }
+
+    private fun writeAscii(file: RandomAccessFile, value: String) {
+        file.write(value.toByteArray(Charsets.US_ASCII))
+    }
+
+    private fun writeLongLe(file: RandomAccessFile, value: Long) {
+        file.writeLong(java.lang.Long.reverseBytes(value))
+    }
+
+    private fun writeLongBe(file: RandomAccessFile, value: Long) {
+        file.writeLong(value)
+    }
+
+    private fun writeIntLe(file: RandomAccessFile, value: Int) {
+        file.writeInt(Integer.reverseBytes(value))
+    }
+
 }
