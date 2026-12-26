@@ -56,7 +56,7 @@ fun AuroraPlayerArtwork(
                     }
                 )
             }
-            .clip(RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(3.dp))
             .background(
                 Brush.linearGradient(
                     listOf(Color(0xFF172A48), Color(0xFF10182D), Color(0xFF080B14))
