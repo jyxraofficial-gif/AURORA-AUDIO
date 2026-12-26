@@ -229,7 +229,7 @@ fun AuroraAudioScreen() {
                 if (connection.error == null) {
                     CircularProgressIndicator(color = Accent)
                     Spacer(Modifier.height(16.dp))
-                    Text("Connecting to AURORA playback…", color = Color.White)
+                    Text("Connecting to Velora playback…", color = Color.White)
                 } else {
                     Text("Playback service unavailable", color = Color.White,
                         style = MaterialTheme.typography.titleLarge)
@@ -859,7 +859,7 @@ private fun AuroraAudioContent(player: MediaController) {
                     Spacer(Modifier.height(8.dp))
                     Text(
                         if (!hasPermission)
-                            "Allow access to your music library to bring your collection into AURORA."
+                            "Allow access to your music library to bring your collection into Velora."
                         else
                             "Your player is ready. Open your library and start listening.",
                         color = Muted,
@@ -1556,7 +1556,7 @@ private fun AuroraAudioContent(player: MediaController) {
                             )
                             Spacer(Modifier.height(8.dp))
                             Text(
-                                "Give AURORA access to your audio library so it can organise your songs, show album artwork and build your playback queue.",
+                                "Give Velora access to your audio library so it can organise your songs, show album artwork and build your playback queue.",
                                 color = Color(0xFFD1DCF0),
                                 style = MaterialTheme.typography.bodyMedium
                             )
