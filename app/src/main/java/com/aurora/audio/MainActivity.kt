@@ -1203,11 +1203,30 @@ private fun AuroraAudioContent(player: MediaController) {
                         .fillMaxSize()
                         .padding(20.dp)
                 ) {
-                    Text(
-                        "AURORA AUDIO",
-                        color = Color.White,
-                        style = MaterialTheme.typography.headlineLarge
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "AURORA AUDIO",
+                            color = Color.White,
+                            style = MaterialTheme.typography.headlineLarge
+                        )
+                        if (currentSong != null) {
+                            TextButton(
+                                onClick = {
+                                    showPlayer = true
+                                    returnToPlayerOnBack = false
+                                    showQueue = false
+                                    showAudioStudio = false
+                                },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Text("‹ PLAYER", color = Accent, maxLines = 1)
+                            }
+                        }
+                    }
 
                     Text("YOUR MUSIC LIBRARY", color = Muted)
 
