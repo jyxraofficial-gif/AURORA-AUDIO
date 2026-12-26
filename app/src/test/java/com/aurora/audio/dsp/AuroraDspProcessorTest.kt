@@ -114,6 +114,31 @@ class AuroraDspProcessorTest {
     }
 
     @Test
+    fun directSourceBypassesEveryVeloraDspStage() {
+        val processor = createProcessor()
+        processor.settings.update { current ->
+            current.copy(
+                enabled = false,
+                preampDb = 12f,
+                outputGainDb = 6f,
+                graphicEqEnabled = true,
+                bandGainsDb = List(31) { 12f },
+                lowShelfGainDb = 12f,
+                highShelfGainDb = 12f,
+                parametricEqEnabled = true,
+                parametricEqBands = current.parametricEqBands.map { it.copy(enabled = true, gainDb = 12f) },
+                phaseLinearizerEnabled = true,
+                vinylCharacterEnabled = true,
+                limiterEnabled = true
+            )
+        }
+        val input = floatArrayOf(0.5f, -0.5f)
+        val result = processFloat(processor, *input)
+        assertEquals(input[0], result[0], 0f)
+        assertEquals(input[1], result[1], 0f)
+    }
+
+    @Test
     fun pcm16ProcessingPreservesSilence() {
         val processor = createProcessor(C.ENCODING_PCM_16BIT)
 

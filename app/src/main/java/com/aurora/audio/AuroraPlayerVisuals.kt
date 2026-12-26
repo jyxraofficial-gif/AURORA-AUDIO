@@ -9,7 +9,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -28,7 +27,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.material3.Text
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 @Composable
 fun AuroraPlayerArtwork(
@@ -88,8 +89,7 @@ fun AuroraPlayerArtwork(
                 )
             )
         } else {
-            // Cassette-deck inspired empty-artwork state, adapted as native Compose Canvas
-            // from Foldman's Apache-2.0 cassette-player interaction and geometry concepts.
+            // Original Velora cassette-deck inspired empty-artwork state, drawn with Compose Canvas.
             Canvas(Modifier.fillMaxSize()) {
                 val w = size.width
                 val h = size.height

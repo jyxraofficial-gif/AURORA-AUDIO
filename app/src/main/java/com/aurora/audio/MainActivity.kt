@@ -370,6 +370,11 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
 
 
     var audioSessionId by remember { mutableIntStateOf(0) }
+    var directSourceEnabled by remember {
+        mutableStateOf(
+            preferences.getBoolean("direct_source_enabled", !preferences.getBoolean("dsp_enabled", true))
+        )
+    }
     var graphicEqEnabled by remember {
         mutableStateOf(preferences.getBoolean("dsp_eq_enabled", false))
     }
@@ -438,7 +443,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
         if (audioSessionId > 0) {
             try {
                 eq = Equalizer(0, audioSessionId)
-                eq.enabled = equalizerEnabled
+                eq.enabled = equalizerEnabled && !directSourceEnabled
 
                 val range = eq.bandLevelRange
                 equalizerMinLevel = range[0] / 100f
@@ -457,11 +462,11 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                 }
 
                 bass = BassBoost(0, audioSessionId)
-                bass.enabled = bassBoostEnabled
+                bass.enabled = bassBoostEnabled && !directSourceEnabled
                 bass.setStrength(bassBoostStrength.toInt().coerceIn(0, 1000).toShort())
 
                 virtual = Virtualizer(0, audioSessionId)
-                virtual.enabled = virtualizerEnabled
+                virtual.enabled = virtualizerEnabled && !directSourceEnabled
                 virtual.setStrength(virtualizerStrength.toInt().coerceIn(0, 1000).toShort())
 
                 equalizerEffect = eq
@@ -520,18 +525,18 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
         } catch (_: Exception) {}
     }
 
-    LaunchedEffect(equalizerEnabled) {
-        try { equalizerEffect?.enabled = equalizerEnabled } catch (_: Exception) {}
+    LaunchedEffect(equalizerEnabled, directSourceEnabled) {
+        try { equalizerEffect?.enabled = equalizerEnabled && !directSourceEnabled } catch (_: Exception) {}
         preferences.edit().putBoolean("eq_enabled", equalizerEnabled).apply()
     }
 
-    LaunchedEffect(bassBoostEnabled) {
-        try { bassBoostEffect?.enabled = bassBoostEnabled } catch (_: Exception) {}
+    LaunchedEffect(bassBoostEnabled, directSourceEnabled) {
+        try { bassBoostEffect?.enabled = bassBoostEnabled && !directSourceEnabled } catch (_: Exception) {}
         preferences.edit().putBoolean("bass_enabled", bassBoostEnabled).apply()
     }
 
-    LaunchedEffect(virtualizerEnabled) {
-        try { virtualizerEffect?.enabled = virtualizerEnabled } catch (_: Exception) {}
+    LaunchedEffect(virtualizerEnabled, directSourceEnabled) {
+        try { virtualizerEffect?.enabled = virtualizerEnabled && !directSourceEnabled } catch (_: Exception) {}
         preferences.edit().putBoolean("virtualizer_enabled", virtualizerEnabled).apply()
     }
 
@@ -1049,6 +1054,12 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                 preferences.edit()
                                     .putBoolean("dsp_eq_enabled", enabled)
                                     .apply()
+                            },
+                            onDirectSourceChange = { enabled ->
+                                directSourceEnabled = enabled
+                                AuroraDspRuntime.settings.update { it.copy(enabled = !enabled) }
+                                preferences.edit().putBoolean("direct_source_enabled", enabled)
+                                    .putBoolean("dsp_enabled", !enabled).apply()
                             }
                         )
 
@@ -1062,6 +1073,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             Text("DEVICE EQUALIZER", color = Color.White)
                             Switch(
                                 checked = equalizerEnabled,
+                                enabled = !directSourceEnabled,
                                 onCheckedChange = { enabled ->
                                     equalizerEnabled = enabled
                                     if (enabled) {
@@ -1122,7 +1134,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                                     ).apply()
                                             },
                                             valueRange = equalizerMinLevel..equalizerMaxLevel,
-                                            enabled = equalizerEnabled,
+                                            enabled = equalizerEnabled && !directSourceEnabled,
                                             colors = SliderDefaults.colors(
                                                 thumbColor = activePalette.accent,
                                                 activeTrackColor = activePalette.accent
@@ -1143,6 +1155,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             Text("BASS BOOST", color = Color.White)
                             Switch(
                                 checked = bassBoostEnabled,
+                                enabled = !directSourceEnabled,
                                 onCheckedChange = { bassBoostEnabled = it }
                             )
                         }
@@ -1150,7 +1163,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             value = bassBoostStrength,
                             onValueChange = { bassBoostStrength = it },
                             valueRange = 0f..1000f,
-                            enabled = bassBoostEnabled
+                            enabled = bassBoostEnabled && !directSourceEnabled
                         )
 
                         Row(
@@ -1161,6 +1174,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             Text("VIRTUALIZER", color = Color.White)
                             Switch(
                                 checked = virtualizerEnabled,
+                                enabled = !directSourceEnabled,
                                 onCheckedChange = { virtualizerEnabled = it }
                             )
                         }
@@ -1168,7 +1182,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             value = virtualizerStrength,
                             onValueChange = { virtualizerStrength = it },
                             valueRange = 0f..1000f,
-                            enabled = virtualizerEnabled
+                            enabled = virtualizerEnabled && !directSourceEnabled
                         )
 
                         Text("DEVICE EQ PRESETS", color = activePalette.accent)
@@ -1177,6 +1191,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                         } else {
                             equalizerPresetNames.forEachIndexed { index, name ->
                                 TextButton(
+                                    enabled = !directSourceEnabled,
                                     onClick = {
                                         try {
                                             equalizerEffect?.usePreset(index.toShort())
@@ -1192,6 +1207,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                         }
 
                         TextButton(
+                            enabled = !directSourceEnabled,
                             onClick = {
                                 equalizerBandLevels = equalizerBandLevels.map { 0f }
                                 equalizerBandLevels.forEachIndexed { index, _ ->
