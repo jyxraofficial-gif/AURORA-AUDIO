@@ -51,6 +51,8 @@ jobs:
 
   instrumented:
     runs-on: ubuntu-latest
+    env:
+      ANDROID_I_WANT_MY_TCG: "yes"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
