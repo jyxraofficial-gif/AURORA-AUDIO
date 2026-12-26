@@ -81,7 +81,7 @@ class DsdPcmDecimator(
         require(dsdRate % targetRate == 0)
         factor = dsdRate / targetRate
         require(factor >= 8 && factor <= 256)
-        val taps = (factor * 16 + 1).coerceIn(129, 4097)
+        val taps = (factor * 2 + 1).coerceIn(129, 513)
         coefficients = designLowPass(taps, 0.45 / factor)
         history = Array(channels) { DoubleArray(taps) }
     }
