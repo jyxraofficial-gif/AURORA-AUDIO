@@ -760,6 +760,12 @@ private fun AuroraAudioContent(player: MediaController) {
 
     val currentSong = playbackQueue.getOrNull(currentIndex)
     val albumArtwork = rememberAlbumArtwork(currentSong?.uri, currentSong?.artworkUri)
+    var audioTechnicalInfo by remember(currentSong?.uri) { mutableStateOf<String?>(null) }
+    LaunchedEffect(currentSong?.uri) {
+        audioTechnicalInfo = currentSong?.uri?.let { source ->
+            withContext(Dispatchers.IO) { readAudioTechnicalInfo(context, source) }
+        }
+    }
 
     MaterialTheme {
         Surface(
@@ -1203,6 +1209,13 @@ private fun AuroraAudioContent(player: MediaController) {
                             color = Muted,
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1
+                        )
+                        Text(
+                            audioTechnicalInfo ?: "AUDIO DETAILS UNAVAILABLE",
+                            color = activePalette.secondary.copy(alpha = 0.92f),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
 
                         Spacer(Modifier.height(4.dp))
@@ -2080,6 +2093,25 @@ private fun AuroraAudioContent(player: MediaController) {
     }
 }
 
+
+private fun readAudioTechnicalInfo(context: Context, source: String): String? {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(context, Uri.parse(source))
+        val mime = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
+        val bitrate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull()
+        val sampleRate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)?.toIntOrNull()
+        val details = mutableListOf<String>()
+        if (!mime.isNullOrBlank()) details.add(mime.substringAfter("/").uppercase())
+        if (bitrate != null && bitrate > 0) details.add("${bitrate / 1000} kbps")
+        if (sampleRate != null && sampleRate > 0) details.add(String.format(java.util.Locale.US, "%.1f kHz", sampleRate / 1000f))
+        details.takeIf { it.isNotEmpty() }?.joinToString("  •  ")
+    } catch (_: Exception) {
+        null
+    } finally {
+        try { retriever.release() } catch (_: Exception) { }
+    }
+}
 
 private fun artworkSampleSize(width: Int, height: Int, maxDimension: Int = 1200): Int {
     var sample = 1
