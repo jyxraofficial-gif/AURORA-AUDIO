@@ -145,3 +145,11 @@ The first UI adaptation adds a user-selectable cassette-deck presentation alongs
 - It also disables Velora-created Android session Equalizer, BassBoost and Virtualizer effects while active; their saved preferences remain intact and their controls are disabled until Direct Source is off.
 - Added a regression test enabling every internal DSP stage while Direct Source is active and asserting unchanged finite float samples.
 - This is a software bypass, not a claim of bit-perfect DAC output: Android/OEM audio processing, system volume, resampling and the physical output route remain outside Velora's control.
+
+
+## Ultra-update implementation log
+
+### TTML lyrics parsing foundation
+- Added an offline TTML parser for timed paragraph cues, nested timed spans, clock and offset time expressions, frame/tick timing, sorting, and caller-provided lyric offset.
+- XML parsing disables external entity/DTD access where supported by the Android XML provider; malformed or unsupported documents return an empty result instead of crashing playback.
+- This is parser-level support only. Sidecar discovery, automatic metadata extraction, synchronized lyrics UI, tap-to-seek and device verification remain outstanding and are not marked complete.
