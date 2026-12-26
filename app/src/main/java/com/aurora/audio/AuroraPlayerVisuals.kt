@@ -137,33 +137,59 @@ fun AuroraSignalTimeline(
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier) {
-        val count = 84
+        val count = 96
         val slot = size.width / count
         val centerY = size.height / 2f
         val safeProgress = progress.coerceIn(0f, 1f)
+        val headX = size.width * safeProgress
+
+        // A subtle centre rail keeps the waveform readable even for quiet recordings.
+        drawLine(
+            color = Color(0xFF9BA8C7).copy(alpha = 0.16f),
+            start = Offset(0f, centerY),
+            end = Offset(size.width, centerY),
+            strokeWidth = 1f
+        )
         for (index in 0 until count) {
             val source = levels.getOrNull(index * levels.size / count) ?: 0f
             val envelope = source.coerceIn(0f, 1f)
-            val base = 0.12f + envelope * 0.88f
-            val height = size.height * (0.10f + base * 0.40f)
+            val base = 0.10f + envelope * 0.90f
+            val height = size.height * (0.12f + base * 0.38f)
             val x = slot * (index + 0.5f)
             val played = index.toFloat() / count <= safeProgress
+            val distanceFromHead = kotlin.math.abs(x - headX) / size.width.coerceAtLeast(1f)
+            val headGlow = (1f - distanceFromHead * 18f).coerceIn(0f, 1f)
+            val alpha = if (played) 0.68f + envelope * 0.30f else 0.22f + envelope * 0.24f
             drawLine(
-                color = if (played) VisualAccent.copy(alpha = 0.72f + envelope * 0.28f)
-                    else Color(0xFF9BA8C7).copy(alpha = 0.28f + envelope * 0.18f),
+                color = if (played) VisualAccent.copy(alpha = alpha)
+                    else Color(0xFF9BA8C7).copy(alpha = alpha),
                 start = Offset(x, centerY - height / 2f),
                 end = Offset(x, centerY + height / 2f),
-                strokeWidth = (slot * 0.56f).coerceAtLeast(1.5f),
+                strokeWidth = (slot * 0.58f).coerceAtLeast(1.35f),
                 cap = StrokeCap.Round
             )
+            if (headGlow > 0f) {
+                drawLine(
+                    color = Color.White.copy(alpha = headGlow * if (isPlaying) 0.42f else 0.20f),
+                    start = Offset(x, centerY - height * 0.62f),
+                    end = Offset(x, centerY + height * 0.62f),
+                    strokeWidth = (slot * 0.78f).coerceAtLeast(2f),
+                    cap = StrokeCap.Round
+                )
+            }
         }
-        val headX = size.width * safeProgress
+        // The bright playhead makes the current position immediately legible.
         drawLine(
-            color = VisualAccent.copy(alpha = if (isPlaying) 0.95f else 0.62f),
-            start = Offset(headX, 0f),
-            end = Offset(headX, size.height),
-            strokeWidth = 2.2f,
+            color = VisualAccent.copy(alpha = if (isPlaying) 0.98f else 0.70f),
+            start = Offset(headX, 1f),
+            end = Offset(headX, size.height - 1f),
+            strokeWidth = 2.4f,
             cap = StrokeCap.Round
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = if (isPlaying) 0.95f else 0.72f),
+            radius = 3.2f,
+            center = Offset(headX, centerY)
         )
     }
 }
