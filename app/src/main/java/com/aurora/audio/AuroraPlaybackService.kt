@@ -150,7 +150,18 @@ class AuroraPlaybackService : MediaSessionService() {
                     persistPlaybackQueue()
                 }
 
+                override fun onTimelineChanged(
+                    timeline: androidx.media3.common.Timeline,
+                    reason: Int
+                ) {
+                    persistPlaybackQueue()
+                }
+
                 override fun onPlaybackStateChanged(playbackState: Int) {
+                    persistPlaybackQueue()
+                }
+
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
                     persistPlaybackQueue()
                 }
 
