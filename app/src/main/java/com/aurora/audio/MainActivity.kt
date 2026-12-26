@@ -300,6 +300,7 @@ private fun AuroraAudioContent(player: MediaController) {
     var showPlayer by remember(player) { mutableStateOf(player.mediaItemCount > 0) }
     var showQueue by remember { mutableStateOf(false) }
     var showAudioStudio by remember { mutableStateOf(false) }
+    var showFavorites by remember { mutableStateOf(false) }
     var visualizerEnabled by remember {
         mutableStateOf(preferences.getBoolean("visualizer_enabled", true))
     }
