@@ -167,8 +167,29 @@ class AuroraDspParameterMatrixTest {
             repeat(512 * 2) { sample ->
                 val value = output.float
                 assertTrue("Invalid sample at block=$block index=$sample", value.isFinite())
+                if (block % 5 != 0 && block % 4 != 0) {
+                    assertTrue(
+                        "Limiter exceeded bounds at block=$block index=$sample value=$value",
+                        value in -1f..1f
+                    )
+                }
             }
         }
+    }
+
+    @Test
+    fun unsupportedPcmEncodingIsRejectedDuringConfiguration() {
+        val processor = AuroraDspProcessor()
+        val unsupportedFormat = AudioProcessor.AudioFormat(
+            48_000,
+            2,
+            C.ENCODING_PCM_8BIT
+        )
+
+        assertEquals(
+            AudioProcessor.AudioFormat.NOT_SET,
+            processor.configure(unsupportedFormat)
+        )
     }
 
     @Test
