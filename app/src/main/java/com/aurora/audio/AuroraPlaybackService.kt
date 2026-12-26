@@ -8,6 +8,7 @@ import androidx.media3.common.MediaMetadata
 import android.net.Uri
 import androidx.media3.common.util.UnstableApi
 import android.content.Intent
+import android.app.PendingIntent
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.exoplayer.ExoPlayer
@@ -176,7 +177,17 @@ class AuroraPlaybackService : MediaSessionService() {
 
         player = exoPlayer
         restorePlaybackQueue(exoPlayer)
-        mediaSession = MediaSession.Builder(this, exoPlayer).build()
+        val sessionActivity = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        mediaSession = MediaSession.Builder(this, exoPlayer)
+            .setSessionActivity(sessionActivity)
+            .build()
         restoreSleepTimer()
         queueSaveHandler.postDelayed(queueSaveRunnable, QUEUE_SAVE_INTERVAL_MS)
     }
