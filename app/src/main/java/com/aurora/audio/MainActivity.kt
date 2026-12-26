@@ -1349,9 +1349,11 @@ private fun AuroraAudioContent(player: MediaController) {
                                     player.shuffleModeEnabled = shuffle
                                 },
                                 modifier = Modifier.size(48.dp)
+                                    .background(activePalette.panel.copy(alpha = 0.78f), RoundedCornerShape(50.dp))
+                                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(50.dp))
                             ) {
                                 Text(
-                                    "🔀",
+                                    "⤨",
                                     color = if (shuffle) activePalette.accent else Muted,
                                     style = MaterialTheme.typography.titleLarge
                                 )
@@ -1360,7 +1362,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                 onClick = { player.seekToPreviousMediaItem() },
                                 modifier = Modifier.size(48.dp)
                             ) {
-                                Text("⏮", color = Color.White,
+                                Text("Ⅱ◀", color = Color.White,
                                     style = MaterialTheme.typography.titleLarge)
                             }
                             Button(
@@ -1383,7 +1385,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                 onClick = { player.seekToNextMediaItem() },
                                 modifier = Modifier.size(48.dp)
                             ) {
-                                Text("⏭", color = Color.White,
+                                Text("▶Ⅱ", color = Color.White,
                                     style = MaterialTheme.typography.titleLarge)
                             }
                             IconButton(
@@ -1399,8 +1401,8 @@ private fun AuroraAudioContent(player: MediaController) {
                             ) {
                                 Text(
                                     when (repeatMode) {
-                                        Player.REPEAT_MODE_ALL -> "🔁"
-                                        Player.REPEAT_MODE_ONE -> "🔂"
+                                        Player.REPEAT_MODE_ALL -> "↻"
+                                        Player.REPEAT_MODE_ONE -> "↻₁"
                                         else -> "↻"
                                     },
                                     color = if (repeatMode == Player.REPEAT_MODE_OFF) Muted else activePalette.accent,
