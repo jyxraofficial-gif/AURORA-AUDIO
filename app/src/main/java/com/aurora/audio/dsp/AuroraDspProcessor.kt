@@ -34,8 +34,25 @@ class AuroraDspProcessor(
     private val fftSamples = FloatArray(fftSize)
     private val fftReal = FloatArray(fftSize)
     private val fftImaginary = FloatArray(fftSize)
+    private val fftWindow = FloatArray(fftSize) { index ->
+        (0.5 - 0.5 * kotlin.math.cos(
+            2.0 * Math.PI * index / (fftSize - 1)
+        )).toFloat()
+    }
+    private val spectrumBandRanges = Array(32) { band ->
+        val low = kotlin.math.floor(
+            Math.pow(fftSize / 2.0, band / 32.0)
+        ).toInt().coerceAtLeast(1)
+        val high = kotlin.math.floor(
+            Math.pow(fftSize / 2.0, (band + 1) / 32.0)
+        ).toInt().coerceAtLeast(low + 1).coerceAtMost(fftSize / 2)
+        intArrayOf(low, high)
+    }
     private var fftWriteIndex = 0
+    private var samplesSinceSpectrum = 0
+    private val visualizerUpdateInterval = 1024
     private var visualizerFrameSamples = FloatArray(2)
+    private var activeFilterBands = IntArray(0)
 
     fun visualizerSnapshot(): FloatArray = visualizerLevels.copyOf()
 
@@ -59,6 +76,8 @@ class AuroraDspProcessor(
         fftReal.fill(0f)
         fftImaginary.fill(0f)
         fftWriteIndex = 0
+        samplesSinceSpectrum = 0
+        activeFilterBands = IntArray(0)
         visualizerLevels.fill(0f)
         previousGains = null
         previousEqEnabled = false
@@ -71,6 +90,14 @@ class AuroraDspProcessor(
         ) return
 
         val rate = inputAudioFormat.sampleRate
+
+        activeFilterBands = if (config.graphicEqEnabled) {
+            config.bandGainsDb.indices
+                .filter { kotlin.math.abs(config.bandGainsDb[it]) > 0.0001f }
+                .toIntArray()
+        } else {
+            IntArray(0)
+        }
 
         for (channel in filters.indices) {
             for (band in frequencies.indices) {
@@ -139,6 +166,7 @@ class AuroraDspProcessor(
                 fftSamples[fftWriteIndex] = (monoSample / visualizerFrameSamples.size)
                     .coerceIn(-1f, 1f)
                 fftWriteIndex = (fftWriteIndex + 1) % fftSize
+                samplesSinceSpectrum++
             }
 
             var processed = if (input.isFinite()) {
@@ -152,9 +180,14 @@ class AuroraDspProcessor(
                     filters[channel].forEach { it.reset() }
                 }
                 processed = 0f
-            } else if (config.enabled && config.graphicEqEnabled) {
-                for (filter in filters[channel]) {
-                    processed = filter.process(processed)
+            } else if (
+                config.enabled &&
+                config.graphicEqEnabled &&
+                activeFilterBands.isNotEmpty()
+            ) {
+                val channelFilters = filters[channel]
+                for (band in activeFilterBands) {
+                    processed = channelFilters[band].process(processed)
                 }
             }
 
@@ -180,8 +213,13 @@ class AuroraDspProcessor(
         }
 
         output.flip()
-        // Publish the completed reusable spectrum buffer to snapshot readers.
-        visualizerLevels = calculateSpectrum()
+        // The visualizer is consumed at display rates, not audio-buffer rates.
+        // Avoid repeating an FFT when the ring buffer has barely advanced.
+        if (samplesSinceSpectrum >= visualizerUpdateInterval) {
+            samplesSinceSpectrum %= visualizerUpdateInterval
+            // Publish the completed spectrum buffer to snapshot readers.
+            visualizerLevels = calculateSpectrum()
+        }
     }
 
     /**
@@ -196,10 +234,7 @@ class AuroraDspProcessor(
 
         for (index in 0 until fftSize) {
             val sample = fftSamples[(fftWriteIndex + index) % fftSize]
-            val window = 0.5f - 0.5f * kotlin.math.cos(
-                2.0 * Math.PI * index / (fftSize - 1)
-            ).toFloat()
-            real[index] = sample * window
+            real[index] = sample * fftWindow[index]
         }
 
         var j = 0
@@ -251,12 +286,8 @@ class AuroraDspProcessor(
 
         val previous = visualizerLevels
         for (band in 0 until 32) {
-            val low = kotlin.math.floor(
-                Math.pow(fftSize / 2.0, band / 32.0)
-            ).toInt().coerceAtLeast(1)
-            val high = kotlin.math.floor(
-                Math.pow(fftSize / 2.0, (band + 1) / 32.0)
-            ).toInt().coerceAtLeast(low + 1).coerceAtMost(fftSize / 2)
+            val low = spectrumBandRanges[band][0]
+            val high = spectrumBandRanges[band][1]
             var power = 0f
             var bins = 0
             for (bin in low until high) {
