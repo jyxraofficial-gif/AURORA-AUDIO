@@ -13,7 +13,15 @@ data class DspDiagnosticsSnapshot(
     val lastBlockPeakLevel: Float = 0f,
     val lastBlockRmsLevel: Float = 0f,
     val lastBlockOverRangeSamples: Long = 0L,
-    val lastBlockNonFiniteSamples: Long = 0L
+    val lastBlockNonFiniteSamples: Long = 0L,
+    val leftPeakLevel: Float = 0f,
+    val rightPeakLevel: Float = 0f,
+    val leftRmsLevel: Float = 0f,
+    val rightRmsLevel: Float = 0f,
+    val postDspPeakLevel: Float = 0f,
+    val postDspRmsLevel: Float = 0f,
+    val lastBlockPostDspPeakLevel: Float = 0f,
+    val lastBlockPostDspRmsLevel: Float = 0f
 )
 
 /** Lock-free, block-updated counters; no per-sample allocations on the audio thread. */
@@ -27,6 +35,14 @@ class DspAudioDiagnostics {
     private val lastBlockRmsBits = AtomicInteger(java.lang.Float.floatToRawIntBits(0f))
     private val lastBlockOverRange = AtomicLong()
     private val lastBlockNonFinite = AtomicLong()
+    private val leftPeakBits = AtomicInteger(0)
+    private val rightPeakBits = AtomicInteger(0)
+    private val leftRmsBits = AtomicInteger(0)
+    private val rightRmsBits = AtomicInteger(0)
+    private val postPeakBits = AtomicInteger(0)
+    private val postRmsBits = AtomicInteger(0)
+    private val lastPostPeakBits = AtomicInteger(0)
+    private val lastPostRmsBits = AtomicInteger(0)
 
     fun recordBlock(sampleCount: Long, sumSquares: Double, peak: Float, nonFiniteCount: Long, overRangeCount: Long) {
         if (sampleCount <= 0L) return
@@ -36,7 +52,7 @@ class DspAudioDiagnostics {
         while (true) {
             val oldBits = sumSquaresBits.get()
             val old = java.lang.Double.longBitsToDouble(oldBits)
-            val next = old + sumSquares.takeIf { it.isFinite() && it >= 0.0 } .let { it ?: 0.0 }
+            val next = old + (sumSquares.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0)
             if (sumSquaresBits.compareAndSet(oldBits, java.lang.Double.doubleToRawLongBits(next))) break
         }
         val safePeak = peak.takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 0f
@@ -45,10 +61,30 @@ class DspAudioDiagnostics {
         lastBlockRmsBits.set(java.lang.Float.floatToRawIntBits(sqrt(safeSumSquares / sampleCount).toFloat()))
         lastBlockOverRange.set(overRangeCount.coerceAtLeast(0L))
         lastBlockNonFinite.set(nonFiniteCount.coerceAtLeast(0L))
-        while (true) {
-            val oldBits = peakBits.get()
-            if (safePeak <= java.lang.Float.intBitsToFloat(oldBits) ||
-                peakBits.compareAndSet(oldBits, java.lang.Float.floatToRawIntBits(safePeak))) break
+        updateMax(peakBits, safePeak)
+    }
+
+    /** Adds channel-separated pre-DSP and post-DSP measurements for one interleaved PCM block. */
+    fun recordChannelBlock(
+        leftCount: Long, leftSumSquares: Double, leftPeak: Float,
+        rightCount: Long, rightSumSquares: Double, rightPeak: Float,
+        postSampleCount: Long, postSumSquares: Double, postPeak: Float
+    ) {
+        if (leftCount > 0) {
+            leftPeakBits.set(leftPeak.toBits())
+            leftRmsBits.set(rmsBits(leftSumSquares, leftCount))
+        }
+        if (rightCount > 0) {
+            rightPeakBits.set(rightPeak.toBits())
+            rightRmsBits.set(rmsBits(rightSumSquares, rightCount))
+        }
+        if (postSampleCount > 0) {
+            val safeSum = postSumSquares.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+            val safePeak = postPeak.takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 0f
+            postPeakBits.set(safePeak.toBits())
+            postRmsBits.set(rmsBits(safeSum, postSampleCount))
+            updateMax(lastPostPeakBits, safePeak)
+            lastPostRmsBits.set(rmsBits(safeSum, postSampleCount))
         }
     }
 
@@ -57,24 +93,37 @@ class DspAudioDiagnostics {
         val sum = java.lang.Double.longBitsToDouble(sumSquaresBits.get())
         return DspDiagnosticsSnapshot(
             count, nonFinite.get(), overRange.get(),
-            java.lang.Float.intBitsToFloat(peakBits.get()),
+            peakBits.get().toFloatBits(),
             if (count > 0L && sum.isFinite()) sqrt(sum / count).toFloat() else 0f,
-            java.lang.Float.intBitsToFloat(lastBlockPeakBits.get()),
-            java.lang.Float.intBitsToFloat(lastBlockRmsBits.get()),
-            lastBlockOverRange.get(),
-            lastBlockNonFinite.get()
+            lastBlockPeakBits.get().toFloatBits(), lastBlockRmsBits.get().toFloatBits(),
+            lastBlockOverRange.get(), lastBlockNonFinite.get(),
+            leftPeakBits.get().toFloatBits(), rightPeakBits.get().toFloatBits(),
+            leftRmsBits.get().toFloatBits(), rightRmsBits.get().toFloatBits(),
+            postPeakBits.get().toFloatBits(), postRmsBits.get().toFloatBits(),
+            lastPostPeakBits.get().toFloatBits(), lastPostRmsBits.get().toFloatBits()
         )
     }
 
     fun reset() {
-        samples.set(0L)
-        nonFinite.set(0L)
-        overRange.set(0L)
-        sumSquaresBits.set(java.lang.Double.doubleToRawLongBits(0.0))
-        peakBits.set(java.lang.Float.floatToRawIntBits(0f))
-        lastBlockPeakBits.set(java.lang.Float.floatToRawIntBits(0f))
-        lastBlockRmsBits.set(java.lang.Float.floatToRawIntBits(0f))
-        lastBlockOverRange.set(0L)
-        lastBlockNonFinite.set(0L)
+        samples.set(0); nonFinite.set(0); overRange.set(0)
+        sumSquaresBits.set(0.0.toRawBits())
+        peakBits.set(0f.toBits()); lastBlockPeakBits.set(0f.toBits()); lastBlockRmsBits.set(0f.toBits())
+        lastBlockOverRange.set(0); lastBlockNonFinite.set(0)
+        leftPeakBits.set(0); rightPeakBits.set(0); leftRmsBits.set(0); rightRmsBits.set(0)
+        postPeakBits.set(0); postRmsBits.set(0); lastPostPeakBits.set(0); lastPostRmsBits.set(0)
     }
+
+    private fun rmsBits(sumSquares: Double, count: Long): Int {
+        val safe = sumSquares.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+        return sqrt(safe / count).toFloat().toBits()
+    }
+
+    private fun updateMax(target: AtomicInteger, value: Float) {
+        while (true) {
+            val old = target.get()
+            if (value <= old.toFloatBits() || target.compareAndSet(old, value.toBits())) return
+        }
+    }
+
+    private fun Int.toFloatBits() = java.lang.Float.intBitsToFloat(this)
 }
