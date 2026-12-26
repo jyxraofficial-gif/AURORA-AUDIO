@@ -337,7 +337,7 @@ fun AuroraLiveVisualizer(
                     val radius = size.minDimension * (0.07f + progress * 0.53f) *
                         (0.92f + audioEnergy * 0.12f)
                     val fade = (1f - progress) * (0.24f + audioEnergy * 0.76f)
-                    val dotCount = 64
+                    val dotCount = 48
                     val dotRadius = (size.minDimension * 0.0032f +
                         audioEnergy * size.minDimension * 0.0014f).coerceAtLeast(1.1f)
 
@@ -357,11 +357,6 @@ fun AuroraLiveVisualizer(
                         drawCircle(
                             color = dotColor.copy(alpha = alpha * 0.22f),
                             radius = dotRadius * 2.6f,
-                            center = Offset(x, y)
-                        )
-                        drawCircle(
-                            color = Color.White.copy(alpha = alpha * 0.34f),
-                            radius = dotRadius * 0.58f,
                             center = Offset(x, y)
                         )
                         drawCircle(
