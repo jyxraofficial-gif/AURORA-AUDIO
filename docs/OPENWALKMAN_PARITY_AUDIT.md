@@ -117,3 +117,13 @@ The current reference baseline is OpenWalkman commit `cbe6d2b00ecd3d48089c2d7d3a
 
 ### Verification rule
 All new optional effects remain off by default. Validate silence preservation, bounded output, per-channel state isolation, bypass behaviour and sample-rate changes in automated tests; then test listening quality and device stability on physical hardware before recommending settings.
+
+
+## Bulk foundation update — metadata and DSD pipeline
+
+- Added a Kotlin-native LRC/Enhanced LRC parser for repeated line timestamps, embedded and caller-supplied offsets, fractional timestamps, and word-level timing. It is an offline parser; lyric-source discovery and player-screen integration remain separate work.
+- Added a ReplayGain metadata parser and track/album gain calculation with measured-peak protection. It is ready for a tag-reader integration; it does not claim that ReplayGain is currently extracted from every decoder or automatically applied during playback.
+- Added caller-owned interleaved block APIs to the DSD reader and FIR decimator, avoiding per-frame output-array allocation in streaming callers. Existing allocating convenience methods remain available.
+- Added unit tests for timing offsets, Enhanced LRC word timing, malformed metadata, ReplayGain fallback/peak protection, DSD block reading, and equivalence between block and frame decimation.
+
+These foundations do not add native DSD output, DoP USB playback, bit-perfect output, automatic embedded-lyrics extraction or automatic ReplayGain application. Those require separate Android integration and hardware/decoder verification.

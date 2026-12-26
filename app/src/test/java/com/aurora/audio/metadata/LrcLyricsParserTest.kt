@@ -1,0 +1,36 @@
+package com.aurora.audio.metadata
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class LrcLyricsParserTest {
+    @Test fun parsesMultipleLineTimestampsAndFractions() {
+        val lines = LrcLyricsParser.parse("[ar:Artist]\n[offset:120]\n[00:01.2][00:02:34.56]Hello")
+        assertEquals(2, lines.size)
+        assertEquals(1320L, lines[0].startMs)
+        assertEquals(154680L, lines[1].startMs)
+        assertEquals("Hello", lines[0].text)
+    }
+
+    @Test fun parsesEnhancedWordTimingAndAppliesOffset() {
+        val lines = LrcLyricsParser.parse("[00:10.00]<00:10.10>Hello <00:10.60>world", 50)
+        assertEquals(1, lines.size)
+        assertEquals("Hello world", lines[0].text)
+        assertEquals(2, lines[0].words.size)
+        assertEquals(10150L, lines[0].words[0].startMs)
+        assertEquals(10650L, lines[0].words[0].endMs)
+        assertEquals(10650L, lines[0].words[1].startMs)
+        assertNull(lines[0].words[1].endMs)
+    }
+
+    @Test fun ignoresMetadataAndMalformedLines() {
+        val lines = LrcLyricsParser.parse("[ti:Title]\n[ar:Artist]\n[00:61.999]Valid\nnot a lyric")
+        assertEquals(1, lines.size)
+        assertEquals(61999L, lines.single().startMs)
+    }
+
+    @Test fun clampsNegativeOffsetsAtZeroAndSortsLines() {
+        val lines = LrcLyricsParser.parse("[00:02.00]Later\n[00:01.00]Earlier", -1500)
+        assertEquals(listOf(0L, 500L), lines.map { it.startMs })
+    }
+}
