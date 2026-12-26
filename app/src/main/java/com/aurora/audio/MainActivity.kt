@@ -31,6 +31,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
@@ -216,7 +217,7 @@ fun AuroraAudioScreen() {
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (connection.error == null) {
-                    CircularProgressIndicator(color = Accent)
+                    CircularProgressIndicator(color = activePalette.accent)
                     Spacer(Modifier.height(16.dp))
                     Text("Connecting to AURORA playback…", color = Color.White)
                 } else {
@@ -782,7 +783,7 @@ private fun AuroraAudioContent(player: MediaController) {
                             modifier = Modifier.weight(1f).height(44.dp),
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
                             colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = Accent.copy(alpha = 0.20f), contentColor = Accent
+                                containerColor = activePalette.accent.copy(alpha = 0.20f), contentColor = activePalette.accent
                             )
                         ) {
                             Text("≋  EQUALIZER", maxLines = 1,
@@ -824,7 +825,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                 ) {
                                     Text(
                                         if (index == currentIndex) "▶" else "${index + 1}",
-                                        color = Accent,
+                                        color = activePalette.accent,
                                         modifier = Modifier.width(36.dp)
                                     )
                                     Column(Modifier.weight(1f)) {
@@ -849,7 +850,7 @@ private fun AuroraAudioContent(player: MediaController) {
                         ) {
                         Text(
                             "EQUALIZER & AUDIO STUDIO",
-                            color = Accent,
+                            color = activePalette.accent,
                             style = MaterialTheme.typography.titleLarge
                         )
                         Text(
@@ -860,12 +861,12 @@ private fun AuroraAudioContent(player: MediaController) {
 
                         Spacer(Modifier.height(12.dp))
 
-                        Text("APPEARANCE PALETTE", color = Accent,
+                        Text("APPEARANCE PALETTE", color = activePalette.accent,
                             style = MaterialTheme.typography.titleMedium)
                         Text("Choose a coordinated accent for the visualizer, timeline and EQ graph.",
                             color = Muted, style = MaterialTheme.typography.bodySmall)
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             AuroraPalettes.all.forEach { palette ->
@@ -948,7 +949,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                             horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
                                             Text(frequencyLabel, color = Color.White)
-                                            Text("%.1f dB".format(level), color = Accent)
+                                            Text("%.1f dB".format(level), color = activePalette.accent)
                                         }
 
                                         Slider(
@@ -972,8 +973,8 @@ private fun AuroraAudioContent(player: MediaController) {
                                             valueRange = equalizerMinLevel..equalizerMaxLevel,
                                             enabled = equalizerEnabled,
                                             colors = SliderDefaults.colors(
-                                                thumbColor = Accent,
-                                                activeTrackColor = Accent
+                                                thumbColor = activePalette.accent,
+                                                activeTrackColor = activePalette.accent
                                             )
                                         )
                                     }
@@ -1019,7 +1020,7 @@ private fun AuroraAudioContent(player: MediaController) {
                             enabled = virtualizerEnabled
                         )
 
-                        Text("DEVICE EQ PRESETS", color = Accent)
+                        Text("DEVICE EQ PRESETS", color = activePalette.accent)
                         if (equalizerPresetNames.isEmpty()) {
                             Text("No system presets reported by this device.", color = Muted)
                         } else {
@@ -1050,11 +1051,11 @@ private fun AuroraAudioContent(player: MediaController) {
                                 try { equalizerEffect?.usePreset(0) } catch (_: Exception) {}
                             }
                         ) {
-                            Text("RESET EQUALIZER", color = Accent)
+                            Text("RESET EQUALIZER", color = activePalette.accent)
                         }
 
                         TextButton(onClick = { showAudioStudio = false }) {
-                            Text("← BACK TO PLAYER", color = Accent)
+                            Text("← BACK TO PLAYER", color = activePalette.accent)
                         }
                         }
                     } else {
@@ -1062,7 +1063,7 @@ private fun AuroraAudioContent(player: MediaController) {
 
                         Text(
                             "NOW PLAYING",
-                            color = Accent,
+                            color = activePalette.accent,
                             style = MaterialTheme.typography.labelLarge
                         )
 
@@ -1085,8 +1086,8 @@ private fun AuroraAudioContent(player: MediaController) {
                             onClick = { visualizerEnabled = !visualizerEnabled },
                             modifier = Modifier.fillMaxWidth().height(42.dp),
                             colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = if (visualizerEnabled) Accent.copy(alpha = 0.20f) else Panel,
-                                contentColor = if (visualizerEnabled) Accent else Color.White
+                                containerColor = if (visualizerEnabled) activePalette.accent.copy(alpha = 0.20f) else Panel,
+                                contentColor = if (visualizerEnabled) activePalette.accent else Color.White
                             )
                         ) {
                             Text(
@@ -1112,8 +1113,8 @@ private fun AuroraAudioContent(player: MediaController) {
                                                 style = MaterialTheme.typography.labelSmall) },
                                             modifier = Modifier.weight(1f),
                                             colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = Accent.copy(alpha = 0.22f),
-                                                selectedLabelColor = Accent,
+                                                selectedContainerColor = activePalette.accent.copy(alpha = 0.22f),
+                                                selectedLabelColor = activePalette.accent,
                                                 labelColor = Muted
                                             )
                                         )
@@ -1180,8 +1181,8 @@ private fun AuroraAudioContent(player: MediaController) {
                                 dragging = false
                             },
                             colors = SliderDefaults.colors(
-                                thumbColor = Accent,
-                                activeTrackColor = Accent,
+                                thumbColor = activePalette.accent,
+                                activeTrackColor = activePalette.accent,
                                 inactiveTrackColor = Panel
                             )
                         )
@@ -1211,7 +1212,7 @@ private fun AuroraAudioContent(player: MediaController) {
                             ) {
                                 Text(
                                     "🔀",
-                                    color = if (shuffle) Accent else Muted,
+                                    color = if (shuffle) activePalette.accent else Muted,
                                     style = MaterialTheme.typography.titleLarge
                                 )
                             }
@@ -1229,7 +1230,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                 },
                                 modifier = Modifier.size(64.dp),
                                 shape = RoundedCornerShape(50.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Accent),
+                                colors = ButtonDefaults.buttonColors(containerColor = activePalette.accent),
                                 contentPadding = PaddingValues(0.dp)
                             ) {
                                 Text(
@@ -1262,7 +1263,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                         Player.REPEAT_MODE_ONE -> "🔂"
                                         else -> "↻"
                                     },
-                                    color = if (repeatMode == Player.REPEAT_MODE_OFF) Muted else Accent,
+                                    color = if (repeatMode == Player.REPEAT_MODE_OFF) Muted else activePalette.accent,
                                     style = MaterialTheme.typography.titleLarge
                                 )
                             }
@@ -1294,7 +1295,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                 Text(
                                     if (sleepTimerMinutes == 0) "Sleep timer: Off"
                                     else "Sleep: ${sleepTimerMinutes} min",
-                                    color = if (sleepTimerMinutes == 0) Muted else Accent
+                                    color = if (sleepTimerMinutes == 0) Muted else activePalette.accent
                                 )
                             }
                             TextButton(
@@ -1308,7 +1309,7 @@ private fun AuroraAudioContent(player: MediaController) {
                             ) {
                                 Text(
                                     "Speed ${"%.2gx".format(playbackSpeed)}",
-                                    color = Accent
+                                    color = activePalette.accent
                                 )
                             }
                         }
@@ -1348,7 +1349,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                 },
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                             ) {
-                                Text("‹ PLAYER", color = Accent, maxLines = 1)
+                                Text("‹ PLAYER", color = activePalette.accent, maxLines = 1)
                             }
                         }
                     }
@@ -1366,7 +1367,7 @@ private fun AuroraAudioContent(player: MediaController) {
                             Text("Allow music access")
                         }
                     } else if (loading) {
-                        CircularProgressIndicator(color = Accent)
+                        CircularProgressIndicator(color = activePalette.accent)
                     } else if (songs.isEmpty()) {
                         Text(
                             "No music files found on your device.",
@@ -1384,7 +1385,7 @@ private fun AuroraAudioContent(player: MediaController) {
                             )
                         }
 
-                        Text("${filteredSongs.size} of ${songs.size} songs", color = Accent)
+                        Text("${filteredSongs.size} of ${songs.size} songs", color = activePalette.accent)
 
                         Spacer(Modifier.height(12.dp))
 
@@ -1492,7 +1493,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                                 },
                                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                                             ) {
-                                                Text("EDIT", color = Accent, maxLines = 1)
+                                                Text("EDIT", color = activePalette.accent, maxLines = 1)
                                             }
                                             TextButton(
                                                 onClick = {
@@ -1513,7 +1514,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                             TextButton(
                                                 onClick = { selectedPlaylist = null }
                                             ) {
-                                                Text("← PLAYLISTS", color = Accent)
+                                                Text("← PLAYLISTS", color = activePalette.accent)
                                             }
                                             Spacer(Modifier.weight(1f))
                                             Button(
@@ -1632,7 +1633,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                                 songToAddToPlaylist = song
                                             }
                                         ) {
-                                            Text("+", color = Accent)
+                                            Text("+", color = activePalette.accent)
                                         }
 
                                         TextButton(
@@ -1649,7 +1650,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                         ) {
                                             Text(
                                                 if (song.uri in favouriteSongs) "♥" else "♡",
-                                                color = Accent
+                                                color = activePalette.accent
                                             )
                                         }
                                     }
