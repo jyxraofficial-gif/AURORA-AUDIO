@@ -770,10 +770,21 @@ private fun AuroraAudioContent(player: MediaController) {
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("GRAPHIC EQUALIZER", color = Color.White)
+                            Text("DEVICE EQUALIZER", color = Color.White)
                             Switch(
                                 checked = equalizerEnabled,
-                                onCheckedChange = { equalizerEnabled = it }
+                                onCheckedChange = { enabled ->
+                                    equalizerEnabled = enabled
+                                    if (enabled) {
+                                        graphicEqEnabled = false
+                                        AuroraDspRuntime.settings.update {
+                                            it.copy(graphicEqEnabled = false)
+                                        }
+                                        preferences.edit()
+                                            .putBoolean("dsp_eq_enabled", false)
+                                            .apply()
+                                    }
+                                }
                             )
                         }
 
