@@ -69,7 +69,6 @@ class AuroraPlaybackService : MediaSessionService() {
 
     private fun persistPlaybackQueue() {
         val activePlayer = player ?: return
-        if (activePlayer.mediaItemCount == 0) return
         val tracks = (0 until activePlayer.mediaItemCount).map { index ->
             val item = activePlayer.getMediaItemAt(index)
             val metadata = item.mediaMetadata
@@ -82,11 +81,11 @@ class AuroraPlaybackService : MediaSessionService() {
                 artworkUri = metadata.artworkUri?.toString()
             )
         }.filter { it.uri.isNotBlank() }
-        if (tracks.isEmpty()) return
+        val hasPersistableTracks = tracks.isNotEmpty()
         val snapshot = PlaybackQueueSnapshot(
             tracks = tracks,
-            currentIndex = activePlayer.currentMediaItemIndex,
-            positionMs = activePlayer.currentPosition.coerceAtLeast(0L),
+            currentIndex = if (hasPersistableTracks) activePlayer.currentMediaItemIndex else -1,
+            positionMs = if (hasPersistableTracks) activePlayer.currentPosition.coerceAtLeast(0L) else 0L,
             shuffleEnabled = activePlayer.shuffleModeEnabled,
             repeatMode = activePlayer.repeatMode
         )
