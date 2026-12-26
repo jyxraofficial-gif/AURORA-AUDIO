@@ -928,18 +928,30 @@ private fun AuroraAudioContent(player: MediaController) {
                                             )
                                         }
                                         TextButton(
-                                            onClick = { if (index > 0) player.moveMediaItem(index, index - 1) },
-                                            enabled = index > 0,
+                                            onClick = {
+                                                if (index > 0 && player.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS)) {
+                                                    player.moveMediaItem(index, index - 1)
+                                                }
+                                            },
+                                            enabled = index > 0 && player.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS),
                                             contentPadding = PaddingValues(horizontal = 3.dp, vertical = 2.dp)
                                         ) { Text("↑", color = if (index > 0) Muted else Muted.copy(alpha = 0.25f)) }
                                         TextButton(
-                                            onClick = { if (index < player.mediaItemCount - 1) player.moveMediaItem(index, index + 1) },
-                                            enabled = index < player.mediaItemCount - 1,
+                                            onClick = {
+                                                if (index < player.mediaItemCount - 1 && player.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS)) {
+                                                    player.moveMediaItem(index, index + 1)
+                                                }
+                                            },
+                                            enabled = index < player.mediaItemCount - 1 && player.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS),
                                             contentPadding = PaddingValues(horizontal = 3.dp, vertical = 2.dp)
                                         ) { Text("↓", color = if (index < player.mediaItemCount - 1) Muted else Muted.copy(alpha = 0.25f)) }
                                         TextButton(
-                                            onClick = { if (player.mediaItemCount > 1) player.removeMediaItem(index) },
-                                            enabled = player.mediaItemCount > 1,
+                                            onClick = {
+                                                if (player.mediaItemCount > 1 && player.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS)) {
+                                                    player.removeMediaItem(index)
+                                                }
+                                            },
+                                            enabled = player.mediaItemCount > 1 && player.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS),
                                             contentPadding = PaddingValues(horizontal = 3.dp, vertical = 2.dp)
                                         ) { Text("×", color = Color(0xFFB87B75)) }
                                     }
