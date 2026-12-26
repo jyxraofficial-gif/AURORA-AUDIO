@@ -755,15 +755,6 @@ private fun AuroraAudioContent(player: MediaController) {
                                 style = MaterialTheme.typography.labelSmall)
                         }
                         TextButton(
-                            onClick = { visualizerEnabled = !visualizerEnabled },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp)
-                        ) {
-                            Text(if (visualizerEnabled) "VISUALIZER ●" else "VISUALIZER",
-                                color = if (visualizerEnabled) Accent else Muted,
-                                maxLines = 1, style = MaterialTheme.typography.labelSmall)
-                        }
-                        TextButton(
                             onClick = { showQueue = !showQueue; showAudioStudio = false },
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp)
@@ -1134,6 +1125,16 @@ private fun AuroraAudioContent(player: MediaController) {
                                     if (isPlaying) "Ⅱ" else "▶",
                                     color = Background,
                                     style = MaterialTheme.typography.headlineMedium
+                                )
+                            }
+                            IconButton(
+                                onClick = { visualizerEnabled = !visualizerEnabled },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Text(
+                                    if (visualizerEnabled) "◉" else "◎",
+                                    color = if (visualizerEnabled) Accent else Muted,
+                                    style = MaterialTheme.typography.titleLarge
                                 )
                             }
                             IconButton(
