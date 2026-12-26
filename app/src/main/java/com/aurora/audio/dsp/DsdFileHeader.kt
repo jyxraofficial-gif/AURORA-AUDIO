@@ -59,6 +59,8 @@ data class DsdFileHeader(
             if (length < 92L) return null
             file.seek(0)
             if (readAscii(file, 4) != "DSD ") return null
+            val dsdChunkSize = readLongLe(file)
+            if (dsdChunkSize != 28L) return null
             val fileSize = readLongLe(file)
             val metadataPointer = readLongLe(file)
             if (fileSize !in 92L..length) return null
