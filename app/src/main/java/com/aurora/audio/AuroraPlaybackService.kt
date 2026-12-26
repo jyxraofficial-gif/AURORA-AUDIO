@@ -3,6 +3,9 @@ package com.aurora.audio
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import android.net.Uri
 import androidx.media3.common.util.UnstableApi
 import android.content.Intent
 import android.os.Handler
@@ -20,6 +23,14 @@ class AuroraPlaybackService : MediaSessionService() {
     private var player: ExoPlayer? = null
     private val timerHandler = Handler(Looper.getMainLooper())
     private var sleepDeadlineMs: Long = 0L
+    private val playbackPreferences by lazy { getSharedPreferences("aurora_audio", MODE_PRIVATE) }
+    private val queueSaveHandler = Handler(Looper.getMainLooper())
+    private val queueSaveRunnable = object : Runnable {
+        override fun run() {
+            persistPlaybackQueue()
+            queueSaveHandler.postDelayed(this, QUEUE_SAVE_INTERVAL_MS)
+        }
+    }
     private val sleepTimerRunnable = Runnable {
         player?.pause()
         clearSleepTimer()
@@ -56,6 +67,63 @@ class AuroraPlaybackService : MediaSessionService() {
         }
     }
 
+    private fun persistPlaybackQueue() {
+        val activePlayer = player ?: return
+        if (activePlayer.mediaItemCount == 0) return
+        val tracks = (0 until activePlayer.mediaItemCount).map { index ->
+            val item = activePlayer.getMediaItemAt(index)
+            val metadata = item.mediaMetadata
+            PersistedTrack(
+                mediaId = item.mediaId,
+                uri = item.localConfiguration?.uri?.toString().orEmpty(),
+                title = metadata.title?.toString() ?: "Unknown title",
+                artist = metadata.artist?.toString() ?: "Unknown artist",
+                album = metadata.albumTitle?.toString() ?: "Unknown album",
+                artworkUri = metadata.artworkUri?.toString()
+            )
+        }.filter { it.uri.isNotBlank() }
+        if (tracks.isEmpty()) return
+        val snapshot = PlaybackQueueSnapshot(
+            tracks = tracks,
+            currentIndex = activePlayer.currentMediaItemIndex,
+            positionMs = activePlayer.currentPosition.coerceAtLeast(0L),
+            shuffleEnabled = activePlayer.shuffleModeEnabled,
+            repeatMode = activePlayer.repeatMode
+        )
+        playbackPreferences.edit()
+            .putString(PREF_PLAYBACK_QUEUE, PlaybackQueueSnapshotCodec.encode(snapshot))
+            .apply()
+    }
+
+    private fun restorePlaybackQueue(activePlayer: ExoPlayer) {
+        val snapshot = PlaybackQueueSnapshotCodec.decode(
+            playbackPreferences.getString(PREF_PLAYBACK_QUEUE, null)
+        ) ?: return
+        if (snapshot.tracks.isEmpty()) return
+        val mediaItems = snapshot.tracks.map { track ->
+            MediaItem.Builder()
+                .setMediaId(track.mediaId)
+                .setUri(Uri.parse(track.uri))
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(track.title)
+                        .setArtist(track.artist)
+                        .setAlbumTitle(track.album)
+                        .apply { track.artworkUri?.let { setArtworkUri(Uri.parse(it)) } }
+                        .build()
+                )
+                .build()
+        }
+        activePlayer.setMediaItems(mediaItems, snapshot.currentIndex, snapshot.positionMs)
+        activePlayer.shuffleModeEnabled = snapshot.shuffleEnabled
+        activePlayer.repeatMode = snapshot.repeatMode.takeIf {
+            it == Player.REPEAT_MODE_OFF || it == Player.REPEAT_MODE_ONE || it == Player.REPEAT_MODE_ALL
+        } ?: Player.REPEAT_MODE_OFF
+        activePlayer.prepare()
+        // Do not resume audio automatically after Android kills and recreates the process.
+        activePlayer.playWhenReady = false
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_SET_SLEEP_TIMER) {
             scheduleSleepTimer(intent.getIntExtra(EXTRA_SLEEP_MINUTES, 0))
@@ -77,12 +145,30 @@ class AuroraPlaybackService : MediaSessionService() {
                 override fun onAudioSessionIdChanged(audioSessionId: Int) {
                     AuroraDspRuntime.audioSessionId = audioSessionId
                 }
+
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    persistPlaybackQueue()
+                }
+
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    persistPlaybackQueue()
+                }
+
+                override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                    persistPlaybackQueue()
+                }
+
+                override fun onRepeatModeChanged(repeatMode: Int) {
+                    persistPlaybackQueue()
+                }
             })
         }
 
         player = exoPlayer
+        restorePlaybackQueue(exoPlayer)
         mediaSession = MediaSession.Builder(this, exoPlayer).build()
         restoreSleepTimer()
+        queueSaveHandler.postDelayed(queueSaveRunnable, QUEUE_SAVE_INTERVAL_MS)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
@@ -90,6 +176,8 @@ class AuroraPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        queueSaveHandler.removeCallbacks(queueSaveRunnable)
+        persistPlaybackQueue()
         timerHandler.removeCallbacks(sleepTimerRunnable)
         AuroraDspRuntime.audioSessionId = 0
         mediaSession?.release()
@@ -103,5 +191,7 @@ class AuroraPlaybackService : MediaSessionService() {
         const val ACTION_SET_SLEEP_TIMER = "com.aurora.audio.action.SET_SLEEP_TIMER"
         const val EXTRA_SLEEP_MINUTES = "sleep_minutes"
         private const val PREF_SLEEP_DEADLINE = "sleep_timer_deadline_ms"
+        private const val PREF_PLAYBACK_QUEUE = "playback_queue_snapshot_v1"
+        private const val QUEUE_SAVE_INTERVAL_MS = 5_000L
     }
 }
