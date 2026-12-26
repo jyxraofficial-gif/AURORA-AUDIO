@@ -274,7 +274,7 @@ private fun AuroraAudioContent(player: MediaController) {
     var loading by remember { mutableStateOf(false) }
     var currentIndex by remember { mutableIntStateOf(-1) }
     var isPlaying by remember { mutableStateOf(false) }
-    var showPlayer by remember { mutableStateOf(false) }
+    var showPlayer by remember(player) { mutableStateOf(player.mediaItemCount > 0) }
     var showQueue by remember { mutableStateOf(false) }
     var showAudioStudio by remember { mutableStateOf(false) }
 
