@@ -279,8 +279,13 @@ private fun AuroraAudioContent(player: MediaController) {
     var showAudioStudio by remember { mutableStateOf(false) }
 
     var audioSessionId by remember { mutableIntStateOf(0) }
+    var graphicEqEnabled by remember {
+        mutableStateOf(preferences.getBoolean("dsp_eq_enabled", false))
+    }
     var equalizerEnabled by remember {
-        mutableStateOf(preferences.getBoolean("eq_enabled", true))
+        mutableStateOf(
+            preferences.getBoolean("eq_enabled", false) && !graphicEqEnabled
+        )
     }
     var bassBoostEnabled by remember {
         mutableStateOf(preferences.getBoolean("bass_enabled", false))
@@ -744,7 +749,18 @@ private fun AuroraAudioContent(player: MediaController) {
 
                         Aurora31BandEqPanel(
                             settings = AuroraDspRuntime.settings,
-                            preferences = preferences
+                            preferences = preferences,
+                            eqEnabled = graphicEqEnabled,
+                            onEqEnabledChange = { enabled ->
+                                graphicEqEnabled = enabled
+                                if (enabled) equalizerEnabled = false
+                                AuroraDspRuntime.settings.update {
+                                    it.copy(graphicEqEnabled = enabled)
+                                }
+                                preferences.edit()
+                                    .putBoolean("dsp_eq_enabled", enabled)
+                                    .apply()
+                            }
                         )
 
                         Spacer(Modifier.height(16.dp))
