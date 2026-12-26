@@ -546,9 +546,9 @@ private fun AuroraAudioContent(player: MediaController) {
         val restoredQueue = (0 until player.mediaItemCount).map { index ->
             player.getMediaItemAt(index).toSong()
         }
-        if (restoredQueue.isNotEmpty()) {
-            playbackQueue = restoredQueue
-        }
+        // The service owns the queue. Always mirror it, including an empty queue,
+        // so a cleared or empty restored queue cannot leave stale UI entries behind.
+        playbackQueue = restoredQueue
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
@@ -562,16 +562,21 @@ private fun AuroraAudioContent(player: MediaController) {
                 repeatMode = repeatModeValue
             }
 
+            override fun onTimelineChanged(
+                timeline: androidx.media3.common.Timeline,
+                reason: Int
+            ) {
+                playbackQueue = (0 until player.mediaItemCount).map { index ->
+                    player.getMediaItemAt(index).toSong()
+                }
+                currentIndex = player.currentMediaItemIndex
+            }
+
             override fun onMediaItemTransition(
                 mediaItem: MediaItem?,
                 reason: Int
             ) {
                 currentIndex = player.currentMediaItemIndex
-                if (playbackQueue.isEmpty() && player.mediaItemCount > 0) {
-                    playbackQueue = (0 until player.mediaItemCount).map { index ->
-                        player.getMediaItemAt(index).toSong()
-                    }
-                }
             }
         }
 
