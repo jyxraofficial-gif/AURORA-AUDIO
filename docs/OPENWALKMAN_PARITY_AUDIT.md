@@ -1,6 +1,6 @@
 # Velora — OpenWalkman parity audit
 
-**Baseline:** `feature/media-session-playback` at `28c28107fa799bd150e285880ed78c7c419a7e05`  
+**Baseline:** `feature/media-session-playback` at `c2dc9bff40eb06f59f4952f949e6741d2e906c1c`  
 **Reference:** [ExelecAKL/OpenWalkman](https://github.com/ExelecAKL/OpenWalkman) (MIT; inspect current source and notices before each reuse)
 
 This document is an engineering gap register, not a claim of feature parity. A feature is only marked complete after implementation and the relevant automated plus physical-device verification.
@@ -95,3 +95,25 @@ A row is not complete because a screen exists or a setting is visible. Completio
 2. Automated tests for edge cases and regression.
 3. Verified physical-device behavior when output hardware, routing, Bluetooth, lifecycle or performance is involved.
 4. Accurate user-facing capability labels and documentation.
+
+
+## v1.6.4f source audit update (2026-12-26)
+
+The current reference baseline is OpenWalkman commit `cbe6d2b00ecd3d48089c2d7d3a9eb2deb99a33ae` (v1.6.4f). Its Android JNI lifecycle fix is not applicable to Velora's Kotlin/Compose + Media3 service architecture; do not port its `RegisterNatives` or `NativeActivity` integration.
+
+### Reuse/adaptation completed in Velora
+- Cassette-deck transient synthesis: independent Kotlin implementation with generated local WAV samples and optional SoundPool playback; Media3 remains the music path.
+- 31-band EQ, shelf filters, five-band parametric EQ, limiter and block-level DSP diagnostics: Compose/Kotlin implementations, not a port of the Rust real-time engine.
+- Optional phase linearizer: Kotlin per-channel all-pass stages based on the reference's six corner/stage configurations. Disabled by default.
+- Optional vinyl character: Kotlin per-channel tonal/noise processing with four modes. Disabled by default; surface noise is gated during digital silence.
+- Library artwork sizing/cropping and seek timeline are Compose-native adaptations; no egui UI or Rust playback engine is embedded.
+
+### Deliberately not ported / not yet verified
+- Rust SPSC ring buffer and AAudio callback backend: incompatible with the current Media3 AudioProcessor ownership and would create a second playback engine.
+- Native DSD/DoP USB output: Velora's DSD parser/decimator helpers are not wired into playback; no DoP/bit-perfect claim until a dedicated route and physical DAC tests exist.
+- DSEE Ultimate, ClearAudio+, DSD remastering and Sony-branded sound modes: not represented as equivalent features in Velora. Their algorithms/branding require separate review and objective validation.
+- ReplayGain, crossfade, comprehensive folder/SAF scanning, lyrics, bookmarks and Android Auto: remain parity gaps or unverified; do not mark complete from README claims.
+- Output fidelity, negotiated DAC format, Bluetooth codec and battery/performance measurements require physical-device testing.
+
+### Verification rule
+All new optional effects remain off by default. Validate silence preservation, bounded output, per-channel state isolation, bypass behaviour and sample-rate changes in automated tests; then test listening quality and device stability on physical hardware before recommending settings.

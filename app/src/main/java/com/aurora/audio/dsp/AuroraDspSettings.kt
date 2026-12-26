@@ -14,6 +14,10 @@ data class DspConfig(
     val limiterEnabled: Boolean = true,
     val outputGainDb: Float = 0f,
     val parametricEqEnabled: Boolean = false,
+    val phaseLinearizerEnabled: Boolean = false,
+    val phaseLinearizerType: PhaseLinearizerType = PhaseLinearizerType.A_STANDARD,
+    val vinylCharacterEnabled: Boolean = false,
+    val vinylCharacterMode: VinylCharacterMode = VinylCharacterMode.STANDARD,
     val parametricEqBands: List<ParametricEqBand> = listOf(80f, 250f, 1000f, 4000f, 10000f).mapIndexed { i, hz -> ParametricEqBand(i == 0, hz, 0f, 1f) }
 )
 

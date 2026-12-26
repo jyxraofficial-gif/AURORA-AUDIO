@@ -6,6 +6,15 @@ import org.junit.Test
 class AuroraDspSettingsTest {
 
     @Test
+    fun walkmanSoundAdjustmentsAreDisabledByDefault() {
+        val config = AuroraDspSettings().snapshot()
+        assertFalse(config.phaseLinearizerEnabled)
+        assertFalse(config.vinylCharacterEnabled)
+        assertEquals(PhaseLinearizerType.A_STANDARD, config.phaseLinearizerType)
+        assertEquals(VinylCharacterMode.STANDARD, config.vinylCharacterMode)
+    }
+
+    @Test
     fun defaultSettingsHave31ZeroGainBands() {
         val settings = AuroraDspSettings()
         val config = settings.snapshot()

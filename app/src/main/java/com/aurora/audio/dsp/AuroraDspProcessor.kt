@@ -38,6 +38,7 @@ class AuroraDspProcessor(
     private var previousDspEnabled = false
     private var sampleGain = 1f
     private var activeFilterBands = IntArray(0)
+    private var walkmanSoundAdjustments: WalkmanSoundAdjustments? = null
 
     override fun onConfigure(
         inputAudioFormat: AudioProcessor.AudioFormat
@@ -51,6 +52,7 @@ class AuroraDspProcessor(
 
     override fun onFlush() {
         val channels = inputAudioFormat.channelCount
+        walkmanSoundAdjustments = WalkmanSoundAdjustments(inputAudioFormat.sampleRate, channels)
         filters = Array(channels) {
             Array(frequencies.size) { BiquadFilter() }
         }
@@ -143,6 +145,13 @@ class AuroraDspProcessor(
             1f
         }
 
+        val graphicEqActive = config.enabled && config.graphicEqEnabled &&
+            (activeFilterBands.isNotEmpty() || config.lowShelfGainDb != 0f || config.highShelfGainDb != 0f)
+        val parametricEqActive = config.enabled && config.parametricEqEnabled &&
+            config.parametricEqBands.any { it.enabled }
+        val soundAdjustmentsActive = config.enabled &&
+            (config.phaseLinearizerEnabled || config.vinylCharacterEnabled)
+        walkmanSoundAdjustments?.configure(config.phaseLinearizerType)
         val output = replaceOutputBuffer(inputBuffer.remaining())
             .order(ByteOrder.nativeOrder())
 
@@ -174,24 +183,23 @@ class AuroraDspProcessor(
                     parametricFilters.getOrNull(channel)?.forEach { it.reset() }
                 }
                 processed = 0f
-            } else if (
-                config.enabled &&
-                ((config.graphicEqEnabled && (activeFilterBands.isNotEmpty() || config.lowShelfGainDb != 0f || config.highShelfGainDb != 0f)) ||
-                    (config.parametricEqEnabled && config.parametricEqBands.any { it.enabled }))
-            ) {
-                if (config.graphicEqEnabled) {
+            } else if (graphicEqActive || parametricEqActive) {
+                if (graphicEqActive) {
                     val channelFilters = filters[channel]
                     for (band in activeFilterBands) processed = channelFilters[band].process(processed)
                     processed = lowShelfFilters[channel].process(processed)
                     processed = highShelfFilters[channel].process(processed)
                 }
-                if (config.parametricEqEnabled) {
+                if (parametricEqActive) {
                     for (band in 0 until 5) {
                         if (config.parametricEqBands[band].enabled) processed = parametricFilters[channel][band].process(processed)
                     }
                 }
             }
 
+            if (soundAdjustmentsActive || (walkmanSoundAdjustments?.isTransitioning() == true)) {
+                processed = walkmanSoundAdjustments?.process(processed, channel, config) ?: processed
+            }
             if (!processed.isFinite()) {
                 processed = 0f
                 nonFiniteCount++
