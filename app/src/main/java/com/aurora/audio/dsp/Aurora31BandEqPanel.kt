@@ -488,6 +488,7 @@ fun Aurora31BandEqPanel(
         }
 
         ParametricEqPanel(settings, preferences, accentColor)
+        WalkmanSoundAdjustmentPanel(settings, preferences, accentColor)
         DspDiagnosticsPanel(AuroraDspRuntime.diagnostics, accentColor)
 
         TextButton(
