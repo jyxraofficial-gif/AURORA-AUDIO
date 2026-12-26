@@ -27,6 +27,10 @@ class AuroraDspProcessor(
     private var filters: Array<Array<BiquadFilter>> = emptyArray()
     private var lowShelfFilters: Array<BiquadFilter> = emptyArray()
     private var highShelfFilters: Array<BiquadFilter> = emptyArray()
+    private var parametricFilters: Array<Array<BiquadFilter>> = emptyArray()
+    private var previousParametricBands: List<ParametricEqBand>? = null
+    private var previousParametricEnabled = false
+    val diagnostics = DspAudioDiagnostics()
     private var previousLowShelfGain = Float.NaN
     private var previousHighShelfGain = Float.NaN
     private var previousGains: List<Float>? = null
@@ -52,16 +56,20 @@ class AuroraDspProcessor(
         }
         lowShelfFilters = Array(channels) { BiquadFilter() }
         highShelfFilters = Array(channels) { BiquadFilter() }
+        parametricFilters = Array(channels) { Array(5) { BiquadFilter() } }
+        previousParametricBands = null
+        previousParametricEnabled = false
         previousLowShelfGain = Float.NaN
         previousHighShelfGain = Float.NaN
         activeFilterBands = IntArray(0)
         previousGains = null
         previousEqEnabled = false
         previousDspEnabled = false
+        diagnostics.reset()
     }
 
     private fun updateFilters(config: DspConfig) {
-        if (previousGains == config.bandGainsDb && previousEqEnabled == config.graphicEqEnabled && previousLowShelfGain == config.lowShelfGainDb && previousHighShelfGain == config.highShelfGainDb) return
+        if (previousGains == config.bandGainsDb && previousEqEnabled == config.graphicEqEnabled && previousLowShelfGain == config.lowShelfGainDb && previousHighShelfGain == config.highShelfGainDb && previousParametricBands == config.parametricEqBands && previousParametricEnabled == config.parametricEqEnabled) return
 
         val rate = inputAudioFormat.sampleRate
 
@@ -97,6 +105,15 @@ class AuroraDspProcessor(
         previousEqEnabled = config.graphicEqEnabled
         previousLowShelfGain = config.lowShelfGainDb
         previousHighShelfGain = config.highShelfGainDb
+        for (channel in parametricFilters.indices) {
+            for (band in 0 until 5) {
+                val peq = config.parametricEqBands[band]
+                parametricFilters[channel][band].reset()
+                parametricFilters[channel][band].configure(rate, peq.frequencyHz, if (config.parametricEqEnabled && peq.enabled) peq.gainDb else 0f, peq.q, BiquadType.PEAKING)
+            }
+        }
+        previousParametricBands = config.parametricEqBands
+        previousParametricEnabled = config.parametricEqEnabled
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
@@ -109,17 +126,19 @@ class AuroraDspProcessor(
                 filters.forEach { channelFilters -> channelFilters.forEach { it.reset() } }
                 lowShelfFilters.forEach { it.reset() }
                 highShelfFilters.forEach { it.reset() }
+                parametricFilters.forEach { channel -> channel.forEach { it.reset() } }
             }
             updateFilters(config)
         } else if (previousDspEnabled) {
             filters.forEach { channelFilters -> channelFilters.forEach { it.reset() } }
             lowShelfFilters.forEach { it.reset() }
             highShelfFilters.forEach { it.reset() }
+            parametricFilters.forEach { channel -> channel.forEach { it.reset() } }
         }
         previousDspEnabled = config.enabled
 
         sampleGain = if (config.enabled) {
-            10.0.pow(config.preampDb.coerceIn(-24f, 12f) / 20.0).toFloat()
+            10.0.pow((config.preampDb.coerceIn(-24f, 12f) + config.outputGainDb.coerceIn(0f, 6f)) / 20.0).toFloat()
         } else {
             1f
         }
@@ -128,7 +147,10 @@ class AuroraDspProcessor(
             .order(ByteOrder.nativeOrder())
 
         var sampleIndex = 0
-        val bytesPerSample = if (encoding == C.ENCODING_PCM_16BIT) 2 else 4
+        var sumSquares = 0.0
+        var peak = 0f
+        var nonFiniteCount = 0L
+        var overRangeCount = 0L
         while (inputBuffer.hasRemaining()) {
             val channel = sampleIndex % channels
             val input = when (encoding) {
@@ -144,27 +166,39 @@ class AuroraDspProcessor(
             }
 
             if (!input.isFinite() || !processed.isFinite()) {
+                nonFiniteCount++
                 if (channel in filters.indices) {
                     filters[channel].forEach { it.reset() }
                     lowShelfFilters.getOrNull(channel)?.reset()
                     highShelfFilters.getOrNull(channel)?.reset()
+                    parametricFilters.getOrNull(channel)?.forEach { it.reset() }
                 }
                 processed = 0f
             } else if (
                 config.enabled &&
-                config.graphicEqEnabled &&
-                (activeFilterBands.isNotEmpty() ||
-                    config.lowShelfGainDb != 0f || config.highShelfGainDb != 0f)
+                ((config.graphicEqEnabled && (activeFilterBands.isNotEmpty() || config.lowShelfGainDb != 0f || config.highShelfGainDb != 0f)) ||
+                    (config.parametricEqEnabled && config.parametricEqBands.any { it.enabled }))
             ) {
-                val channelFilters = filters[channel]
-                for (band in activeFilterBands) processed = channelFilters[band].process(processed)
-                processed = lowShelfFilters[channel].process(processed)
-                processed = highShelfFilters[channel].process(processed)
+                if (config.graphicEqEnabled) {
+                    val channelFilters = filters[channel]
+                    for (band in activeFilterBands) processed = channelFilters[band].process(processed)
+                    processed = lowShelfFilters[channel].process(processed)
+                    processed = highShelfFilters[channel].process(processed)
+                }
+                if (config.parametricEqEnabled) {
+                    for (band in 0 until 5) {
+                        if (config.parametricEqBands[band].enabled) processed = parametricFilters[channel][band].process(processed)
+                    }
+                }
             }
 
             if (!processed.isFinite()) {
                 processed = 0f
+                nonFiniteCount++
             }
+            if (abs(processed) > 1f) overRangeCount++
+            peak = maxOf(peak, abs(processed))
+            sumSquares += processed.toDouble() * processed.toDouble()
 
             if (config.enabled && config.limiterEnabled) {
                 processed = applySoftLimiter(processed)
@@ -184,6 +218,7 @@ class AuroraDspProcessor(
         }
 
         output.flip()
+        diagnostics.recordBlock(sampleIndex.toLong(), sumSquares, peak, nonFiniteCount, overRangeCount)
     }
 
     private fun applySoftLimiter(sample: Float): Float {
@@ -191,7 +226,7 @@ class AuroraDspProcessor(
         if (magnitude <= 0.9f) return sample
         val t = ((magnitude - 0.9f) / 0.3f).coerceIn(0f, 1f)
         val limitedMagnitude = 0.9f + 0.3f * (t - t * t + t * t * t / 3f)
-        return sign(sample) * limitedMagnitude
+        return (sign(sample) * limitedMagnitude).coerceIn(-1f, 1f)
     }
 
     fun updatePreamp(valueDb: Float) {

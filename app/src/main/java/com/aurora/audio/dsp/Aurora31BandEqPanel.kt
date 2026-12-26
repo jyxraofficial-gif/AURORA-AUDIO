@@ -218,6 +218,7 @@ fun Aurora31BandEqPanel(
     LaunchedEffect(Unit) {
         settings.update {
             it.copy(
+                outputGainDb = preferences.getFloat("dsp_output_gain", 0f).coerceIn(0f, 6f),
                 enabled = engineEnabled,
                 graphicEqEnabled = eqEnabled,
                 preampDb = preamp,
@@ -408,6 +409,20 @@ fun Aurora31BandEqPanel(
         }
         presetMessage?.let { Text(it, color = Color(0xFF9BA8C7), style = MaterialTheme.typography.bodySmall) }
 
+        var outputGain by remember { mutableFloatStateOf(preferences.getFloat("dsp_output_gain", 0f).coerceIn(0f, 6f)) }
+        Text("OUTPUT GAIN · %.1f dB".format(outputGain), color = Color.White)
+        Slider(
+            value = outputGain,
+            onValueChange = { value ->
+                outputGain = value
+                settings.update { it.copy(outputGainDb = value, limiterEnabled = true) }
+            },
+            onValueChangeFinished = { preferences.edit().putFloat("dsp_output_gain", outputGain).apply() },
+            valueRange = 0f..6f,
+            enabled = engineEnabled
+        )
+        Text("Up to +6 dB digital gain. The limiter ceiling remains active; this cannot exceed your device's hardware volume limit.", color = Color(0xFF9BA8C7), style = MaterialTheme.typography.bodySmall)
+
         Text("LOW SHELF · 120 Hz: %.1f dB".format(lowShelf), color = Color.White)
         Slider(value = lowShelf, onValueChange = { lowShelf = it; settings.update { c -> c.copy(lowShelfGainDb = it) } }, onValueChangeFinished = { preferences.edit().putFloat("dsp_low_shelf", lowShelf).apply() }, valueRange = -12f..12f, enabled = engineEnabled && eqEnabled)
         Text("HIGH SHELF · 10 kHz: %.1f dB".format(highShelf), color = Color.White)
@@ -471,6 +486,9 @@ fun Aurora31BandEqPanel(
             }
             }
         }
+
+        ParametricEqPanel(settings, preferences, accentColor)
+        DspDiagnosticsPanel(AuroraDspRuntime.diagnostics, accentColor)
 
         TextButton(
             onClick = {

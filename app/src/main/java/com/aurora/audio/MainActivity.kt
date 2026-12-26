@@ -283,6 +283,41 @@ private fun AuroraAudioContent(player: MediaController) {
     var playlistToRename by remember { mutableStateOf<String?>(null) }
     var playlistToDelete by remember { mutableStateOf<String?>(null) }
     var playbackQueue by remember { mutableStateOf<List<Song>>(emptyList()) }
+    val exportM3uLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("audio/x-mpegurl")
+    ) { uri ->
+        if (uri != null) {
+            val selected = playlists.firstOrNull { it.name == selectedPlaylist }
+            val exportSongs = selected?.songUris?.mapNotNull { wanted -> songs.firstOrNull { it.uri == wanted } } ?: songs
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use {
+                    it.write(M3uPlaylistCodec.encode(selected?.name ?: "Velora Library", exportSongs))
+                } ?: error("Unable to open playlist export")
+            }
+        }
+    }
+    val importM3uLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val imported = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    ?: error("Unable to read playlist")
+            }.getOrNull()
+            val resolved = imported?.let { M3uPlaylistCodec.resolve(M3uPlaylistCodec.parse(it), songs) }.orEmpty()
+            if (resolved.isNotEmpty()) {
+                val baseName = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')?.take(40)
+                    ?.takeIf { it.isNotBlank() } ?: "Imported playlist"
+                var name = baseName
+                var suffix = 2
+                while (playlists.any { it.name.equals(name, true) }) {
+                    name = "$baseName ($suffix)"
+                    suffix++
+                }
+                playlists = playlists + Playlist(name, resolved.map { it.uri })
+            }
+        }
+    }
 
     LaunchedEffect(playlists) {
         savePlaylists(context, playlists)
@@ -1520,9 +1555,7 @@ private fun AuroraAudioContent(player: MediaController) {
                     } else {
                         val filteredSongs = songs.withIndex().filter { (_, song) ->
                             (
-                                song.title.contains(searchQuery, ignoreCase = true) ||
-                                song.artist.contains(searchQuery, ignoreCase = true) ||
-                                song.album.contains(searchQuery, ignoreCase = true)
+                                LibrarySearch.matches(searchQuery, song.title, song.artist, song.album)
                             ) && (
                                 libraryTab != "Favourites" ||
                                 song.uri in favouriteSongs
@@ -1595,6 +1628,18 @@ private fun AuroraAudioContent(player: MediaController) {
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Text("+ CREATE PLAYLIST")
+                                    }
+                                }
+                                item {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(
+                                            onClick = { exportM3uLauncher.launch("Velora-Playlist.m3u8") },
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("EXPORT M3U8", maxLines = 1) }
+                                        OutlinedButton(
+                                            onClick = { importM3uLauncher.launch(arrayOf("audio/x-mpegurl", "application/vnd.apple.mpegurl", "text/plain", "*/*")) },
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("IMPORT M3U8", maxLines = 1) }
                                     }
                                 }
 

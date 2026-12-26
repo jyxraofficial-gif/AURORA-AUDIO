@@ -1,6 +1,8 @@
 package com.aurora.audio.bluetooth
 
 import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -17,6 +19,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -127,6 +130,11 @@ fun BluetoothAudioRoutePanel(
                 color = Color(0xFF929BAA),
                 style = MaterialTheme.typography.bodySmall
             )
+            TextButton(onClick = {
+                runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }) {
+                Text("OPEN BLUETOOTH SETTINGS", color = accentColor)
+            }
         }
     }
 }

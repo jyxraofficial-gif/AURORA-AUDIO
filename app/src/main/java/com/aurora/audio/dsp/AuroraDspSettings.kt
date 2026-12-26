@@ -2,6 +2,8 @@ package com.aurora.audio.dsp
 
 import java.util.concurrent.atomic.AtomicReference
 
+data class ParametricEqBand(val enabled: Boolean, val frequencyHz: Float, val gainDb: Float, val q: Float)
+
 data class DspConfig(
     val enabled: Boolean = true,
     val preampDb: Float = 0f,
@@ -9,7 +11,10 @@ data class DspConfig(
     val bandGainsDb: List<Float> = List(31) { 0f },
     val lowShelfGainDb: Float = 0f,
     val highShelfGainDb: Float = 0f,
-    val limiterEnabled: Boolean = true
+    val limiterEnabled: Boolean = true,
+    val outputGainDb: Float = 0f,
+    val parametricEqEnabled: Boolean = false,
+    val parametricEqBands: List<ParametricEqBand> = listOf(80f, 250f, 1000f, 4000f, 10000f).mapIndexed { i, hz -> ParametricEqBand(i == 0, hz, 0f, 1f) }
 )
 
 class AuroraDspSettings {
@@ -37,7 +42,16 @@ class AuroraDspSettings {
 
         val lowShelf = config.lowShelfGainDb.takeIf { it.isFinite() }?.coerceIn(-12f, 12f) ?: 0f
         val highShelf = config.highShelfGainDb.takeIf { it.isFinite() }?.coerceIn(-12f, 12f) ?: 0f
-        return config.copy(preampDb = preamp, bandGainsDb = bands, lowShelfGainDb = lowShelf, highShelfGainDb = highShelf)
+        val outputGain = config.outputGainDb.takeIf { it.isFinite() }?.coerceIn(0f, 6f) ?: 0f
+        val peqBands = List(5) { index ->
+            val band = config.parametricEqBands.getOrNull(index) ?: ParametricEqBand(false, 1000f, 0f, 1f)
+            band.copy(
+                frequencyHz = band.frequencyHz.takeIf { it.isFinite() }?.coerceIn(20f, 20000f) ?: 1000f,
+                gainDb = band.gainDb.takeIf { it.isFinite() }?.coerceIn(-12f, 12f) ?: 0f,
+                q = band.q.takeIf { it.isFinite() }?.coerceIn(0.3f, 6f) ?: 1f
+            )
+        }
+        return config.copy(preampDb = preamp, bandGainsDb = bands, lowShelfGainDb = lowShelf, highShelfGainDb = highShelf, outputGainDb = outputGain, parametricEqBands = peqBands)
     }
 
     fun setPreamp(value: Float) {
