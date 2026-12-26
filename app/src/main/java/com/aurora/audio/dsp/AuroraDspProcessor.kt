@@ -59,7 +59,7 @@ class AuroraDspProcessor(
         fftReal.fill(0f)
         fftImaginary.fill(0f)
         fftWriteIndex = 0
-        visualizerLevels = FloatArray(32)
+        visualizerLevels.fill(0f)
         previousGains = null
         previousEqEnabled = false
         previousDspEnabled = false
@@ -122,8 +122,6 @@ class AuroraDspProcessor(
 
         var sampleIndex = 0
         val bytesPerSample = if (encoding == C.ENCODING_PCM_16BIT) 2 else 4
-        val frameCount = (inputBuffer.remaining() / bytesPerSample / channels).coerceAtLeast(1)
-
         while (inputBuffer.hasRemaining()) {
             val channel = sampleIndex % channels
             val input = when (encoding) {
@@ -182,6 +180,7 @@ class AuroraDspProcessor(
         }
 
         output.flip()
+        // Publish the completed reusable spectrum buffer to snapshot readers.
         visualizerLevels = calculateSpectrum()
     }
 
@@ -251,7 +250,7 @@ class AuroraDspProcessor(
         }
 
         val previous = visualizerLevels
-        return FloatArray(32) { band ->
+        for (band in 0 until 32) {
             val low = kotlin.math.floor(
                 Math.pow(fftSize / 2.0, band / 32.0)
             ).toInt().coerceAtLeast(1)
@@ -270,9 +269,10 @@ class AuroraDspProcessor(
             val rms = if (bins == 0) 0f else kotlin.math.sqrt(power / bins)
             val target = (rms * 5.5f).coerceIn(0f, 1f)
             val old = previous[band]
-            if (target >= old) old * 0.32f + target * 0.68f
-            else old * 0.84f + target * 0.16f
+            previous[band] = if (target >= old) old * 0.32f + target * 0.68f
+                else old * 0.84f + target * 0.16f
         }
+        return previous
     }
 
     private fun applySoftLimiter(sample: Float): Float {

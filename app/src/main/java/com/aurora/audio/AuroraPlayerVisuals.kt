@@ -29,7 +29,7 @@ fun AuroraPlayerArtwork(
     artwork: Bitmap?,
     title: String,
     artist: String,
-    levels: State<List<Float>>,
+    levels: State<FloatArray>,
     visualizerEnabled: Boolean,
     visualizerMode: String = "BARS",
     modifier: Modifier = Modifier,
@@ -116,27 +116,28 @@ fun AuroraPlayerArtwork(
 
 @Composable
 fun AuroraLiveVisualizer(
-    levels: State<List<Float>>,
+    levels: State<FloatArray>,
     mode: String = "BARS",
     modifier: Modifier = Modifier,
     accentColor: Color = Color(0xFF8DAEFF),
     secondaryColor: Color = Color(0xFF65DCEB),
     tertiaryColor: Color = Color(0xFFB6A0FF)
 ) {
-    val liquidMotion = rememberInfiniteTransition(label = "aurora_liquid_motion")
-    val liquidPhase = liquidMotion.animateFloat(
-        initialValue = 0f,
-        targetValue = (Math.PI * 2.0).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 7200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "aurora_liquid_phase"
-    )
+    val phaseValue = if (mode == "LIQUID") {
+        val liquidMotion = rememberInfiniteTransition(label = "aurora_liquid_motion")
+        liquidMotion.animateFloat(
+            initialValue = 0f,
+            targetValue = (Math.PI * 2.0).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 7200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "aurora_liquid_phase"
+        ).value
+    } else 0f
 
     Canvas(modifier) {
         val currentLevels = levels.value
-        val phaseValue = liquidPhase.value
         val count = 64
         val center = Offset(size.width / 2f, size.height / 2f)
         fun energyAt(index: Int): Float {
@@ -378,7 +379,7 @@ fun AuroraLiveVisualizer(
 @Composable
 fun AuroraSignalTimeline(
     progress: Float,
-    levels: State<List<Float>>,
+    levels: State<FloatArray>,
     isPlaying: Boolean,
     modifier: Modifier = Modifier,
     accentColor: Color = Color(0xFF8DAEFF),

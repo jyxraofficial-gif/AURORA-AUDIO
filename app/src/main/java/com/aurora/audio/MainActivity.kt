@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.LruCache
 import android.media.MediaMetadataRetriever
 import android.media.audiofx.Equalizer
 import android.media.audiofx.BassBoost
@@ -150,6 +151,10 @@ private val Background = Color(0xFF080B14)
 private val Panel = Color(0xFF151B2B)
 private val Accent = Color(0xFF8DAEFF)
 private val Muted = Color(0xFF9BA8C7)
+
+private val artworkBitmapCache = object : LruCache<String, Bitmap>(16 * 1024) {
+    override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
+}
 
 @OptIn(markerClass = [UnstableApi::class])
 class MainActivity : ComponentActivity() {
@@ -370,7 +375,7 @@ private fun AuroraAudioContent(player: MediaController) {
     var duration by remember { mutableLongStateOf(0L) }
     var dragging by remember { mutableStateOf(false) }
     var sliderPosition by remember { mutableFloatStateOf(0f) }
-    val liveSignalLevels = remember { mutableStateOf(List(32) { 0f }) }
+    val liveSignalLevels = remember { mutableStateOf(FloatArray(32)) }
 
     val dspProcessor = AuroraDspRuntime.processor
 
@@ -671,14 +676,21 @@ private fun AuroraAudioContent(player: MediaController) {
         }
     }
 
-    LaunchedEffect(player, isPlaying, visualizerEnabled) {
+    LaunchedEffect(player, isPlaying, visualizerEnabled, showPlayer) {
         while (true) {
-            if (visualizerEnabled && isPlaying) {
-                liveSignalLevels.value = dspProcessor.visualizerSnapshot().toList()
-            } else if (!isPlaying) {
-                liveSignalLevels.value = liveSignalLevels.value.map { (it * 0.82f).coerceAtLeast(0f) }
+            if (showPlayer && visualizerEnabled && isPlaying) {
+                // A 50 ms UI snapshot stays fluid while reducing needless UI work.
+                liveSignalLevels.value = dspProcessor.visualizerSnapshot()
+                delay(50)
+            } else {
+                if (!isPlaying || !visualizerEnabled) {
+                    if (liveSignalLevels.value.any { it > 0.01f }) {
+                        liveSignalLevels.value = FloatArray(32)
+                    }
+                }
+                // Freeze visualizer UI updates while the Player is not visible.
+                delay(250)
             }
-            delay(if (isPlaying) 24 else 180)
         }
     }
 
@@ -843,14 +855,29 @@ private fun AuroraAudioContent(player: MediaController) {
                     }
 
                     if (showQueue) {
-                        Text(
-                            "PLAYBACK QUEUE",
-                            color = Color.White,
-                            style = MaterialTheme.typography.titleLarge
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("UP NEXT", color = Color.White,
+                                    style = MaterialTheme.typography.titleLarge)
+                                Text(
+                                    "${playbackQueue.size} tracks  ·  ${if (currentSong != null) "Playing now" else "Ready to play"}",
+                                    color = Muted, style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                            if (playbackQueue.isNotEmpty()) {
+                                TextButton(onClick = { player.play() }) {
+                                    Text("PLAY QUEUE", color = activePalette.accent)
+                                }
+                            }
+                        }
 
                         LazyColumn(
-                            modifier = Modifier.weight(1f).fillMaxWidth()
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(vertical = 10.dp)
                         ) {
                             itemsIndexed(playbackQueue) { index, song ->
                                 val isCurrentTrack = index == currentIndex
@@ -858,33 +885,40 @@ private fun AuroraAudioContent(player: MediaController) {
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .background(
-                                            if (isCurrentTrack) activePalette.accent.copy(alpha = 0.13f)
-                                            else Color.Transparent,
-                                            RoundedCornerShape(18.dp)
+                                            if (isCurrentTrack) activePalette.accent.copy(alpha = 0.14f)
+                                            else activePalette.panel.copy(alpha = 0.42f),
+                                            RoundedCornerShape(20.dp)
                                         )
                                         .border(
-                                            if (isCurrentTrack) 1.dp else 0.dp,
-                                            if (isCurrentTrack) activePalette.accent.copy(alpha = 0.34f)
-                                            else Color.Transparent,
-                                            RoundedCornerShape(18.dp)
+                                            1.dp,
+                                            if (isCurrentTrack) activePalette.accent.copy(alpha = 0.38f)
+                                            else Color.White.copy(alpha = 0.055f),
+                                            RoundedCornerShape(20.dp)
                                         )
                                         .clickable {
                                             player.seekTo(index, 0L)
                                             player.play()
                                         }
-                                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                                        .padding(horizontal = 16.dp, vertical = 15.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Box(
-                                        modifier = Modifier.width(42.dp),
-                                        contentAlignment = Alignment.CenterStart
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .background(
+                                                if (isCurrentTrack) activePalette.accent.copy(alpha = 0.20f)
+                                                else Color.White.copy(alpha = 0.045f),
+                                                RoundedCornerShape(12.dp)
+                                            ),
+                                        contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            if (isCurrentTrack) "▶" else "${index + 1}",
+                                            if (isCurrentTrack) "▶" else (index + 1).toString(),
                                             color = if (isCurrentTrack) activePalette.accent else Muted,
                                             style = MaterialTheme.typography.labelLarge
                                         )
                                     }
+                                    Spacer(Modifier.width(13.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text(
                                             song.title,
@@ -904,7 +938,6 @@ private fun AuroraAudioContent(player: MediaController) {
                                         )
                                     }
                                 }
-                                HorizontalDivider(color = activePalette.panel.copy(alpha = 0.62f))
                             }
                         }
                     } else if (showAudioStudio) {
@@ -1127,14 +1160,6 @@ private fun AuroraAudioContent(player: MediaController) {
                     } else {
                         Spacer(Modifier.height(18.dp))
 
-                        Text(
-                            "NOW PLAYING",
-                            color = activePalette.accent,
-                            style = MaterialTheme.typography.labelLarge
-                        )
-
-                        Spacer(Modifier.height(22.dp))
-
                         AuroraPlayerArtwork(
                             artwork = albumArtwork,
                             title = currentSong.title,
@@ -1145,7 +1170,7 @@ private fun AuroraAudioContent(player: MediaController) {
                             accentColor = activePalette.accent,
                             secondaryColor = activePalette.secondary,
                             tertiaryColor = activePalette.tertiary,
-                            modifier = Modifier.fillMaxWidth().height(270.dp)
+                            modifier = Modifier.fillMaxWidth().height(320.dp)
                         )
 
                         Spacer(Modifier.height(10.dp))
@@ -1208,7 +1233,7 @@ private fun AuroraAudioContent(player: MediaController) {
                             overflow = TextOverflow.Ellipsis
                         )
 
-                        Spacer(Modifier.height(24.dp))
+                        Spacer(Modifier.height(14.dp))
 
                         Column(
                             modifier = Modifier
@@ -1261,7 +1286,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                 accentColor = activePalette.accent,
                                 secondaryColor = activePalette.secondary,
                                 tertiaryColor = activePalette.tertiary,
-                                modifier = Modifier.fillMaxWidth().height(44.dp)
+                                modifier = Modifier.fillMaxWidth().height(34.dp)
                             )
 
                             Slider(
@@ -1300,7 +1325,7 @@ private fun AuroraAudioContent(player: MediaController) {
                             }
                         }
 
-                        Spacer(Modifier.height(22.dp))
+                        Spacer(Modifier.height(14.dp))
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1418,13 +1443,7 @@ private fun AuroraAudioContent(player: MediaController) {
                             }
                         }
 
-                        Spacer(Modifier.height(24.dp))
-
-                        Text(
-                            "AURORA AUDIO  •  MUSIC PLAYER",
-                            color = Muted,
-                            style = MaterialTheme.typography.labelSmall
-                        )
+                        Spacer(Modifier.height(8.dp))
                     }
                 }
             } else {
@@ -1439,9 +1458,9 @@ private fun AuroraAudioContent(player: MediaController) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            "AURORA AUDIO",
+                            "LIBRARY",
                             color = Color.White,
-                            style = MaterialTheme.typography.headlineLarge
+                            style = MaterialTheme.typography.headlineMedium
                         )
                         if (currentSong != null) {
                             TextButton(
@@ -1458,7 +1477,8 @@ private fun AuroraAudioContent(player: MediaController) {
                         }
                     }
 
-                    Text("YOUR MUSIC LIBRARY", color = Muted)
+                    Text("YOUR COLLECTION", color = Muted,
+                        style = MaterialTheme.typography.labelMedium)
 
                     Spacer(Modifier.height(24.dp))
 
@@ -1811,9 +1831,21 @@ private fun AuroraAudioContent(player: MediaController) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(vertical = 8.dp),
+                                            .background(activePalette.panel.copy(alpha = 0.38f), RoundedCornerShape(18.dp))
+                                            .border(1.dp, Color.White.copy(alpha = 0.045f), RoundedCornerShape(18.dp))
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        Box(
+                                            modifier = Modifier.size(42.dp)
+                                                .background(activePalette.accent.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                                                .clickable { playSong(index) },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text("♫", color = activePalette.accent,
+                                                style = MaterialTheme.typography.titleMedium)
+                                        }
+                                        Spacer(Modifier.width(12.dp))
                                         Column(
                                             modifier = Modifier
                                                 .weight(1f)
@@ -1854,7 +1886,6 @@ private fun AuroraAudioContent(player: MediaController) {
                                             )
                                         }
                                     }
-                                    HorizontalDivider(color = activePalette.panel)
                                 }
                             }
                         }
@@ -2038,36 +2069,56 @@ private fun AuroraAudioContent(player: MediaController) {
 }
 
 
+private fun artworkSampleSize(width: Int, height: Int, maxDimension: Int = 1200): Int {
+    var sample = 1
+    while (width / sample > maxDimension || height / sample > maxDimension) sample *= 2
+    return sample
+}
+
+private fun decodeArtworkStream(context: Context, source: String): Bitmap? {
+    val uri = Uri.parse(source)
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        ?: return null
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = artworkSampleSize(bounds.outWidth, bounds.outHeight)
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+    }
+    return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+}
+
+private fun decodeArtworkBytes(bytes: ByteArray): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = artworkSampleSize(bounds.outWidth, bounds.outHeight)
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+    }
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+}
+
 @Composable
 fun rememberAlbumArtwork(uri: String?, artworkUri: String? = null): Bitmap? {
     val context = androidx.compose.ui.platform.LocalContext.current
     var artwork by remember(uri, artworkUri) { mutableStateOf<Bitmap?>(null) }
-
     LaunchedEffect(uri, artworkUri) {
         artwork = null
         if (uri != null) {
-            artwork = withContext(Dispatchers.IO) {
-                val fromAlbumStore = runCatching {
-                    artworkUri?.let { source ->
-                        context.contentResolver.openInputStream(Uri.parse(source))?.use {
-                            BitmapFactory.decodeStream(it)
-                        }
-                    }
+            val cacheKey = "$uri|${artworkUri.orEmpty()}"
+            artwork = artworkBitmapCache.get(cacheKey) ?: withContext(Dispatchers.IO) {
+                val fromStore = runCatching {
+                    artworkUri?.let { decodeArtworkStream(context, it) }
                 }.getOrNull()
-                if (fromAlbumStore != null) {
-                    fromAlbumStore
-                } else {
+                val decoded = fromStore ?: run {
                     val retriever = MediaMetadataRetriever()
                     try {
                         retriever.setDataSource(context, Uri.parse(uri))
-                        val picture = retriever.embeddedPicture
-                        picture?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-                    } catch (_: Exception) {
-                        null
-                    } finally {
-                        runCatching { retriever.release() }
-                    }
+                        retriever.embeddedPicture?.let(::decodeArtworkBytes)
+                    } catch (_: Exception) { null }
+                    finally { runCatching { retriever.release() } }
                 }
+                decoded?.let { artworkBitmapCache.put(cacheKey, it) }
+                decoded
             }
         }
     }
