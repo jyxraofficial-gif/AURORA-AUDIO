@@ -564,4 +564,25 @@ class AuroraDspProcessorTest {
         )
     }
 
+    @Test
+    fun limiterUsesSmoothKneeBeforeSafetyCeiling() {
+        val processor = createProcessor()
+        processor.settings.update {
+            it.copy(
+                enabled = true,
+                graphicEqEnabled = false,
+                preampDb = 0f,
+                limiterEnabled = true
+            )
+        }
+
+        val output = processFloat(processor, 0.9f, 1.05f, 1.2f, 1.5f, -1.05f)
+        assertEquals(0.9f, output[0], 0.00001f)
+        assertTrue("Soft-knee output should be above threshold", output[1] > 0.9f)
+        assertTrue("Soft-knee output should remain below ceiling", output[1] < 1f)
+        assertEquals(1f, output[2], 0.00001f)
+        assertEquals(1f, output[3], 0.00001f)
+        assertEquals(-output[1], output[4], 0.00001f)
+    }
+
 }
