@@ -34,7 +34,7 @@ class PlaybackManifestInstrumentedTest {
         assertTrue("Playback service must be exported for Media3 controllers", info.exported)
         assertTrue(
             "Playback service must declare mediaPlayback foreground type",
-            info.foregroundServiceType and ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK != 0
+            (info.foregroundServiceType and ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) != 0
         )
     }
 
