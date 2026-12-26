@@ -62,8 +62,8 @@ class PlaybackManifestInstrumentedTest {
                     controller.isCommandAvailable(Player.COMMAND_PLAY_PAUSE)
                 )
                 assertTrue(
-                    "Playback session must expose seek within the current track",
-                    controller.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+                    "Playback session must allow Android controllers to change the queue",
+                    controller.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS)
                 )
             }
         } finally {
