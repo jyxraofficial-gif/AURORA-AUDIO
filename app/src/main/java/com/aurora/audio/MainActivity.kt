@@ -775,49 +775,25 @@ private fun AuroraAudioContent(player: MediaController) {
                         ) { Text("LIBRARY", color = Color.White.copy(alpha = 0.82f)) }
                     }
                     Spacer(Modifier.weight(1f))
-                    Box(
+                    AuroraPlayerArtwork(
+                        artwork = null,
+                        title = "No track selected",
+                        artist = "Open your library",
                         modifier = Modifier.size(252.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Canvas(Modifier.fillMaxSize()) {
-                            val center = Offset(size.width / 2f, size.height / 2f)
-                            val radius = size.minDimension * 0.47f
-                            drawCircle(Color(0xFF17191D), radius, center)
-                            for (i in 1..18) {
-                                drawCircle(
-                                    color = Color.White.copy(alpha = if (i % 3 == 0) 0.055f else 0.025f),
-                                    radius = radius * (i / 19f),
-                                    center = center,
-                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())
-                                )
-                            }
-                            drawCircle(
-                                color = activePalette.accent.copy(alpha = 0.72f),
-                                radius = radius * 0.17f,
-                                center = center
-                            )
-                            drawCircle(
-                                color = Color(0xFF080808),
-                                radius = radius * 0.045f,
-                                center = center
-                            )
-                        }
-                        Text(
-                            "V",
-                            color = Color.White.copy(alpha = 0.78f),
-                            style = MaterialTheme.typography.headlineLarge
-                        )
-                    }
+                        accentColor = activePalette.accent,
+                        secondaryColor = activePalette.secondary,
+                        tertiaryColor = activePalette.tertiary
+                    )
                     Spacer(Modifier.height(38.dp))
                     Text(
-                        "YOUR MUSIC. YOUR WALKMAN.",
+                        "WALKMAN  ·  READY",
                         color = activePalette.accent,
                         style = MaterialTheme.typography.labelSmall,
                         letterSpacing = 1.6.sp
                     )
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        if (!hasPermission) "Ready when you are" else "Choose your first track",
+                        if (!hasPermission) "Music library access" else "No track selected",
                         color = Color.White,
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Light
@@ -825,9 +801,9 @@ private fun AuroraAudioContent(player: MediaController) {
                     Spacer(Modifier.height(8.dp))
                     Text(
                         if (!hasPermission)
-                            "Allow access to your music library to bring your collection into Velora."
+                            "Allow access to your local audio files to browse your collection."
                         else
-                            "Your player is ready. Open your library and start listening.",
+                            "Choose an album, artist or track from your library to begin playback.",
                         color = Muted,
                         style = MaterialTheme.typography.bodyMedium,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -1446,7 +1422,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                             Color.White.copy(alpha = 0.07f)
                                         )
                                     ),
-                                    RoundedCornerShape(30.dp)
+                                    RoundedCornerShape(3.dp)
                                 )
                                 .padding(20.dp),
                             horizontalAlignment = Alignment.Start
@@ -1461,7 +1437,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                                 activePalette.secondary.copy(alpha = 0.14f)
                                             )
                                         ),
-                                        RoundedCornerShape(20.dp)
+                                        RoundedCornerShape(3.dp)
                                     )
                                     .border(
                                         1.dp,
@@ -1509,7 +1485,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                     permissionLauncher.launch(audioPermission)
                                 },
                                 modifier = Modifier.fillMaxWidth().height(54.dp),
-                                shape = RoundedCornerShape(18.dp),
+                                shape = RoundedCornerShape(3.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = activePalette.accent,
                                     contentColor = Color(0xFF09111F)
@@ -1616,49 +1592,38 @@ private fun AuroraAudioContent(player: MediaController) {
                                 }
 
                                 if (selectedPlaylist == null) {
-                                    itemsIndexed(playlists) { _, playlist ->
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Column(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .clickable {
-                                                        selectedPlaylist = playlist.name
-                                                    }
-                                            ) {
-                                                Text(
-                                                    playlist.name,
-                                                    color = Color.White,
-                                                    style = MaterialTheme.typography.titleMedium
-                                                )
-                                                Text(
-                                                    "${playlist.songUris.size} tracks",
-                                                    color = Muted
-                                                )
-                                            }
-                                            TextButton(
-                                                onClick = {
-                                                    playlistToRename = playlist.name
-                                                    newPlaylistName = playlist.name
-                                                },
-                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
-                                            ) {
-                                                Text("EDIT", color = activePalette.accent, maxLines = 1)
-                                            }
-                                            TextButton(
-                                                onClick = {
-                                                    playlistToDelete = playlist.name
-                                                },
-                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
-                                            ) {
-                                                Text("DELETE", color = Color(0xFFFF7777), maxLines = 1)
-                                            }
+                                    if (playlists.isEmpty()) {
+                                        item {
+                                            WalkmanEmptyLibraryState(
+                                                title = "No playlists yet",
+                                                detail = "Create a playlist to keep your favourite tracks together.",
+                                                accent = activePalette.accent,
+                                                glyph = "▤"
+                                            )
                                         }
-                                        HorizontalDivider(color = activePalette.panel)
+                                    }
+                                    itemsIndexed(playlists) { _, playlist ->
+                                        WalkmanCollectionRow(
+                                            title = playlist.name,
+                                            subtitle = "${playlist.songUris.size} TRACKS  ·  LOCAL PLAYLIST",
+                                            artwork = null,
+                                            accent = activePalette.accent,
+                                            glyph = "▤",
+                                            onClick = { selectedPlaylist = playlist.name },
+                                            trailing = {
+                                                TextButton(
+                                                    onClick = {
+                                                        playlistToRename = playlist.name
+                                                        newPlaylistName = playlist.name
+                                                    },
+                                                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 3.dp)
+                                                ) { Text("EDIT", color = activePalette.accent, fontSize = 10.sp) }
+                                                TextButton(
+                                                    onClick = { playlistToDelete = playlist.name },
+                                                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 3.dp)
+                                                ) { Text("×", color = Color(0xFFB87B75), fontSize = 17.sp) }
+                                            }
+                                        )
                                     }
                                 } else {
                                     item {
@@ -1684,42 +1649,44 @@ private fun AuroraAudioContent(player: MediaController) {
                                         }
                                     }
 
+                                    item {
+                                        val playlistFirst = activePlaylistSongs.firstOrNull()
+                                        val playlistArtwork = rememberAlbumArtwork(playlistFirst?.uri, playlistFirst?.artworkUri)
+                                        WalkmanCollectionHero(
+                                            title = activePlaylist?.name ?: "Playlist",
+                                            subtitle = "${activePlaylistSongs.size} TRACKS  ·  PLAYLIST",
+                                            artwork = playlistArtwork,
+                                            accent = activePalette.accent,
+                                            glyph = "▤",
+                                            onPlay = { activePlaylist?.let { playPlaylist(it) } },
+                                            enabled = activePlaylistSongs.isNotEmpty()
+                                        )
+                                    }
                                     itemsIndexed(activePlaylistSongs) { index, song ->
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(vertical = 8.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Column(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .clickable {
-                                                        activePlaylist?.let {
-                                                            playPlaylist(it, index)
+                                        val artwork = rememberAlbumArtwork(song.uri, song.artworkUri)
+                                        WalkmanTrackRow(
+                                            title = song.title,
+                                            artist = song.artist,
+                                            album = song.album,
+                                            artwork = artwork,
+                                            accent = activePalette.accent,
+                                            current = song.uri == currentSong?.uri,
+                                            indexLabel = (index + 1).toString(),
+                                            onClick = { activePlaylist?.let { playPlaylist(it, index) } },
+                                            trailing = {
+                                                TextButton(
+                                                    onClick = {
+                                                        playlists = playlists.map { playlist ->
+                                                            if (playlist.name == selectedPlaylist) {
+                                                                playlist.copy(songUris = playlist.songUris.filterNot { it == song.uri })
+                                                            } else playlist
                                                         }
-                                                    }
-                                            ) {
-                                                Text(song.title, color = Color.White)
-                                                Text(song.artist, color = Muted)
+                                                    },
+                                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 3.dp)
+                                                ) { Text("×", color = Color(0xFFB87B75), fontSize = 17.sp) }
                                             }
-                                            TextButton(
-                                                onClick = {
-                                                    playlists = playlists.map { playlist ->
-                                                        if (playlist.name == selectedPlaylist) {
-                                                            playlist.copy(
-                                                                songUris = playlist.songUris.filterNot {
-                                                                    it == song.uri
-                                                                }
-                                                            )
-                                                        } else playlist
-                                                    }
-                                                }
-                                            ) {
-                                                Text("REMOVE", color = Color(0xFFFF7777))
-                                            }
-                                        }
-                                        HorizontalDivider(color = activePalette.panel)
+                                        )
+                                        HorizontalDivider(color = activePalette.panel.copy(alpha = 0.72f))
                                     }
                                 }
                             } else if ((libraryTab == "Albums" || libraryTab == "Artists") && selectedLibraryGroup == null) {
@@ -1733,53 +1700,15 @@ private fun AuroraAudioContent(player: MediaController) {
                                         if (libraryTab == "Albums") indexed.value.album == group
                                         else indexed.value.artist == group
                                     }
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { selectedLibraryGroup = group }
-                                            .padding(vertical = 9.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(64.dp)
-                                                .background(activePalette.panel, RoundedCornerShape(2.dp)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            if (groupArtwork != null) {
-                                                Image(
-                                                    bitmap = groupArtwork.asImageBitmap(),
-                                                    contentDescription = "$group artwork",
-                                                    modifier = Modifier.fillMaxSize(),
-                                                    contentScale = ContentScale.Crop
-                                                )
-                                            } else {
-                                                Text(
-                                                    if (libraryTab == "Albums") "♫" else group.take(1).uppercase(),
-                                                    color = activePalette.accent,
-                                                    style = MaterialTheme.typography.headlineMedium
-                                                )
-                                            }
-                                        }
-                                        Spacer(Modifier.width(14.dp))
-                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Text(
-                                                group,
-                                                color = Color.White,
-                                                style = MaterialTheme.typography.titleMedium,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                "$trackCount ${if (trackCount == 1) "track" else "tracks"}",
-                                                color = Muted,
-                                                style = MaterialTheme.typography.labelSmall
-                                            )
-                                        }
-                                        Text("›", color = activePalette.accent,
-                                            style = MaterialTheme.typography.headlineSmall)
-                                    }
-                                    HorizontalDivider(color = activePalette.panel.copy(alpha = 0.72f))
+                                    WalkmanCollectionRow(
+                                        title = group,
+                                        subtitle = "${trackCount} ${if (trackCount == 1) "TRACK" else "TRACKS"}  ·  ${if (libraryTab == "Albums") "ALBUM" else "ARTIST"}",
+                                        artwork = groupArtwork,
+                                        accent = activePalette.accent,
+                                        glyph = if (libraryTab == "Albums") "♫" else group.take(1).uppercase(),
+                                        circularArtwork = libraryTab == "Artists",
+                                        onClick = { selectedLibraryGroup = group }
+                                    )
                                 }
                             } else {
                                 if (selectedLibraryGroup != null) {
@@ -1792,6 +1721,21 @@ private fun AuroraAudioContent(player: MediaController) {
                                     }
                                 }
 
+                                if (selectedLibraryGroup != null) {
+                                    item {
+                                        val detailSong = visibleSongs.firstOrNull()?.value
+                                        val detailArtwork = rememberAlbumArtwork(detailSong?.uri, detailSong?.artworkUri)
+                                        WalkmanCollectionHero(
+                                            title = selectedLibraryGroup ?: "",
+                                            subtitle = "${visibleSongs.size} TRACKS  ·  ${libraryTab.removeSuffix("s").uppercase()} COLLECTION",
+                                            artwork = detailArtwork,
+                                            accent = activePalette.accent,
+                                            glyph = if (libraryTab == "Artists") selectedLibraryGroup?.take(1)?.uppercase() ?: "♪" else "♫",
+                                            onPlay = { visibleSongs.firstOrNull()?.index?.let { playSong(it) } },
+                                            enabled = visibleSongs.isNotEmpty()
+                                        )
+                                    }
+                                }
                                 itemsIndexed(visibleSongs) { _, indexedSong ->
                                     val index = indexedSong.index
                                     val song = indexedSong.value
@@ -1847,9 +1791,31 @@ private fun AuroraAudioContent(player: MediaController) {
                                     .padding(horizontal = 12.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                val miniArtwork = rememberAlbumArtwork(currentSong.uri, currentSong.artworkUri)
+                                Box(
+                                    Modifier.size(42.dp).background(Color(0xFF090A0C), RoundedCornerShape(2.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (miniArtwork != null) {
+                                        Image(
+                                            bitmap = miniArtwork.asImageBitmap(),
+                                            contentDescription = "Current track artwork",
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                    } else Text("♫", color = activePalette.accent)
+                                }
+                                Spacer(Modifier.width(10.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(currentSong.title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(currentSong.artist, color = Muted, maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                                    Spacer(Modifier.height(5.dp))
+                                    Box(Modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = 0.10f))) {
+                                        Box(
+                                            Modifier.fillMaxWidth(sliderPosition.coerceIn(0f, 1f))
+                                                .height(2.dp).background(activePalette.accent)
+                                        )
+                                    }
                                 }
                                 IconButton(onClick = { if (player.isPlaying) player.pause() else player.play() }) {
                                     Text(if (isPlaying) "Ⅱ" else "▶", color = activePalette.accent)
