@@ -358,6 +358,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
     var showPlayer by remember(player) { mutableStateOf(true) }
     var showQueue by remember { mutableStateOf(false) }
     var showAudioStudio by remember { mutableStateOf(false) }
+    var cassetteDeckMode by remember { mutableStateOf(false) }
     var paletteId by remember {
         mutableStateOf(preferences.getString("aurora_palette", "walkman") ?: "aurora")
     }
@@ -1244,23 +1245,57 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                     } else {
                         Spacer(Modifier.height(10.dp))
 
-                        AuroraPlayerArtwork(
-                            artwork = albumArtwork,
-                            title = currentSong.title,
-                            artist = currentSong.artist,
-                            accentColor = activePalette.accent,
-                            secondaryColor = activePalette.secondary,
-                            tertiaryColor = activePalette.tertiary,
-                            modifier = Modifier.fillMaxWidth().widthIn(max = 344.dp).aspectRatio(1f),
-                            onSwipe = { direction ->
-                                when (direction) {
-                                    "up" -> { returnToPlayerOnBack = true; showPlayer = false; showQueue = false; showAudioStudio = false }
-                                    "down" -> { showAudioStudio = true; showQueue = false }
-                                    "left" -> { showQueue = true; showAudioStudio = false }
-                                    "right" -> { returnToPlayerOnBack = true; showPlayer = false; showQueue = false; showAudioStudio = false; libraryTab = "Favourites"; selectedLibraryGroup = null }
-                                }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                if (cassetteDeckMode) "CASSETTE DECK" else "NOW PLAYING",
+                                color = activePalette.accent,
+                                style = MaterialTheme.typography.labelSmall,
+                                letterSpacing = 1.4.sp
+                            )
+                            Spacer(Modifier.weight(1f))
+                            TextButton(
+                                onClick = { cassetteDeckMode = !cassetteDeckMode },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    if (cassetteDeckMode) "ALBUM ART" else "CASSETTE",
+                                    color = activePalette.accent,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
                             }
-                        )
+                        }
+
+                        if (cassetteDeckMode) {
+                            VeloraCassetteDeck(
+                                title = currentSong.title,
+                                artist = currentSong.artist,
+                                album = currentSong.album,
+                                accent = activePalette.accent,
+                                isPlaying = isPlaying,
+                                modifier = Modifier.fillMaxWidth().widthIn(max = 344.dp).aspectRatio(1f)
+                            )
+                        } else {
+                            AuroraPlayerArtwork(
+                                artwork = albumArtwork,
+                                title = currentSong.title,
+                                artist = currentSong.artist,
+                                accentColor = activePalette.accent,
+                                secondaryColor = activePalette.secondary,
+                                tertiaryColor = activePalette.tertiary,
+                                modifier = Modifier.fillMaxWidth().widthIn(max = 344.dp).aspectRatio(1f),
+                                onSwipe = { direction ->
+                                    when (direction) {
+                                        "up" -> { returnToPlayerOnBack = true; showPlayer = false; showQueue = false; showAudioStudio = false }
+                                        "down" -> { showAudioStudio = true; showQueue = false }
+                                        "left" -> { showQueue = true; showAudioStudio = false }
+                                        "right" -> { returnToPlayerOnBack = true; showPlayer = false; showQueue = false; showAudioStudio = false; libraryTab = "Favourites"; selectedLibraryGroup = null }
+                                    }
+                                }
+                            )
+                        }
 
                         Spacer(Modifier.height(12.dp))
 
