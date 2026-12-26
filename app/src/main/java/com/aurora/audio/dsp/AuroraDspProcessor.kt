@@ -32,6 +32,8 @@ class AuroraDspProcessor(
     @Volatile private var visualizerLevels = FloatArray(32)
     private val fftSize = 512
     private val fftSamples = FloatArray(fftSize)
+    private val fftReal = FloatArray(fftSize)
+    private val fftImaginary = FloatArray(fftSize)
     private var fftWriteIndex = 0
     private var visualizerFrameSamples = FloatArray(2)
 
@@ -54,6 +56,8 @@ class AuroraDspProcessor(
         }
         visualizerFrameSamples = FloatArray(channels.coerceAtLeast(1))
         fftSamples.fill(0f)
+        fftReal.fill(0f)
+        fftImaginary.fill(0f)
         fftWriteIndex = 0
         visualizerLevels = FloatArray(32)
         previousGains = null
@@ -186,8 +190,10 @@ class AuroraDspProcessor(
      * being sent to the output. This is a real FFT spectrum, not time-bucket peaks.
      */
     private fun calculateSpectrum(): FloatArray {
-        val real = FloatArray(fftSize)
-        val imaginary = FloatArray(fftSize)
+        val real = fftReal
+        val imaginary = fftImaginary
+        real.fill(0f)
+        imaginary.fill(0f)
 
         for (index in 0 until fftSize) {
             val sample = fftSamples[(fftWriteIndex + index) % fftSize]
