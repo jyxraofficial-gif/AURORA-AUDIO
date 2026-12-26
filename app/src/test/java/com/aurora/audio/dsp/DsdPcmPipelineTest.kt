@@ -207,4 +207,71 @@ class DsdPcmPipelineTest {
         file.writeInt(Integer.reverseBytes(value))
     }
 
+
+    @Test
+    fun dsdReaderReadsInterleavedBlocksIntoCallerOwnedBuffer() {
+        val path = Files.createTempFile("velora-dsd-block", ".bin")
+        try {
+            RandomAccessFile(path.toFile(), "rw").use { file ->
+                file.write(byteArrayOf(0x80.toByte(), 0x40, 0x01, 0x02))
+                val header = DsdFileHeader(
+                    DsdFileHeader.Container.DFF, 2_822_400, 2, 16, 0, 4, false, null
+                )
+                val reader = RawDsdReader(file, header)
+                val output = FloatArray(32)
+                assertEquals(16, reader.readFramesInto(output, 16))
+                assertArrayEquals(
+                    floatArrayOf(
+                        1f, -1f, -1f, 1f, -1f, -1f, -1f, -1f,
+                        -1f, -1f, -1f, -1f, -1f, -1f, -1f, -1f,
+                        -1f, -1f, -1f, -1f, -1f, -1f, -1f, -1f,
+                        -1f, -1f, -1f, -1f, -1f, 1f, 1f, -1f
+                    ),
+                    output,
+                    0f
+                )
+            }
+        } finally {
+            Files.deleteIfExists(path)
+        }
+    }
+
+    @Test
+    fun decimatorBlockApiMatchesFrameApiAndHonoursOutputOffset() {
+        val input = FloatArray(8 * 40 * 2) { index ->
+            val frame = index / 2
+            val channel = index % 2
+            if ((frame + channel) % 3 == 0) 1f else -1f
+        }
+        val frameApi = DsdPcmDecimator(2_822_400, 2, 352_800)
+        val expected = ArrayList<Float>()
+        val inFrame = FloatArray(2)
+        repeat(input.size / 2) { frame ->
+            inFrame[0] = input[frame * 2]
+            inFrame[1] = input[frame * 2 + 1]
+            frameApi.processFrame(inFrame)?.forEach(expected::add)
+        }
+
+        val blockApi = DsdPcmDecimator(2_822_400, 2, 352_800)
+        val output = FloatArray(expected.size + 4) { 9f }
+        val produced = blockApi.processFrames(input, input.size / 2, output, 2)
+        assertEquals(expected.size / 2, produced)
+        assertEquals(9f, output[0], 0f)
+        assertEquals(9f, output[1], 0f)
+        assertArrayEquals(expected.toFloatArray(), output.copyOfRange(2, 2 + expected.size), 0f)
+        assertEquals(frameApi.outputFrames(), blockApi.outputFrames())
+    }
+
+    @Test
+    fun decimatorIntoApiWritesOnlyWhenOutputFrameIsReady() {
+        val decimator = DsdPcmDecimator(2_822_400, 1, 352_800)
+        val output = floatArrayOf(7f, 8f)
+        val input = floatArrayOf(1f)
+        repeat(7) { assertFalse(decimator.processFrameInto(input, output, 1)) }
+        assertEquals(8f, output[1], 0f)
+        assertTrue(decimator.processFrameInto(input, output, 1))
+        assertTrue(output[1] > 0.9f)
+        assertEquals(7f, output[0], 0f)
+    }
+
 }

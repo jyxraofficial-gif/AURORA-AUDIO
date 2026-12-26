@@ -1,0 +1,88 @@
+package com.aurora.audio.metadata
+
+/** A word with an absolute playback timestamp parsed from Enhanced LRC. */
+data class TimedLyricWord(
+    val startMs: Long,
+    val text: String,
+    val endMs: Long? = null
+)
+
+/** A lyric line; words are populated when Enhanced LRC word timestamps are present. */
+data class TimedLyricLine(
+    val startMs: Long,
+    val text: String,
+    val words: List<TimedLyricWord> = emptyList()
+)
+
+/**
+ * Parses LRC and Enhanced LRC without network access. Supports repeated line timestamps,
+ * [offset:] metadata, fractional timestamps with 1–3 digits, and word-level timestamps.
+ */
+object LrcLyricsParser {
+    private val lineTimestamp = Regex("""\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?]""")
+    private val wordTimestamp = Regex("""<(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?>""")
+    private val offsetTag = Regex("""\[offset:([+-]?\d+)]""", RegexOption.IGNORE_CASE)
+    private val metadataTag = Regex("""\[[A-Za-z][A-Za-z0-9_-]*:[^]]*]""")
+
+    fun parse(content: String, additionalOffsetMs: Long = 0L): List<TimedLyricLine> {
+        val embeddedOffset = offsetTag.findAll(content)
+            .firstOrNull()?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
+        val totalOffset = safeAdd(embeddedOffset, additionalOffsetMs)
+        return content.lineSequence().flatMap { rawLine ->
+            val timestamps = lineTimestamp.findAll(rawLine).toList()
+            if (timestamps.isEmpty()) {
+                emptySequence()
+            } else {
+                val text = metadataTag.replace(lineTimestamp.replace(rawLine, ""), "").trim()
+                if (text.isEmpty()) {
+                    emptySequence()
+                } else {
+                    val words = parseWords(text, totalOffset)
+                    timestamps.asSequence().map { match ->
+                        val start = safeAdd(timestamp(match.groupValues), totalOffset).coerceAtLeast(0L)
+                        TimedLyricLine(start, textWithoutWordTimestamps(text), words)
+                    }
+                }
+            }
+        }.sortedBy { it.startMs }.toList()
+    }
+
+    private fun parseWords(text: String, offset: Long): List<TimedLyricWord> {
+        val matches = wordTimestamp.findAll(text).toList()
+        if (matches.isEmpty()) return emptyList()
+        return matches.mapIndexedNotNull { index, match ->
+            val start = safeAdd(timestamp(match.groupValues), offset).coerceAtLeast(0L)
+            val from = match.range.last + 1
+            val until = matches.getOrNull(index + 1)?.range?.first ?: text.length
+            val word = text.substring(from, until).trim()
+            if (word.isEmpty()) null else TimedLyricWord(
+                startMs = start,
+                text = word,
+                endMs = matches.getOrNull(index + 1)?.let {
+                    safeAdd(timestamp(it.groupValues), offset).coerceAtLeast(0L)
+                }
+            )
+        }
+    }
+
+    private fun textWithoutWordTimestamps(text: String): String =
+        wordTimestamp.replace(text, "").trim()
+
+    private fun timestamp(groups: List<String>): Long {
+        val minutes = groups.getOrNull(1)?.toLongOrNull() ?: return 0L
+        val seconds = groups.getOrNull(2)?.toLongOrNull() ?: return 0L
+        val fraction = groups.getOrNull(3).orEmpty()
+        val millis = when (fraction.length) {
+            1 -> fraction.toLongOrNull()?.times(100L) ?: 0L
+            2 -> fraction.toLongOrNull()?.times(10L) ?: 0L
+            3 -> fraction.toLongOrNull() ?: 0L
+            else -> 0L
+        }
+        return (minutes * 60L + seconds) * 1000L + millis
+    }
+
+    private fun safeAdd(first: Long, second: Long): Long =
+        if (second > 0 && first > Long.MAX_VALUE - second) Long.MAX_VALUE
+        else if (second < 0 && first < Long.MIN_VALUE - second) Long.MIN_VALUE
+        else first + second
+}

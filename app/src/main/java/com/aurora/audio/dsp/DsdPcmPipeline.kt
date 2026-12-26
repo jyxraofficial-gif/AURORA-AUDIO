@@ -33,8 +33,8 @@ class RawDsdReader(
      * Reads one DSD bit per channel into a caller-owned buffer, returning -1.0 or +1.0.
      * Reuses cached source bytes so sequential reading performs one I/O read per byte.
      */
-    fun readFrameInto(target: FloatArray): Boolean {
-        require(target.size >= header.channels)
+    fun readFrameInto(target: FloatArray, targetOffset: Int = 0): Boolean {
+        require(targetOffset >= 0 && targetOffset.toLong() + header.channels <= target.size)
         if (samplePosition >= header.sampleCountPerChannel) return false
         val byteIndex = samplePosition / 8L
         val bitInByte = (samplePosition % 8L).toInt()
@@ -44,10 +44,24 @@ class RawDsdReader(
                 cachedByteIndices[channel] = byteIndex
             }
             val bitIndex = if (header.lsbFirst) bitInByte else 7 - bitInByte
-            target[channel] = if (((cachedBytes[channel] ushr bitIndex) and 1) == 1) 1f else -1f
+            target[targetOffset + channel] =
+                if (((cachedBytes[channel] ushr bitIndex) and 1) == 1) 1f else -1f
         }
         samplePosition++
         return true
+    }
+
+    /** Reads up to [frameCapacity] interleaved DSD frames into caller-owned storage. */
+    fun readFramesInto(targetInterleaved: FloatArray, frameCapacity: Int): Int {
+        require(frameCapacity >= 0)
+        require(frameCapacity.toLong() * header.channels <= targetInterleaved.size)
+        var framesRead = 0
+        while (framesRead < frameCapacity &&
+            readFrameInto(targetInterleaved, framesRead * header.channels)
+        ) {
+            framesRead++
+        }
+        return framesRead
     }
 
     private fun readChannelByte(channel: Int, byteInChannel: Long): Int {
@@ -109,11 +123,65 @@ class DsdPcmDecimator(
         outputCount = 0L
     }
 
-    /** Feed one DSD bit-frame. A PCM frame is returned at the decimation interval. */
+    /** Allocating convenience API. Prefer processFrameInto/processFrames in streaming code. */
     fun processFrame(dsd: FloatArray): FloatArray? {
         require(dsd.size == channels)
+        val output = FloatArray(channels)
+        return if (processFrameInto(dsd, output)) output else null
+    }
+
+    /** Feed one DSD frame without allocating; returns true when a PCM frame was produced. */
+    fun processFrameInto(
+        dsd: FloatArray,
+        output: FloatArray,
+        outputOffset: Int = 0
+    ): Boolean {
+        require(dsd.size >= channels)
+        require(outputOffset >= 0 && outputOffset.toLong() + channels <= output.size)
+        return processInputFrame(dsd, 0, output, outputOffset)
+    }
+
+    /**
+     * Decimates interleaved DSD input in blocks. Output is interleaved PCM and is written
+     * into caller-owned storage. The return value is the number of PCM frames produced.
+     */
+    fun processFrames(
+        inputInterleaved: FloatArray,
+        inputFrameCount: Int,
+        outputInterleaved: FloatArray,
+        outputOffsetFrames: Int = 0
+    ): Int {
+        require(inputFrameCount >= 0)
+        require(outputOffsetFrames >= 0)
+        require(inputFrameCount.toLong() * channels <= inputInterleaved.size)
+        val pending = inputCount % factor
+        val maxOutputFrames = (pending + inputFrameCount.toLong() + factor - 1L) / factor
+        val required = outputOffsetFrames.toLong() * channels + maxOutputFrames * channels
+        require(required <= outputInterleaved.size) { "Output buffer is too small for this DSD block" }
+
+        var produced = 0
+        for (frame in 0 until inputFrameCount) {
+            if (processInputFrame(
+                    inputInterleaved,
+                    frame * channels,
+                    outputInterleaved,
+                    (outputOffsetFrames + produced) * channels
+                )
+            ) {
+                produced++
+            }
+        }
+        return produced
+    }
+
+    private fun processInputFrame(
+        input: FloatArray,
+        inputOffset: Int,
+        output: FloatArray,
+        outputOffset: Int
+    ): Boolean {
         for (channel in 0 until channels) {
-            val value = dsd[channel].toDouble()
+            val value = input[inputOffset + channel].toDouble()
             require(value == -1.0 || value == 1.0)
             val ring = history[channel]
             val position = writePositions[channel]
@@ -121,9 +189,8 @@ class DsdPcmDecimator(
             writePositions[channel] = (position + 1) % ring.size
         }
         inputCount++
-        if (inputCount % factor != 0L) return null
+        if (inputCount % factor != 0L) return false
 
-        val output = FloatArray(channels)
         for (channel in 0 until channels) {
             val ring = history[channel]
             var index = writePositions[channel] - 1
@@ -135,10 +202,10 @@ class DsdPcmDecimator(
                 if (index < 0) index = ring.size - 1
             }
             // DSD +/-1 has unity full-scale density at DC; FIR is normalized to unity.
-            output[channel] = sum.toFloat().coerceIn(-1f, 1f)
+            output[outputOffset + channel] = sum.toFloat().coerceIn(-1f, 1f)
         }
         outputCount++
-        return output
+        return true
     }
 
     private fun designLowPass(taps: Int, cutoff: Double): DoubleArray {
