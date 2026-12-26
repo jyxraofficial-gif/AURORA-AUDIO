@@ -907,8 +907,8 @@ private fun AuroraAudioContent(player: MediaController) {
 
                         LazyColumn(
                             modifier = Modifier.weight(1f).fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            contentPadding = PaddingValues(vertical = 10.dp)
+                            verticalArrangement = Arrangement.spacedBy(0.dp),
+                            contentPadding = PaddingValues(vertical = 8.dp)
                         ) {
                             itemsIndexed(playbackQueue) { index, song ->
                                 val isCurrentTrack = index == currentIndex
@@ -916,22 +916,12 @@ private fun AuroraAudioContent(player: MediaController) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(
-                                            if (isCurrentTrack) activePalette.accent.copy(alpha = 0.14f)
-                                            else activePalette.panel.copy(alpha = 0.42f),
-                                            RoundedCornerShape(12.dp)
-                                        )
-                                        .border(
-                                            1.dp,
-                                            if (isCurrentTrack) activePalette.accent.copy(alpha = 0.42f)
-                                            else Color.White.copy(alpha = 0.07f),
-                                            RoundedCornerShape(12.dp)
-                                        )
+                                        .background(if (isCurrentTrack) activePalette.accent.copy(alpha = 0.065f) else Color.Transparent)
                                         .clickable {
                                             player.seekTo(index, 0L)
                                             player.play()
                                         }
-                                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                                        .padding(horizontal = 8.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Box(
@@ -965,7 +955,8 @@ private fun AuroraAudioContent(player: MediaController) {
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        Text(song.artist, color = Muted, maxLines = 1)
+                                        Text(song.artist, color = Muted, maxLines = 1, style = MaterialTheme.typography.bodySmall)
+                                        Text(song.album, color = Muted.copy(alpha = 0.72f), maxLines = 1, style = MaterialTheme.typography.labelSmall)
                                     }
                                     if (isCurrentTrack) {
                                         Text(
@@ -975,6 +966,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                         )
                                     }
                                 }
+                                HorizontalDivider(color = Color.White.copy(alpha = 0.055f), modifier = Modifier.padding(start = 68.dp))
                             }
                         }
                     } else if (showAudioStudio) {
