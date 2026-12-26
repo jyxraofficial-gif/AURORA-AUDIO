@@ -761,6 +761,14 @@ private fun AuroraAudioContent(player: MediaController) {
 
     val currentSong = playbackQueue.getOrNull(currentIndex)
     val albumArtwork = rememberAlbumArtwork(currentSong?.uri, currentSong?.artworkUri)
+    fun openHub(destination: String) {
+        when (destination) {
+            "player" -> { showPlayer = true; showQueue = false; showAudioStudio = false }
+            "library" -> { returnToPlayerOnBack = true; showPlayer = false; showQueue = false; showAudioStudio = false }
+            "queue" -> { showPlayer = true; showQueue = true; showAudioStudio = false }
+            "sound" -> { showPlayer = true; showAudioStudio = true; showQueue = false }
+        }
+    }
     var audioTechnicalInfo by remember(currentSong?.uri) { mutableStateOf<String?>(null) }
     LaunchedEffect(currentSong?.uri) {
         audioTechnicalInfo = currentSong?.uri?.let { source ->
