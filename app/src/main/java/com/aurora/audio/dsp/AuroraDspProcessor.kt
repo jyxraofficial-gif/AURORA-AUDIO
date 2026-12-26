@@ -25,6 +25,7 @@ class AuroraDspProcessor(
     private var filters: Array<Array<BiquadFilter>> = emptyArray()
     private var previousGains: List<Float>? = null
     private var previousEqEnabled = false
+    private var previousDspEnabled = false
     private var sampleGain = 1f
 
     override fun onConfigure(
@@ -44,6 +45,7 @@ class AuroraDspProcessor(
         }
         previousGains = null
         previousEqEnabled = false
+        previousDspEnabled = false
     }
 
     private fun updateFilters(config: DspConfig) {
@@ -79,8 +81,18 @@ class AuroraDspProcessor(
         val channels = inputAudioFormat.channelCount
 
         if (config.enabled) {
+            if (!previousDspEnabled) {
+                filters.forEach { channelFilters ->
+                    channelFilters.forEach { it.reset() }
+                }
+            }
             updateFilters(config)
+        } else if (previousDspEnabled) {
+            filters.forEach { channelFilters ->
+                channelFilters.forEach { it.reset() }
+            }
         }
+        previousDspEnabled = config.enabled
 
         sampleGain = if (config.enabled) {
             10.0.pow(config.preampDb.coerceIn(-24f, 12f) / 20.0).toFloat()
