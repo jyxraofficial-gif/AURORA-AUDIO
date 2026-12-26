@@ -30,6 +30,10 @@ class AuroraDspProcessor(
     private var previousDspEnabled = false
     private var sampleGain = 1f
     @Volatile private var visualizerLevels = FloatArray(32)
+    private val fftSize = 512
+    private val fftSamples = FloatArray(fftSize)
+    private var fftWriteIndex = 0
+    private var visualizerFrameSamples = FloatArray(2)
 
     fun visualizerSnapshot(): FloatArray = visualizerLevels.copyOf()
 
@@ -48,6 +52,10 @@ class AuroraDspProcessor(
         filters = Array(channels) {
             Array(frequencies.size) { BiquadFilter() }
         }
+        visualizerFrameSamples = FloatArray(channels.coerceAtLeast(1))
+        fftSamples.fill(0f)
+        fftWriteIndex = 0
+        visualizerLevels = FloatArray(32)
         previousGains = null
         previousEqEnabled = false
         previousDspEnabled = false
@@ -111,7 +119,6 @@ class AuroraDspProcessor(
         var sampleIndex = 0
         val bytesPerSample = if (encoding == C.ENCODING_PCM_16BIT) 2 else 4
         val frameCount = (inputBuffer.remaining() / bytesPerSample / channels).coerceAtLeast(1)
-        val blockPeaks = FloatArray(visualizerLevels.size)
 
         while (inputBuffer.hasRemaining()) {
             val channel = sampleIndex % channels
@@ -121,10 +128,15 @@ class AuroraDspProcessor(
                 else -> 0f
             }
 
-            if (input.isFinite()) {
-                val frame = sampleIndex / channels
-                val bucket = (frame * blockPeaks.size / frameCount).coerceIn(0, blockPeaks.lastIndex)
-                blockPeaks[bucket] = maxOf(blockPeaks[bucket], abs(input).coerceIn(0f, 1f))
+            visualizerFrameSamples[channel] = if (input.isFinite()) input else 0f
+            if (channel == channels - 1) {
+                var monoSample = 0f
+                for (frameChannel in visualizerFrameSamples.indices) {
+                    monoSample += visualizerFrameSamples[frameChannel]
+                }
+                fftSamples[fftWriteIndex] = (monoSample / visualizerFrameSamples.size)
+                    .coerceIn(-1f, 1f)
+                fftWriteIndex = (fftWriteIndex + 1) % fftSize
             }
 
             var processed = if (input.isFinite()) {
@@ -166,9 +178,94 @@ class AuroraDspProcessor(
         }
 
         output.flip()
-        val previousLevels = visualizerLevels
-        visualizerLevels = FloatArray(blockPeaks.size) { index ->
-            (previousLevels[index] * 0.42f + blockPeaks[index] * 0.58f).coerceIn(0f, 1f)
+        visualizerLevels = calculateSpectrum()
+    }
+
+    /**
+     * Builds 32 logarithmically spaced frequency bands from the same PCM frames
+     * being sent to the output. This is a real FFT spectrum, not time-bucket peaks.
+     */
+    private fun calculateSpectrum(): FloatArray {
+        val real = FloatArray(fftSize)
+        val imaginary = FloatArray(fftSize)
+
+        for (index in 0 until fftSize) {
+            val sample = fftSamples[(fftWriteIndex + index) % fftSize]
+            val window = 0.5f - 0.5f * kotlin.math.cos(
+                (2.0 * Math.PI * index / (fftSize - 1)).toFloat()
+            )
+            real[index] = sample * window
+        }
+
+        var j = 0
+        for (i in 1 until fftSize) {
+            var bit = fftSize shr 1
+            while ((j and bit) != 0) {
+                j = j xor bit
+                bit = bit shr 1
+            }
+            j = j xor bit
+            if (i < j) {
+                val temp = real[i]; real[i] = real[j]; real[j] = temp
+                val tempImaginary = imaginary[i]
+                imaginary[i] = imaginary[j]
+                imaginary[j] = tempImaginary
+            }
+        }
+
+        var length = 2
+        while (length <= fftSize) {
+            val angle = -2.0 * Math.PI / length
+            val stepReal = kotlin.math.cos(angle).toFloat()
+            val stepImaginary = kotlin.math.sin(angle).toFloat()
+            var start = 0
+            while (start < fftSize) {
+                var twiddleReal = 1f
+                var twiddleImaginary = 0f
+                for (offset in 0 until length / 2) {
+                    val even = start + offset
+                    val odd = even + length / 2
+                    val oddReal = real[odd] * twiddleReal -
+                        imaginary[odd] * twiddleImaginary
+                    val oddImaginary = real[odd] * twiddleImaginary +
+                        imaginary[odd] * twiddleReal
+                    real[odd] = real[even] - oddReal
+                    imaginary[odd] = imaginary[even] - oddImaginary
+                    real[even] += oddReal
+                    imaginary[even] += oddImaginary
+                    val nextReal = twiddleReal * stepReal -
+                        twiddleImaginary * stepImaginary
+                    twiddleImaginary = twiddleReal * stepImaginary +
+                        twiddleImaginary * stepReal
+                    twiddleReal = nextReal
+                }
+                start += length
+            }
+            length = length shl 1
+        }
+
+        val previous = visualizerLevels
+        return FloatArray(32) { band ->
+            val low = kotlin.math.floor(
+                kotlin.math.pow(fftSize / 2.0, band / 32.0)
+            ).toInt().coerceAtLeast(1)
+            val high = kotlin.math.floor(
+                kotlin.math.pow(fftSize / 2.0, (band + 1) / 32.0)
+            ).toInt().coerceAtLeast(low + 1).coerceAtMost(fftSize / 2)
+            var power = 0f
+            var bins = 0
+            for (bin in low until high) {
+                val magnitude = kotlin.math.sqrt(
+                    real[bin] * real[bin] + imaginary[bin] * imaginary[bin]
+                ) / (fftSize * 0.25f)
+                power += magnitude * magnitude
+                bins++
+            }
+            val rms = if (bins == 0) 0f else kotlin.math.sqrt(power / bins)
+            val target = (rms * 5.5f).coerceIn(0f, 1f)
+            val old = previous[band]
+            if (target >= old) old * 0.32f + target * 0.68f
+            else old * 0.84f + target * 0.16f
         }
     }
 
