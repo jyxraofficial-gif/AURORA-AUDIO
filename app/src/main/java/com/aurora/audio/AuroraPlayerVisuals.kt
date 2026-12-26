@@ -32,7 +32,8 @@ fun AuroraPlayerArtwork(
     levels: List<Float>,
     visualizerEnabled: Boolean,
     visualizerMode: String = "BARS",
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    accentColor: Color = Color(0xFF8DAEFF)
 ) {
     Box(
         modifier = modifier
@@ -120,6 +121,7 @@ fun AuroraPlayerArtwork(
             AuroraLiveVisualizer(
                 levels = levels,
                 mode = visualizerMode,
+                accentColor = accentColor,
                 modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)
             )
         }
@@ -130,7 +132,8 @@ fun AuroraPlayerArtwork(
 fun AuroraLiveVisualizer(
     levels: List<Float>,
     mode: String = "BARS",
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    accentColor: Color = Color(0xFF8DAEFF)
 ) {
     Canvas(modifier) {
         val count = 64
@@ -145,7 +148,7 @@ fun AuroraLiveVisualizer(
                 (levels[low] * (1f - mix) + levels[high] * mix).coerceIn(0f, 1f)
             ).coerceIn(0f, 1f)
         }
-        fun tint(index: Int, alpha: Float): Color = VisualAccent.copy(alpha = alpha)
+        fun tint(index: Int, alpha: Float): Color = accentColor.copy(alpha = alpha)
 
         when (mode) {
             "WAVE" -> {
@@ -169,18 +172,18 @@ fun AuroraLiveVisualizer(
                         lower.lineTo(x, bottomY)
                     }
                 }
-                drawPath(upper, VisualAccent.copy(alpha = 0.22f),
+                drawPath(upper, accentColor.copy(alpha = 0.22f),
                     style = Stroke(width = 10f, cap = StrokeCap.Round))
                 drawPath(lower, VisualAccent.copy(alpha = 0.22f),
                     style = Stroke(width = 10f, cap = StrokeCap.Round))
-                drawPath(upper, VisualAccent, style = Stroke(width = 2.8f, cap = StrokeCap.Round))
-                drawPath(lower, VisualAccent, style = Stroke(width = 2.8f, cap = StrokeCap.Round))
+                drawPath(upper, accentColor, style = Stroke(width = 2.8f, cap = StrokeCap.Round))
+                drawPath(lower, accentColor, style = Stroke(width = 2.8f, cap = StrokeCap.Round))
             }
             "RADIAL" -> {
                 val baseRadius = size.minDimension * 0.20f
                 drawCircle(Color.White.copy(alpha = 0.10f), baseRadius,
                     center, style = Stroke(width = 1.2f))
-                drawCircle(Color(0xFF8DAEFF).copy(alpha = 0.10f),
+                drawCircle(accentColor.copy(alpha = 0.10f),
                     baseRadius * 1.48f, center, style = Stroke(width = 1f))
                 for (index in 0 until count) {
                     val angle = (index.toDouble() / count * Math.PI * 2.0 - Math.PI / 2.0)
@@ -234,7 +237,8 @@ fun AuroraSignalTimeline(
     progress: Float,
     levels: List<Float>,
     isPlaying: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    accentColor: Color = Color(0xFF8DAEFF)
 ) {
     Canvas(modifier) {
         val count = 96
@@ -266,7 +270,7 @@ fun AuroraSignalTimeline(
             val headGlow = (1f - distanceFromHead * 18f).coerceIn(0f, 1f)
             val alpha = if (played) 0.64f + energy * 0.34f else 0.18f + energy * 0.30f
             drawLine(
-                color = if (played) VisualAccent.copy(alpha = alpha)
+                color = if (played) accentColor.copy(alpha = alpha)
                     else Color(0xFF9BA8C7).copy(alpha = alpha),
                 start = Offset(x, centerY - height / 2f),
                 end = Offset(x, centerY + height / 2f),
@@ -285,7 +289,7 @@ fun AuroraSignalTimeline(
         }
         // The bright playhead makes the current position immediately legible.
         drawLine(
-            color = VisualAccent.copy(alpha = if (isPlaying) 0.98f else 0.70f),
+            color = accentColor.copy(alpha = if (isPlaying) 0.98f else 0.70f),
             start = Offset(headX, 1f),
             end = Offset(headX, size.height - 1f),
             strokeWidth = 2.4f,
@@ -294,7 +298,7 @@ fun AuroraSignalTimeline(
         val headEnergy = if (levels.isEmpty()) 0f else
             levels[(safeProgress * levels.lastIndex).toInt().coerceIn(0, levels.lastIndex)].coerceIn(0f, 1f)
         drawCircle(
-            color = VisualAccent.copy(alpha = 0.12f + headEnergy * 0.22f),
+            color = accentColor.copy(alpha = 0.12f + headEnergy * 0.22f),
             radius = 7.5f + headEnergy * 5f,
             center = Offset(headX, centerY)
         )
