@@ -211,3 +211,42 @@ internal fun WalkmanBottomNavigation(
         }
     }
 }
+
+/** Horizontal source selector styled as a Walkman library filter rail. */
+@Composable
+internal fun WalkmanCategorySelector(
+    categories: List<String>,
+    selected: String,
+    accent: Color,
+    onSelect: (String) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .background(Color(0xFF0D0E10))
+            .padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        categories.forEach { category ->
+            val active = category == selected
+            Column(
+                modifier = Modifier.clickable { onSelect(category) },
+                horizontalAlignment = Alignment.Start,
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(
+                    category.uppercase(),
+                    color = if (active) Color.White else Color(0xFF858990),
+                    fontSize = 10.sp,
+                    letterSpacing = 0.9.sp,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
+                )
+                Box(
+                    Modifier.width(if (active) 22.dp else 0.dp)
+                        .height(2.dp)
+                        .background(accent, RoundedCornerShape(1.dp))
+                )
+            }
+        }
+    }
+}

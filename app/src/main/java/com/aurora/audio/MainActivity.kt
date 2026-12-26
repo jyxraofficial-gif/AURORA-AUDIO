@@ -1580,26 +1580,16 @@ private fun AuroraAudioContent(player: MediaController) {
 
                         Spacer(Modifier.height(12.dp))
 
-                        ScrollableTabRow(
-                            selectedTabIndex = listOf("Songs", "Albums", "Artists", "Favourites", "Playlists")
-                                .indexOf(libraryTab),
-                            edgePadding = 0.dp,
-                            containerColor = Color.Transparent,
-                            contentColor = activePalette.accent,
-                            divider = {}
-                        ) {
-                            listOf("Songs", "Albums", "Artists", "Favourites", "Playlists").forEach { tab ->
-                                Tab(
-                                    selected = libraryTab == tab,
-                                    onClick = {
-                                        libraryTab = tab
-                                        selectedLibraryGroup = null
-                                        searchQuery = ""
-                                    },
-                                    text = { Text(tab) }
-                                )
+                        WalkmanCategorySelector(
+                            categories = listOf("Songs", "Albums", "Artists", "Favourites", "Playlists"),
+                            selected = libraryTab,
+                            accent = activePalette.accent,
+                            onSelect = { tab ->
+                                libraryTab = tab
+                                selectedLibraryGroup = null
+                                searchQuery = ""
                             }
-                        }
+                        )
 
                         Spacer(Modifier.height(12.dp))
 
@@ -1773,7 +1763,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                         Box(
                                             modifier = Modifier
                                                 .size(64.dp)
-                                                .background(activePalette.panel, RoundedCornerShape(8.dp)),
+                                                .background(activePalette.panel, RoundedCornerShape(2.dp)),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             if (groupArtwork != null) {
