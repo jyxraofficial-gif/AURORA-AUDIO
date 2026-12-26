@@ -109,20 +109,50 @@ fun AuroraLiveVisualizer(
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier) {
-        val count = 48
+        val count = 64
         val slot = size.width / count
-        val centerY = size.height * 0.70f
+        val centerY = size.height * 0.72f
+        val maxHalfHeight = size.height * 0.43f
+
+        // A quiet centre rail keeps the visualizer legible between transient peaks.
+        drawLine(
+            color = Color.White.copy(alpha = 0.16f),
+            start = Offset(0f, centerY),
+            end = Offset(size.width, centerY),
+            strokeWidth = 1f
+        )
+
         for (index in 0 until count) {
-            val source = levels.getOrNull(index * levels.size / count) ?: 0f
-            val envelope = source.coerceIn(0f, 1f)
-            val shape = 0.08f + envelope * 0.92f
-            val height = size.height * shape * 0.78f
+            val sourceIndex = if (levels.isEmpty()) 0 else
+                (index.toFloat() / (count - 1) * (levels.lastIndex)).toInt()
+            val envelope = levels.getOrNull(sourceIndex)?.coerceIn(0f, 1f) ?: 0f
+            // Preserve quiet passages; use a gentle curve rather than inventing motion.
+            val energy = kotlin.math.sqrt(envelope)
+            val halfHeight = maxHalfHeight * (0.025f + energy * 0.975f)
             val x = slot * (index + 0.5f)
+            val width = (slot * 0.48f).coerceAtLeast(1.4f)
+            val alpha = (0.34f + energy * 0.62f).coerceIn(0f, 1f)
+
+            // Soft halo first, then a crisp core for a layered premium look.
             drawLine(
-                color = VisualAccent.copy(alpha = 0.48f + envelope * 0.48f),
-                start = Offset(x, centerY - height * 0.5f),
-                end = Offset(x, centerY + height * 0.5f),
-                strokeWidth = (slot * 0.46f).coerceAtLeast(1.5f),
+                color = VisualAccent.copy(alpha = alpha * 0.20f),
+                start = Offset(x, centerY - halfHeight),
+                end = Offset(x, centerY + halfHeight),
+                strokeWidth = width * 2.8f,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = VisualAccent.copy(alpha = alpha),
+                start = Offset(x, centerY - halfHeight),
+                end = Offset(x, centerY + halfHeight),
+                strokeWidth = width,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = Color.White.copy(alpha = energy * 0.42f),
+                start = Offset(x, centerY - halfHeight * 0.22f),
+                end = Offset(x, centerY + halfHeight * 0.22f),
+                strokeWidth = (width * 0.38f).coerceAtLeast(1f),
                 cap = StrokeCap.Round
             )
         }
