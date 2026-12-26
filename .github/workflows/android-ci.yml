@@ -88,6 +88,8 @@ jobs:
         run: |
           echo "===== ANDROID SDK ====="
           echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          export PATH="$ANDROID_HOME/emulator:$PATH"
           command -v emulator
           emulator -version
           echo "===== INSTALLED EMULATOR PACKAGES ====="
