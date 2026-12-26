@@ -764,7 +764,7 @@ private fun AuroraAudioContent(player: MediaController) {
     val albumArtwork = rememberAlbumArtwork(currentSong?.uri, currentSong?.artworkUri)
     fun openHub(destination: String) {
         when (destination) {
-            "player" -> { showPlayer = true; showQueue = false; showAudioStudio = false }
+            "player" -> { returnToPlayerOnBack = false; showPlayer = true; showQueue = false; showAudioStudio = false }
             "library" -> { returnToPlayerOnBack = true; showPlayer = false; showQueue = false; showAudioStudio = false }
             "queue" -> { showPlayer = true; showQueue = true; showAudioStudio = false }
             "sound" -> { showPlayer = true; showAudioStudio = true; showQueue = false }
@@ -804,7 +804,7 @@ private fun AuroraAudioContent(player: MediaController) {
                         )
                         Spacer(Modifier.weight(1f))
                         TextButton(
-                            onClick = { showPlayer = false; showQueue = false; showAudioStudio = false },
+                            onClick = { returnToPlayerOnBack = true; showPlayer = false; showQueue = false; showAudioStudio = false },
                             contentPadding = PaddingValues(horizontal = 8.dp)
                         ) { Text("LIBRARY", color = Color.White.copy(alpha = 0.82f)) }
                     }
@@ -870,7 +870,7 @@ private fun AuroraAudioContent(player: MediaController) {
                     Button(
                         onClick = {
                             if (!hasPermission) permissionLauncher.launch(audioPermission)
-                            else { showPlayer = false; showQueue = false; showAudioStudio = false }
+                            else { returnToPlayerOnBack = true; showPlayer = false; showQueue = false; showAudioStudio = false }
                         },
                         modifier = Modifier.fillMaxWidth().height(52.dp),
                         shape = RoundedCornerShape(4.dp),
