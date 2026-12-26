@@ -1691,35 +1691,38 @@ private fun AuroraAudioContent(player: MediaController) {
 
 
 @Composable
-fun rememberAlbumArtwork(uri: String?): Bitmap? {
+fun rememberAlbumArtwork(uri: String?, artworkUri: String? = null): Bitmap? {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var artwork by remember(uri) { mutableStateOf<Bitmap?>(null) }
+    var artwork by remember(uri, artworkUri) { mutableStateOf<Bitmap?>(null) }
 
-    LaunchedEffect(uri) {
+    LaunchedEffect(uri, artworkUri) {
         artwork = null
-
         if (uri != null) {
             artwork = withContext(Dispatchers.IO) {
-                val retriever = MediaMetadataRetriever()
-                try {
-                    retriever.setDataSource(context, Uri.parse(uri))
-                    val picture = retriever.embeddedPicture
-                    if (picture != null) {
-                        BitmapFactory.decodeByteArray(
-                            picture, 0, picture.size
-                        )
-                    } else {
-                        null
+                val fromAlbumStore = runCatching {
+                    artworkUri?.let { source ->
+                        context.contentResolver.openInputStream(Uri.parse(source))?.use {
+                            BitmapFactory.decodeStream(it)
+                        }
                     }
-                } catch (_: Exception) {
-                    null
-                } finally {
-                    retriever.release()
+                }.getOrNull()
+                if (fromAlbumStore != null) {
+                    fromAlbumStore
+                } else {
+                    val retriever = MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(context, Uri.parse(uri))
+                        val picture = retriever.embeddedPicture
+                        picture?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                    } catch (_: Exception) {
+                        null
+                    } finally {
+                        runCatching { retriever.release() }
+                    }
                 }
             }
         }
     }
-
     return artwork
 }
 
