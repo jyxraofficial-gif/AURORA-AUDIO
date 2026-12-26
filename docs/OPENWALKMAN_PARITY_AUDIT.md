@@ -1,6 +1,6 @@
 # Velora — OpenWalkman parity audit
 
-**Baseline:** `feature/media-session-playback` at `c2dc9bff40eb06f59f4952f949e6741d2e906c1c`  
+**Baseline:** `feature/media-session-playback` at `0c0d8dedde4937ff893719bdca250a0aa279488b` (audit snapshot)  
 **Reference:** [ExelecAKL/OpenWalkman](https://github.com/ExelecAKL/OpenWalkman) (MIT; inspect current source and notices before each reuse)
 
 This document is an engineering gap register, not a claim of feature parity. A feature is only marked complete after implementation and the relevant automated plus physical-device verification.
@@ -153,3 +153,111 @@ The first UI adaptation adds a user-selectable cassette-deck presentation alongs
 - Added an offline TTML parser for timed paragraph cues, nested timed spans, clock and offset time expressions, frame/tick timing, sorting, and caller-provided lyric offset.
 - XML parsing disables external entity/DTD access where supported by the Android XML provider; malformed or unsupported documents return an empty result instead of crashing playback.
 - This is parser-level support only. Sidecar discovery, automatic metadata extraction, synchronized lyrics UI, tap-to-seek and device verification remain outstanding and are not marked complete.
+
+
+## Complete Android parity inventory — OpenWalkman v1.6.4f
+
+This inventory is intentionally exhaustive across OpenWalkman's Android-facing README, Android Java layer, native audio modules, and verification notes. Each row must be implemented or explicitly classified as not applicable / blocked by Android or hardware. A checkbox is not evidence of completion.
+
+### Playback, session and output
+- [ ] Supported PCM/container/codec matrix: FLAC, WAV, AIFF, ALAC, MP3, AAC, Ogg Vorbis; confirm actual Media3 decoder availability per Android version.
+- [ ] DSF and DFF metadata/container handling; malformed/truncated-file behavior.
+- [ ] Gapless transitions with measured boundary behavior.
+- [ ] Optional configurable crossfade and interaction with gapless, seek, shuffle and repeat.
+- [ ] Queue traversal, repeat off/all/one, shuffle, drag reorder, Play Next, append, persistent playlists and bookmarks.
+- [ ] Process-death/session restoration policy, exact position restore, fresh-launch idle behavior.
+- [ ] Foreground service, lock-screen/notification artwork, progress, seek, shuffle/repeat and transport controls.
+- [ ] Stop-and-close, notification tap-to-open, audio focus, noisy-route handling and interruption recovery.
+- [ ] Bluetooth, wired and USB route-change recovery without stale player state or audio bursts.
+- [ ] Accurate decoder/source format versus negotiated Android output format reporting.
+- [ ] Sample-rate/encoding/channel reporting and explicit unknown/unavailable states.
+- [ ] Direct Source software bypass; no bit-perfect claim unless output path and device verify it.
+
+### DSD and high-resolution output
+- [ ] DSF/DFF parsing, tags/artwork, seek and invalid-file tests.
+- [ ] Streaming DSD-to-PCM decimator path with bounded buffers, no unbounded allocations, measured CPU and latency.
+- [ ] Supported DSD64/128/256/512 input rates; unsupported rates must fail safely and be labelled.
+- [ ] Near-DSD/resampling fallback only if objectively validated and not marketed as native DSD.
+- [ ] USB DAC discovery and capability negotiation using Android-supported APIs.
+- [ ] DoP framing, channel packing, marker validation and stream continuity tests.
+- [ ] Native DSD/DoP only on compatible Android versions, USB stacks and DACs; otherwise PCM fallback.
+- [ ] Output sample-rate negotiation, exclusive/bit-perfect availability reporting, and no false-positive labels.
+- [ ] Physical DAC tests for supported rates, channel count, interruptions, disconnect/reconnect and sustained playback.
+
+### DSP and sound adjustment
+- [ ] Preserve Velora's existing 31-band EQ and its preset/settings compatibility.
+- [ ] Parametric EQ, filter stability, frequency/Q/gain bounds and persistent user presets.
+- [ ] Preamp, headroom, limiter/peak protection, clipping and non-finite sample handling.
+- [ ] Track/album ReplayGain extraction, selection, preamp and peak protection in the active playback path.
+- [ ] Dynamic loudness normalisation and mode interactions.
+- [ ] DC phase and vinyl-character controls with honest original Velora naming and off-by-default behavior.
+- [ ] DSD remastering feasibility study and objective validation before implementation.
+- [ ] Direct Source bypass across every internal and Android-created effect, preserving saved preferences.
+- [ ] Frequency response, impulse, channel isolation, silence, clipping, CPU, allocation and latency tests.
+- [ ] No Sony proprietary algorithm or trademark-equivalence claim without rights and reproducible evidence.
+
+### Library, folders and metadata
+- [ ] SAF single/multiple folder grants, persisted permissions and revoked-grant recovery.
+- [ ] Recursive traversal, nested folders, refresh/rescan and inaccessible-file handling.
+- [ ] Large-library scan/index performance, cancellation and incremental updates.
+- [ ] Songs, albums, artists, genres, favorites, playlists, Hi-Res, lossless and DSD collections.
+- [ ] Multi-token search over title, artist, album, genre, year and format.
+- [ ] Sort directions/modes, filter combinations and empty/error states.
+- [ ] Duplicate detection that does not delete or overwrite user files.
+- [ ] Metadata: title, artist, album artist, album, composer, genre, year/date, label, ISRC, track/disc, encoder, duration, bitrate, channels, sample rate, bit depth, file size and artwork details where source exposes them.
+- [ ] Embedded artwork extraction/cache, orientation, corrupt art and memory bounds.
+- [ ] M3U/playlist import/export, missing-file recovery and playlist editing.
+- [ ] Track details and song action sheet: play next, queue, favorite, playlist, metadata.
+
+### Lyrics and analysis
+- [ ] LRC and Enhanced LRC parsing, repeated timestamps and offsets.
+- [ ] TTML timed paragraphs/spans, frame/tick timing and safe XML handling.
+- [ ] Embedded metadata and sidecar .lrc/.elrc/.ttml discovery.
+- [ ] Synchronized lyrics view, active-line/word highlight, tap-to-seek and per-track offset.
+- [ ] Malformed/large lyrics input limits and encoding fallback.
+- [ ] FFT/spectrum, peak meter and bandwidth analysis with sampling/CPU limits.
+- [ ] Effective bit-depth only where mathematically measurable; otherwise show unknown.
+- [ ] Keep source-decoder measurements separate from DAC/analogue/Bluetooth measurements.
+
+### Cassette, widgets and controls
+- [ ] Compose-native original cassette deck, reel animation and pause/seek state synchronization.
+- [ ] Original cassette skins, labels, transport affordances and accessibility.
+- [ ] Standard home-screen widget and cassette widget: artwork/title/artist/progress/play-pause/next/previous.
+- [ ] Widget update throttling, process restart, multiple instances, resize and launcher compatibility.
+- [ ] Hardware volume-rocker deck shortcuts only when user-enabled and platform-safe.
+- [ ] FF/REW, hold/chord/HOT LINE/eject interactions only where Android permits and with accessible alternatives.
+- [ ] Home/Library/Queue/Favorites/Sound/Device/Lyrics/Info navigation and gesture parity translated to Android.
+
+### Bluetooth, headphones and platform integrations
+- [ ] Bluetooth device/route state, reconnect and media-button behavior.
+- [ ] Codec display only from reliable Android route/device APIs; do not infer unsupported codec.
+- [ ] Sony headset model/battery/left-right/case telemetry only where publicly exposed and permission-compliant.
+- [ ] Noise-cancelling/ambient controls only for supported devices and accessible protocols; no fake controls.
+- [ ] Restore previous headphone state after temporary ambient/HOT LINE action where supported.
+- [ ] Android Auto media browsing/session compatibility investigation and tests.
+- [ ] Free GitHub release check, APK update prompt, signature/version compatibility and user-confirmed install flow.
+
+### UI, accessibility, legal and delivery
+- [ ] Now Playing, album carousel, cassette mode, Library, Queue, Favorites, Sound Adjustment, Device, Lyrics and Track Details parity review.
+- [ ] Responsive layout, gestures, motion, typography, contrast, touch targets and accessibility labels.
+- [ ] Original Velora icon, artwork, cassette assets and notification graphics.
+- [ ] No Sony/Walkman marks, Sony product renders, excluded fonts or third-party assets outside their licences.
+- [ ] Preserve MIT notices for any adapted OpenWalkman source; separately audit dependencies and bundled assets.
+- [ ] CI: unit tests, lint, debug APK, emulator/service/manifest tests, artifact checksum.
+- [ ] Physical test matrix: Android versions, wired, Bluetooth, USB DAC, widgets, background/lock screen, long playback and rapid switching.
+- [ ] CPU, memory, battery, thermal and audio-glitch profiling; record device/model/OS and test conditions.
+- [ ] Final known-limitations document; no feature marked complete solely because a setting or parser exists.
+
+### Android non-applicability register
+OpenWalkman's Windows-only WASAPI Exclusive, ASIO, Windows SMTC/taskbar thumbnails, Windows installer/shortcuts, desktop keyboard/right-click behavior and desktop GPU rendering are not Android features. Map only to genuine Android equivalents; do not port or advertise them as working on Android.
+
+### Batch implementation gates
+1. Repair and pass the existing CI baseline before adding broad changes.
+2. Integrate lyrics end-to-end and ReplayGain into the actual metadata/playback path.
+3. Complete library/SAF and queue/playlist workflows with regression coverage.
+4. Verify Media3 gapless/crossfade and service lifecycle before changing the audio backend.
+5. Integrate DSD-to-PCM streaming; separately prototype DoP/USB only behind capability checks and physical DAC tests.
+6. Complete widgets, headphone/route integration and Android Auto feasibility.
+7. Finish UI/accessibility/legal review, then run the full CI and physical-device matrix.
+
+No phase is to be reported complete until its implementation and verification evidence are recorded. This is a complete work register, not a statement that all listed features are already implemented.
