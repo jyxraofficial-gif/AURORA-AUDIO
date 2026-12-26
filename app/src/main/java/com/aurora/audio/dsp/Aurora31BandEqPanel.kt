@@ -80,7 +80,9 @@ private fun writeCustomEqPresets(
 @Composable
 fun Aurora31BandEqPanel(
     settings: AuroraDspSettings,
-    preferences: SharedPreferences
+    preferences: SharedPreferences,
+    eqEnabled: Boolean,
+    onEqEnabledChange: (Boolean) -> Unit
 ) {
     val frequencies = listOf(
         "20", "25", "31.5", "40", "50", "63", "80", "100",
@@ -92,9 +94,6 @@ fun Aurora31BandEqPanel(
 
     var engineEnabled by remember {
         mutableStateOf(preferences.getBoolean("dsp_enabled", true))
-    }
-    var eqEnabled by remember {
-        mutableStateOf(preferences.getBoolean("dsp_eq_enabled", false))
     }
     var preamp by remember {
         mutableFloatStateOf(preferences.getFloat("dsp_preamp", 0f).coerceIn(-24f, 12f))
@@ -121,7 +120,7 @@ fun Aurora31BandEqPanel(
         preamp = preset.preampDb
         gains = preset.gainsDb
         engineEnabled = true
-        eqEnabled = true
+        onEqEnabledChange(true)
         settings.update {
             it.copy(
                 enabled = true,
@@ -176,11 +175,7 @@ fun Aurora31BandEqPanel(
             Switch(
                 checked = eqEnabled,
                 enabled = engineEnabled,
-                onCheckedChange = {
-                    eqEnabled = it
-                    settings.update { config -> config.copy(graphicEqEnabled = it) }
-                    preferences.edit().putBoolean("dsp_eq_enabled", it).apply()
-                }
+                onCheckedChange = onEqEnabledChange
             )
         }
 
