@@ -867,7 +867,7 @@ private fun AuroraAudioContent(player: MediaController) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            "VELORA  /  WALKMAN",
+                            "WALKMAN  ·  NOW PLAYING",
                             color = activePalette.accent,
                             style = MaterialTheme.typography.labelSmall,
                             letterSpacing = 1.2.sp
@@ -884,25 +884,15 @@ private fun AuroraAudioContent(player: MediaController) {
                     }
 
                     if (showQueue) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
+                        WalkmanSectionHeader(
+                            eyebrow = "NOW PLAYING",
+                            title = "Play queue",
+                            detail = "${playbackQueue.size} TRACKS  ·  ${if (currentSong != null) "PLAYBACK ACTIVE" else "READY"}",
+                            accent = activePalette.accent
                         ) {
-                            Column(Modifier.weight(1f)) {
-                                Text("NOW PLAYING", color = activePalette.accent,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    letterSpacing = 1.7.sp)
-                                Text("Play queue", color = Color.White,
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Light)
-                                Text(
-                                    "${playbackQueue.size} TRACKS  ·  ${if (currentSong != null) "PLAYBACK ACTIVE" else "READY"}",
-                                    color = Muted, style = MaterialTheme.typography.labelSmall
-                                )
-                            }
                             if (playbackQueue.isNotEmpty()) {
                                 TextButton(onClick = { player.play() }) {
-                                    Text("PLAY QUEUE", color = activePalette.accent)
+                                    Text("PLAY ALL", color = activePalette.accent)
                                 }
                             }
                         }
@@ -1300,7 +1290,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                     .background(Color(0xFF191A1D), RoundedCornerShape(50.dp))
                                     .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(50.dp))
                             ) {
-                                Text("Ⅱ◀", color = Color.White,
+                                Text("|◀", color = Color.White,
                                     style = MaterialTheme.typography.titleLarge)
                             }
                             Button(
@@ -1325,7 +1315,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                     .background(Color(0xFF191A1D), RoundedCornerShape(50.dp))
                                     .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(50.dp))
                             ) {
-                                Text("▶Ⅱ", color = Color.White,
+                                Text("▶|", color = Color.White,
                                     style = MaterialTheme.typography.titleLarge)
                             }
                             IconButton(
@@ -1408,25 +1398,12 @@ private fun AuroraAudioContent(player: MediaController) {
                         .padding(horizontal = 20.dp, vertical = 16.dp)
                         .padding(bottom = 76.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    WalkmanSectionHeader(
+                        eyebrow = "WALKMAN  ·  MUSIC LIBRARY",
+                        title = "Your collection",
+                        detail = "${songs.size} TRACKS  ·  ${songs.map { it.artist }.distinct().size} ARTISTS  ·  ${songs.map { it.album }.distinct().size} ALBUMS",
+                        accent = activePalette.accent
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(
-                                "WALKMAN  ·  MUSIC LIBRARY",
-                                color = activePalette.accent,
-                                style = MaterialTheme.typography.labelSmall,
-                                letterSpacing = 1.8.sp
-                            )
-                            Text(
-                                "Your collection",
-                                color = Color.White,
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.Light
-                            )
-                        }
                         if (currentSong != null) {
                             TextButton(
                                 onClick = {
@@ -1435,19 +1412,10 @@ private fun AuroraAudioContent(player: MediaController) {
                                     showQueue = false
                                     showAudioStudio = false
                                 },
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                            ) {
-                                Text("‹ PLAYER", color = activePalette.accent, maxLines = 1)
-                            }
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)
+                            ) { Text("PLAYER  ‹", color = activePalette.accent, maxLines = 1) }
                         }
                     }
-
-                    Text(
-                        "${songs.size} TRACKS  ·  ${songs.map { it.artist }.distinct().size} ARTISTS  ·  ${songs.map { it.album }.distinct().size} ALBUMS",
-                        color = Muted,
-                        style = MaterialTheme.typography.labelSmall,
-                        letterSpacing = 0.8.sp
-                    )
 
                     Spacer(Modifier.height(20.dp))
 
@@ -1851,8 +1819,8 @@ private fun AuroraAudioContent(player: MediaController) {
                             var miniDrag by remember { mutableFloatStateOf(0f) }
                             Row(
                                 Modifier.fillMaxWidth()
-                                    .background(Brush.linearGradient(listOf(activePalette.panel.copy(alpha = 0.96f), activePalette.glow.copy(alpha = 0.24f))), RoundedCornerShape(18.dp))
-                                    .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(18.dp))
+                                    .background(Brush.linearGradient(listOf(activePalette.panel, activePalette.panel)), RoundedCornerShape(3.dp))
+                                    .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(3.dp))
                                     .pointerInput(currentIndex, playbackQueue.size) {
                                         detectHorizontalDragGestures(
                                             onDragEnd = {
