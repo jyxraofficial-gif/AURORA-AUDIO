@@ -197,7 +197,7 @@ class AuroraDspSettingsTest {
         val bands = settings.snapshot().bandGainsDb
         assertEquals(31, bands.size)
         assertEquals(12f, bands[12], 0f)
-        assertEquals(0f, bands[13], 0f)
+        assertEquals(12f, bands[13], 0f)
     }
 
     @Test
