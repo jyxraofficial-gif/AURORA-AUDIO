@@ -298,6 +298,14 @@ private fun AuroraAudioContent(player: MediaController) {
     var visualizerMode by remember {
         mutableStateOf(preferences.getString("visualizer_mode", "BARS") ?: "BARS")
     }
+    var paletteId by remember {
+        mutableStateOf(preferences.getString("aurora_palette", "aurora") ?: "aurora")
+    }
+    val activePalette = AuroraPalettes.find(paletteId)
+
+    LaunchedEffect(paletteId) {
+        preferences.edit().putString("aurora_palette", paletteId).apply()
+    }
 
     LaunchedEffect(visualizerEnabled) {
         preferences.edit().putBoolean("visualizer_enabled", visualizerEnabled).apply()
@@ -852,10 +860,34 @@ private fun AuroraAudioContent(player: MediaController) {
 
                         Spacer(Modifier.height(12.dp))
 
+                        Text("APPEARANCE PALETTE", color = Accent,
+                            style = MaterialTheme.typography.titleMedium)
+                        Text("Choose a coordinated accent for the visualizer, timeline and EQ graph.",
+                            color = Muted, style = MaterialTheme.typography.bodySmall)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            AuroraPalettes.all.forEach { palette ->
+                                FilterChip(
+                                    selected = paletteId == palette.id,
+                                    onClick = { paletteId = palette.id },
+                                    label = { Text(palette.name, maxLines = 1,
+                                        style = MaterialTheme.typography.labelSmall) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = palette.accent.copy(alpha = 0.20f),
+                                        selectedLabelColor = palette.accent,
+                                        labelColor = Muted
+                                    )
+                                )
+                            }
+                        }
+
                         Aurora31BandEqPanel(
                             settings = AuroraDspRuntime.settings,
                             preferences = preferences,
                             eqEnabled = graphicEqEnabled,
+                            accentColor = activePalette.accent,
                             onEqEnabledChange = { enabled ->
                                 graphicEqEnabled = enabled
                                 if (enabled) equalizerEnabled = false
@@ -1043,6 +1075,7 @@ private fun AuroraAudioContent(player: MediaController) {
                             levels = liveSignalLevels,
                             visualizerEnabled = visualizerEnabled,
                             visualizerMode = visualizerMode,
+                            accentColor = activePalette.accent,
                             modifier = Modifier.fillMaxWidth().height(270.dp)
                         )
 
@@ -1128,6 +1161,7 @@ private fun AuroraAudioContent(player: MediaController) {
                             progress = sliderPosition,
                             levels = liveSignalLevels,
                             isPlaying = isPlaying,
+                            accentColor = activePalette.accent,
                             modifier = Modifier.fillMaxWidth().height(38.dp)
                         )
 
