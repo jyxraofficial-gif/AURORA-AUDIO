@@ -1239,7 +1239,7 @@ private fun AuroraAudioContent(player: MediaController) {
                             accentColor = activePalette.accent,
                             secondaryColor = activePalette.secondary,
                             tertiaryColor = activePalette.tertiary,
-                            modifier = Modifier.fillMaxWidth().widthIn(max = 260.dp).aspectRatio(1f),
+                            modifier = Modifier.fillMaxWidth().widthIn(max = 320.dp).aspectRatio(1f),
                             onSwipe = { direction ->
                                 when (direction) {
                                     "up" -> { returnToPlayerOnBack = true; showPlayer = false; showQueue = false; showAudioStudio = false }
@@ -1313,7 +1313,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                     accentColor = activePalette.accent,
                                     secondaryColor = activePalette.secondary,
                                     tertiaryColor = activePalette.tertiary,
-                                    modifier = Modifier.fillMaxWidth().height(18.dp)
+                                    modifier = Modifier.fillMaxWidth().height(24.dp)
                                 )
                             }
                             Slider(
