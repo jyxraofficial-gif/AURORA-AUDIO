@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
@@ -240,9 +241,16 @@ fun Aurora31BandEqPanel(
             )
         }
 
-        Text("EQUALIZER CURVE", color = Color(0xFF55C8FF))
+        val frequencyValues = listOf(
+            20f, 25f, 31.5f, 40f, 50f, 63f, 80f, 100f,
+            125f, 160f, 200f, 250f, 315f, 400f, 500f,
+            630f, 800f, 1000f, 1250f, 1600f, 2000f,
+            2500f, 3150f, 4000f, 5000f, 6300f,
+            8000f, 10000f, 12500f, 16000f, 20000f
+        )
+        Text("EQUALIZER GAIN CURVE", color = Color(0xFF55C8FF))
         Text(
-            "Preview of your 31 band gain settings · −12 to +12 dB",
+            "Configured gain per band · logarithmic frequency scale",
             color = Color(0xFF9BA8C7),
             style = MaterialTheme.typography.bodySmall
         )
@@ -266,8 +274,12 @@ fun Aurora31BandEqPanel(
                     strokeWidth = if (db == 0f) 1.4f else 1f
                 )
             }
+            val minLog = kotlin.math.ln(frequencyValues.first().toDouble())
+            val logRange = kotlin.math.ln(frequencyValues.last().toDouble()) - minLog
             val points = gains.mapIndexed { index, gain ->
-                val x = left + (index.toFloat() / (gains.lastIndex.coerceAtLeast(1))) * plotWidth
+                val frequency = frequencyValues[index].toDouble()
+                val normalizedFrequency = ((kotlin.math.ln(frequency) - minLog) / logRange).toFloat()
+                val x = left + normalizedFrequency * plotWidth
                 Offset(x, yFor(gain))
             }
             if (points.size > 1) {
@@ -298,7 +310,8 @@ fun Aurora31BandEqPanel(
                     textSize = 9.dp.toPx()
                 }
                 drawText("20 Hz", left, size.height - 4f, paint)
-                drawText("1 kHz", left + plotWidth * 0.57f, size.height - 4f, paint)
+                val oneKhzX = left + (kotlin.math.ln(1000.0) - minLog).toFloat() / logRange.toFloat() * plotWidth
+                drawText("1 kHz", oneKhzX, size.height - 4f, paint)
                 paint.textAlign = android.graphics.Paint.Align.RIGHT
                 drawText("20 kHz", right, size.height - 4f, paint)
             }
