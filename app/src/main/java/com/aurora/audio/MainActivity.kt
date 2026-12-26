@@ -772,12 +772,14 @@ private fun AuroraAudioContent(player: MediaController) {
             modifier = Modifier.fillMaxSize(),
             color = activePalette.background
         ) {
+            Box(Modifier.fillMaxSize()) {
             if (showPlayer && currentSong != null) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                        .padding(horizontal = 20.dp, vertical = 16.dp)
+                        .padding(bottom = 76.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Row(
@@ -1445,7 +1447,8 @@ private fun AuroraAudioContent(player: MediaController) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(20.dp)
+                        .padding(horizontal = 20.dp, vertical = 16.dp)
+                        .padding(bottom = 76.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1916,6 +1919,36 @@ private fun AuroraAudioContent(player: MediaController) {
                         }
                     }
                 }
+            }
+            if (currentSong != null) {
+                Row(
+                    Modifier.align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .background(Brush.linearGradient(listOf(activePalette.panel.copy(alpha = 0.97f), activePalette.glow.copy(alpha = 0.28f))), RoundedCornerShape(22.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(22.dp))
+                        .padding(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(
+                        Triple("♫", "PLAYER", "player"),
+                        Triple("▦", "LIBRARY", "library"),
+                        Triple("☷", "QUEUE", "queue"),
+                        Triple("≋", "SOUND", "sound")
+                    ).forEach { (symbol, label, destination) ->
+                        TextButton(
+                            onClick = { openHub(destination) },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(vertical = 6.dp, horizontal = 2.dp)
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(symbol, color = activePalette.accent, style = MaterialTheme.typography.titleMedium)
+                                Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
             }
 
             if (showCreatePlaylist) {
