@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.animation.core.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,11 +29,13 @@ fun AuroraPlayerArtwork(
     artwork: Bitmap?,
     title: String,
     artist: String,
-    levels: List<Float>,
+    levels: State<List<Float>>,
     visualizerEnabled: Boolean,
     visualizerMode: String = "BARS",
     modifier: Modifier = Modifier,
-    accentColor: Color = Color(0xFF8DAEFF)
+    accentColor: Color = Color(0xFF8DAEFF),
+    secondaryColor: Color = Color(0xFF65DCEB),
+    tertiaryColor: Color = Color(0xFFB6A0FF)
 ) {
     Box(
         modifier = modifier
@@ -104,6 +106,8 @@ fun AuroraPlayerArtwork(
                 levels = levels,
                 mode = visualizerMode,
                 accentColor = accentColor,
+                secondaryColor = secondaryColor,
+                tertiaryColor = tertiaryColor,
                 modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)
             )
         }
@@ -112,13 +116,15 @@ fun AuroraPlayerArtwork(
 
 @Composable
 fun AuroraLiveVisualizer(
-    levels: List<Float>,
+    levels: State<List<Float>>,
     mode: String = "BARS",
     modifier: Modifier = Modifier,
-    accentColor: Color = Color(0xFF8DAEFF)
+    accentColor: Color = Color(0xFF8DAEFF),
+    secondaryColor: Color = Color(0xFF65DCEB),
+    tertiaryColor: Color = Color(0xFFB6A0FF)
 ) {
     val liquidMotion = rememberInfiniteTransition(label = "aurora_liquid_motion")
-    val liquidPhase by liquidMotion.animateFloat(
+    val liquidPhase = liquidMotion.animateFloat(
         initialValue = 0f,
         targetValue = (Math.PI * 2.0).toFloat(),
         animationSpec = infiniteRepeatable(
@@ -129,16 +135,18 @@ fun AuroraLiveVisualizer(
     )
 
     Canvas(modifier) {
+        val currentLevels = levels.value
+        val phaseValue = liquidPhase.value
         val count = 64
         val center = Offset(size.width / 2f, size.height / 2f)
         fun energyAt(index: Int): Float {
-            if (levels.isEmpty()) return 0.015f
-            val source = index.toFloat() / (count - 1) * levels.lastIndex
-            val low = source.toInt().coerceIn(0, levels.lastIndex)
-            val high = (low + 1).coerceAtMost(levels.lastIndex)
+            if (currentLevels.isEmpty()) return 0.015f
+            val source = index.toFloat() / (count - 1) * currentLevels.lastIndex
+            val low = source.toInt().coerceIn(0, currentLevels.lastIndex)
+            val high = (low + 1).coerceAtMost(currentLevels.lastIndex)
             val mix = source - low
             return kotlin.math.sqrt(
-                (levels[low] * (1f - mix) + levels[high] * mix).coerceIn(0f, 1f)
+                (currentLevels[low] * (1f - mix) + currentLevels[high] * mix).coerceIn(0f, 1f)
             ).coerceIn(0f, 1f)
         }
         fun tint(index: Int, alpha: Float): Color = accentColor.copy(alpha = alpha)
@@ -146,11 +154,11 @@ fun AuroraLiveVisualizer(
         when (mode) {
             "LIQUID" -> {
                 val mid = size.height * 0.57f
-                val phase = liquidPhase.toDouble()
+                val phase = phaseValue.toDouble()
                 // Soft expanding rings create the water-surface illusion; the
                 // audio envelope changes their strength without faking FFT data.
                 for (ring in 0..2) {
-                    val cycle = ((liquidPhase / (Math.PI * 2.0).toFloat()) + ring * 0.31f) % 1f
+                    val cycle = ((phaseValue / (Math.PI * 2.0).toFloat()) + ring * 0.31f) % 1f
                     val radius = size.minDimension * (0.16f + cycle * 0.43f)
                     drawCircle(
                         color = accentColor.copy(alpha = (1f - cycle) * 0.16f),
@@ -177,22 +185,35 @@ fun AuroraLiveVisualizer(
                     wave.close()
                     drawPath(
                         wave,
-                        brush = Brush.verticalGradient(
+                        brush = Brush.linearGradient(
                             colors = listOf(
-                                accentColor.copy(alpha = 0.20f - layer * 0.035f),
-                                accentColor.copy(alpha = 0.075f - layer * 0.012f),
-                                Color(0xFF07101F).copy(alpha = 0.04f)
+                                accentColor.copy(alpha = 0.28f - layer * 0.035f),
+                                secondaryColor.copy(alpha = 0.22f - layer * 0.025f),
+                                tertiaryColor.copy(alpha = 0.18f - layer * 0.02f),
+                                Color(0xFF07101F).copy(alpha = 0.025f)
                             ),
-                            startY = mid - size.height * 0.20f,
-                            endY = size.height
+                            start = Offset(0f, mid - size.height * 0.18f),
+                            end = Offset(size.width, size.height)
                         )
                     )
                 }
+                // Fine luminous surface line and a second soft reflection give the
+                // liquid layers depth without turning the artwork into a busy graph.
                 drawLine(
-                    color = Color.White.copy(alpha = 0.30f),
+                    brush = Brush.horizontalGradient(
+                        listOf(Color.Transparent, secondaryColor.copy(alpha = 0.48f),
+                            Color.White.copy(alpha = 0.62f), tertiaryColor.copy(alpha = 0.42f),
+                            Color.Transparent)
+                    ),
                     start = Offset(0f, mid),
                     end = Offset(size.width, mid),
-                    strokeWidth = 0.8f
+                    strokeWidth = 1.25f
+                )
+                drawLine(
+                    color = accentColor.copy(alpha = 0.14f),
+                    start = Offset(0f, mid + size.height * 0.045f),
+                    end = Offset(size.width, mid + size.height * 0.045f),
+                    strokeWidth = 3.2f
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
@@ -288,12 +309,15 @@ fun AuroraLiveVisualizer(
 @Composable
 fun AuroraSignalTimeline(
     progress: Float,
-    levels: List<Float>,
+    levels: State<List<Float>>,
     isPlaying: Boolean,
     modifier: Modifier = Modifier,
-    accentColor: Color = Color(0xFF8DAEFF)
+    accentColor: Color = Color(0xFF8DAEFF),
+    secondaryColor: Color = Color(0xFF65DCEB),
+    tertiaryColor: Color = Color(0xFFB6A0FF)
 ) {
     Canvas(modifier) {
+        val currentLevels = levels.value
         val count = 96
         val slot = size.width / count
         val centerY = size.height / 2f
@@ -309,12 +333,12 @@ fun AuroraSignalTimeline(
         )
         for (index in 0 until count) {
             val normalizedIndex = index.toFloat() / (count - 1)
-            val samplePosition = normalizedIndex * (levels.lastIndex.coerceAtLeast(0))
-            val lower = samplePosition.toInt().coerceIn(0, levels.lastIndex.coerceAtLeast(0))
-            val upper = (lower + 1).coerceAtMost(levels.lastIndex.coerceAtLeast(0))
+            val samplePosition = normalizedIndex * (currentLevels.lastIndex.coerceAtLeast(0))
+            val lower = samplePosition.toInt().coerceIn(0, currentLevels.lastIndex.coerceAtLeast(0))
+            val upper = (lower + 1).coerceAtMost(currentLevels.lastIndex.coerceAtLeast(0))
             val fraction = samplePosition - lower
-            val envelope = if (levels.isEmpty()) 0f else
-                (levels[lower] * (1f - fraction) + levels[upper] * fraction).coerceIn(0f, 1f)
+            val envelope = if (currentLevels.isEmpty()) 0f else
+                (currentLevels[lower] * (1f - fraction) + currentLevels[upper] * fraction).coerceIn(0f, 1f)
             val energy = kotlin.math.sqrt(envelope)
             val height = size.height * (0.10f + energy * 0.78f)
             val x = slot * (index + 0.5f)
@@ -322,12 +346,18 @@ fun AuroraSignalTimeline(
             val distanceFromHead = kotlin.math.abs(x - headX) / size.width.coerceAtLeast(1f)
             val headGlow = (1f - distanceFromHead * 18f).coerceIn(0f, 1f)
             val alpha = if (played) 0.64f + energy * 0.34f else 0.18f + energy * 0.30f
+            val colourMix = (normalizedIndex * 2f).coerceIn(0f, 1f)
+            val barColour = if (normalizedIndex < 0.5f) {
+                androidx.compose.ui.graphics.lerp(accentColor, secondaryColor, colourMix)
+            } else {
+                androidx.compose.ui.graphics.lerp(secondaryColor, tertiaryColor, (normalizedIndex - 0.5f) * 2f)
+            }
             drawLine(
-                color = if (played) accentColor.copy(alpha = alpha)
-                    else Color(0xFF9BA8C7).copy(alpha = alpha),
+                color = if (played) barColour.copy(alpha = alpha)
+                    else Color(0xFF9BA8C7).copy(alpha = alpha * 0.78f),
                 start = Offset(x, centerY - height / 2f),
                 end = Offset(x, centerY + height / 2f),
-                strokeWidth = (slot * 0.58f).coerceAtLeast(1.35f),
+                strokeWidth = (slot * 0.62f).coerceAtLeast(1.5f),
                 cap = StrokeCap.Round
             )
             if (headGlow > 0f) {
@@ -342,14 +372,16 @@ fun AuroraSignalTimeline(
         }
         // The bright playhead makes the current position immediately legible.
         drawLine(
-            color = accentColor.copy(alpha = if (isPlaying) 0.98f else 0.70f),
+            brush = Brush.verticalGradient(
+                listOf(tertiaryColor, Color.White, secondaryColor, accentColor)
+            ),
             start = Offset(headX, 1f),
             end = Offset(headX, size.height - 1f),
-            strokeWidth = 2.4f,
+            strokeWidth = 2.8f,
             cap = StrokeCap.Round
         )
-        val headEnergy = if (levels.isEmpty()) 0f else
-            levels[(safeProgress * levels.lastIndex).toInt().coerceIn(0, levels.lastIndex)].coerceIn(0f, 1f)
+        val headEnergy = if (currentLevels.isEmpty()) 0f else
+            currentLevels[(safeProgress * currentLevels.lastIndex).toInt().coerceIn(0, currentLevels.lastIndex)].coerceIn(0f, 1f)
         drawCircle(
             color = accentColor.copy(alpha = 0.12f + headEnergy * 0.22f),
             radius = 7.5f + headEnergy * 5f,
