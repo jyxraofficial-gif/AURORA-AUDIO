@@ -101,7 +101,8 @@ fun Aurora31BandEqPanel(
     settings: AuroraDspSettings,
     preferences: SharedPreferences,
     eqEnabled: Boolean,
-    onEqEnabledChange: (Boolean) -> Unit
+    onEqEnabledChange: (Boolean) -> Unit,
+    accentColor: Color = Color(0xFF55C8FF)
 ) {
     val frequencies = listOf(
         "20", "25", "31.5", "40", "50", "63", "80", "100",
@@ -212,7 +213,7 @@ fun Aurora31BandEqPanel(
     }
 
     Column(Modifier.fillMaxWidth()) {
-        Text("AURORA 31-BAND EQ", color = Color(0xFF55C8FF))
+        Text("AURORA 31-BAND EQ", color = accentColor)
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -248,7 +249,7 @@ fun Aurora31BandEqPanel(
             2500f, 3150f, 4000f, 5000f, 6300f,
             8000f, 10000f, 12500f, 16000f, 20000f
         )
-        Text("EQUALIZER GAIN CURVE", color = Color(0xFF55C8FF))
+        Text("EQUALIZER GAIN CURVE", color = accentColor)
         Text(
             "Configured gain per band · logarithmic frequency scale",
             color = Color(0xFF9BA8C7),
@@ -296,7 +297,7 @@ fun Aurora31BandEqPanel(
                 drawPath(
                     path = curve,
                     brush = Brush.horizontalGradient(
-                        listOf(Color(0xFFFF9D5C), Color(0xFF55C8FF), Color(0xFFB69CFF))
+                        listOf(Color(0xFFFF9D5C), accentColor, Color(0xFFB69CFF))
                     ),
                     style = Stroke(width = 3.2f)
                 )
@@ -317,7 +318,7 @@ fun Aurora31BandEqPanel(
             }
         }
 
-        Text("PRESETS", color = Color(0xFF55C8FF))
+        Text("PRESETS", color = accentColor)
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -345,7 +346,7 @@ fun Aurora31BandEqPanel(
                 ) {
                     Text(
                         preset.name,
-                        color = Color(0xFF55C8FF),
+                        color = accentColor,
                         maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                     )
@@ -374,7 +375,7 @@ fun Aurora31BandEqPanel(
             onClick = { newPresetName = ""; showSaveDialog = true },
             enabled = customPresets.size < 30
         ) {
-            Text("＋ SAVE CURRENT PRESET", color = Color(0xFF55C8FF))
+            Text("＋ SAVE CURRENT PRESET", color = accentColor)
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -411,12 +412,12 @@ fun Aurora31BandEqPanel(
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
-                Text("31 FREQUENCY BANDS", color = Color(0xFF55C8FF))
+                Text("31 FREQUENCY BANDS", color = accentColor)
                 Text("Fine-tune each band from −12 to +12 dB", color = Color(0xFF9BA8C7),
                     style = MaterialTheme.typography.bodySmall)
             }
             TextButton(onClick = { showBandControls = !showBandControls }) {
-                Text(if (showBandControls) "HIDE ▲" else "EDIT ▼", color = Color(0xFF55C8FF))
+                Text(if (showBandControls) "HIDE ▲" else "EDIT ▼", color = accentColor)
             }
         }
         if (showBandControls) {
@@ -428,7 +429,7 @@ fun Aurora31BandEqPanel(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text("${frequencies[index]} Hz", color = Color.White)
-                        Text("%.1f dB".format(level), color = Color(0xFF55C8FF))
+                        Text("%.1f dB".format(level), color = accentColor)
                     }
                     Slider(
                         value = level,
@@ -466,7 +467,7 @@ fun Aurora31BandEqPanel(
                 presetMessage = "Equalizer reset"
             }
         ) {
-            Text("RESET CUSTOM EQ", color = Color(0xFF55C8FF))
+            Text("RESET CUSTOM EQ", color = accentColor)
         }
     }
 
