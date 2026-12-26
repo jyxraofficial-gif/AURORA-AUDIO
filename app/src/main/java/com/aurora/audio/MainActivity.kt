@@ -1176,7 +1176,7 @@ private fun AuroraAudioContent(player: MediaController) {
 
                         if (visualizerEnabled) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 listOf("BARS" to "SPECTRUM", "WAVE" to "PULSE", "RADIAL" to "RADIAL", "LIQUID" to "LIQUID", "RIPPLE" to "DOT RIPPLE")
@@ -1187,7 +1187,6 @@ private fun AuroraAudioContent(player: MediaController) {
                                             onClick = { visualizerMode = mode },
                                             label = { Text(label, maxLines = 1,
                                                 style = MaterialTheme.typography.labelSmall) },
-                                            modifier = Modifier.weight(1f),
                                             colors = FilterChipDefaults.filterChipColors(
                                                 selectedContainerColor = activePalette.accent.copy(alpha = 0.22f),
                                                 selectedLabelColor = activePalette.accent,
