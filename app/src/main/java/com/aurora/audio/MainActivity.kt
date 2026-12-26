@@ -1361,6 +1361,8 @@ private fun AuroraAudioContent(player: MediaController) {
                             IconButton(
                                 onClick = { player.seekToPreviousMediaItem() },
                                 modifier = Modifier.size(48.dp)
+                                    .background(activePalette.panel.copy(alpha = 0.78f), RoundedCornerShape(50.dp))
+                                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(50.dp))
                             ) {
                                 Text("Ⅱ◀", color = Color.White,
                                     style = MaterialTheme.typography.titleLarge)
@@ -1384,6 +1386,8 @@ private fun AuroraAudioContent(player: MediaController) {
                             IconButton(
                                 onClick = { player.seekToNextMediaItem() },
                                 modifier = Modifier.size(48.dp)
+                                    .background(activePalette.panel.copy(alpha = 0.78f), RoundedCornerShape(50.dp))
+                                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(50.dp))
                             ) {
                                 Text("▶Ⅱ", color = Color.White,
                                     style = MaterialTheme.typography.titleLarge)
@@ -1398,6 +1402,8 @@ private fun AuroraAudioContent(player: MediaController) {
                                     player.repeatMode = repeatMode
                                 },
                                 modifier = Modifier.size(48.dp)
+                                    .background(activePalette.panel.copy(alpha = 0.78f), RoundedCornerShape(50.dp))
+                                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(50.dp))
                             ) {
                                 Text(
                                     when (repeatMode) {
@@ -1817,28 +1823,62 @@ private fun AuroraAudioContent(player: MediaController) {
                                 }
                             } else if ((libraryTab == "Albums" || libraryTab == "Artists") && selectedLibraryGroup == null) {
                                 itemsIndexed(libraryGroups) { _, group ->
-                                    Column(
+                                    val groupSong = filteredSongs.firstOrNull { indexed ->
+                                        if (libraryTab == "Albums") indexed.value.album == group
+                                        else indexed.value.artist == group
+                                    }?.value
+                                    val groupArtwork = rememberAlbumArtwork(groupSong?.uri, groupSong?.artworkUri)
+                                    val trackCount = filteredSongs.count { indexed ->
+                                        if (libraryTab == "Albums") indexed.value.album == group
+                                        else indexed.value.artist == group
+                                    }
+                                    Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clickable { selectedLibraryGroup = group }
-                                            .padding(vertical = 14.dp)
+                                            .padding(vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(group, color = Color.White,
-                                            style = MaterialTheme.typography.titleMedium)
-                                        val trackCount = filteredSongs.count { indexed ->
-                                            if (libraryTab == "Albums") {
-                                                indexed.value.album == group
+                                        Box(
+                                            modifier = Modifier
+                                                .size(64.dp)
+                                                .background(activePalette.panel, RoundedCornerShape(8.dp)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (groupArtwork != null) {
+                                                Image(
+                                                    bitmap = groupArtwork.asImageBitmap(),
+                                                    contentDescription = "$group artwork",
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    contentScale = ContentScale.Crop
+                                                )
                                             } else {
-                                                indexed.value.artist == group
+                                                Text(
+                                                    if (libraryTab == "Albums") "♫" else group.take(1).uppercase(),
+                                                    color = activePalette.accent,
+                                                    style = MaterialTheme.typography.headlineMedium
+                                                )
                                             }
                                         }
-
-                                        Text(
-                                            "$trackCount ${if (trackCount == 1) "track" else "tracks"}",
-                                            color = Muted
-                                        )
-                                        HorizontalDivider(color = activePalette.panel)
+                                        Spacer(Modifier.width(14.dp))
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(
+                                                group,
+                                                color = Color.White,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                "$trackCount ${if (trackCount == 1) "track" else "tracks"}",
+                                                color = Muted,
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
+                                        Text("›", color = activePalette.accent,
+                                            style = MaterialTheme.typography.headlineSmall)
                                     }
+                                    HorizontalDivider(color = activePalette.panel.copy(alpha = 0.72f))
                                 }
                             } else {
                                 if (selectedLibraryGroup != null) {
