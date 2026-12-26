@@ -81,8 +81,25 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Install emulator and Android 35 system image
-        run: sdkmanager "emulator" "system-images;android-35;google_apis;x86_64"
+      - name: Install emulator and Android 35 system image (retry corrupt downloads)
+        shell: bash
+        run: |
+          set -euo pipefail
+          packages=("emulator" "system-images;android-35;google_apis;x86_64")
+          for attempt in 1 2 3; do
+            echo "Android emulator package install attempt ${attempt}/3"
+            if yes | sdkmanager --install "${packages[@]}"; then
+              echo "Android emulator and system image installed."
+              exit 0
+            fi
+            if [ "${attempt}" -lt 3 ]; then
+              echo "SDK archive failed validation; clearing only this runner's partial Android 35 package/cache and retrying."
+              rm -rf "$ANDROID_HOME/system-images/android-35" "$HOME/.android/cache"
+              sleep $((attempt * 10))
+            fi
+          done
+          echo "Android emulator/system image installation failed after 3 attempts."
+          exit 1
 
       - name: Install Linux libraries required by Android Emulator
         run: |
