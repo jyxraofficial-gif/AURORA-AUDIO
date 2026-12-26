@@ -1218,15 +1218,40 @@ private fun AuroraAudioContent(player: MediaController) {
                             overflow = TextOverflow.Ellipsis
                         )
                         Spacer(Modifier.height(7.dp))
-                        Text(
-                            currentSong.title,
-                            color = Color.White,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.Light,
-                            letterSpacing = 0.1.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                currentSong.title,
+                                modifier = Modifier.weight(1f),
+                                color = Color.White,
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Light,
+                                letterSpacing = 0.1.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            IconButton(
+                                onClick = {
+                                    favouriteSongs = if (currentSong.uri in favouriteSongs) {
+                                        favouriteSongs - currentSong.uri
+                                    } else {
+                                        favouriteSongs + currentSong.uri
+                                    }
+                                    preferences.edit()
+                                        .putStringSet("favourite_songs", favouriteSongs.toSet())
+                                        .apply()
+                                },
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Text(
+                                    if (currentSong.uri in favouriteSongs) "♥" else "♡",
+                                    color = if (currentSong.uri in favouriteSongs) activePalette.accent else Muted,
+                                    style = MaterialTheme.typography.headlineSmall
+                                )
+                            }
+                        }
                         Spacer(Modifier.height(3.dp))
                         Text(
                             currentSong.artist,
@@ -1255,7 +1280,8 @@ private fun AuroraAudioContent(player: MediaController) {
                             onDraggingChange = { dragging = it },
                             onSeek = { fraction ->
                                 if (duration > 0L) player.seekTo((fraction * duration).toLong())
-                            }
+                            },
+                            onQueueClick = { showQueue = true; showAudioStudio = false }
                         )
 
                         Spacer(Modifier.height(14.dp))
