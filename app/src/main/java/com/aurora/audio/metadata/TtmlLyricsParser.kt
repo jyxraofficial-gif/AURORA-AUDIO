@@ -21,7 +21,7 @@ object TtmlLyricsParser {
     private val offsetTime = Regex("""^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(h|m|s|ms|f|t)$""", RegexOption.IGNORE_CASE)
 
     fun parse(content: String, additionalOffsetMs: Long = 0L): List<TimedLyricLine> {
-        if (content.isBlank()) return emptyList()
+        if (content.isBlank() || content.length > MAX_DOCUMENT_CHARS) return emptyList()
         val document = try {
             val factory = DocumentBuilderFactory.newInstance().apply {
                 isNamespaceAware = true
@@ -56,13 +56,13 @@ object TtmlLyricsParser {
         val paragraphs = root.getElementsByTagNameNS("*", "p")
         for (index in 0 until paragraphs.length) {
             val paragraph = paragraphs.item(index) as? Element ?: continue
-            val begin = parseTime(paragraph.getAttribute("begin"), effectiveFrameRate, tickRate) ?: 0L
-            val end = parseTime(paragraph.getAttribute("end"), effectiveFrameRate, tickRate)
+            val begin = parseTime(paragraph.getAttribute("begin"), effectiveFrameRate, tickRate, subFrameRate) ?: 0L
+            val end = parseTime(paragraph.getAttribute("end"), effectiveFrameRate, tickRate, subFrameRate)
                 ?: paragraph.getAttribute("dur").takeIf { it.isNotBlank() }
-                    ?.let { parseTime(it, effectiveFrameRate, tickRate) }
+                    ?.let { parseTime(it, effectiveFrameRate, tickRate, subFrameRate) }
                     ?.let { safeAdd(begin, it) }
             val segments = mutableListOf<Segment>()
-            collectSegments(paragraph, begin, end, effectiveFrameRate, tickRate, segments)
+            collectSegments(paragraph, begin, end, effectiveFrameRate, tickRate, subFrameRate, segments)
             val text = segments.joinToString("") { it.text }
                 .replace(Regex("\\s+"), " ").trim()
             if (text.isEmpty()) continue
@@ -105,15 +105,15 @@ object TtmlLyricsParser {
                         continue
                     }
                     val hasBegin = childElement.hasAttribute("begin")
-                    val relativeBegin = parseTime(childElement.getAttribute("begin"), frameRate, tickRate)
+                    val relativeBegin = parseTime(childElement.getAttribute("begin"), frameRate, tickRate, subFrameRate)
                     val childStart = relativeBegin?.let { safeAdd(parentStart, it) } ?: cursor
-                    val explicitEnd = parseTime(childElement.getAttribute("end"), frameRate, tickRate)
+                    val explicitEnd = parseTime(childElement.getAttribute("end"), frameRate, tickRate, subFrameRate)
                         ?.let { safeAdd(parentStart, it) }
-                    val duration = parseTime(childElement.getAttribute("dur"), frameRate, tickRate)
+                    val duration = parseTime(childElement.getAttribute("dur"), frameRate, tickRate, subFrameRate)
                     val childEnd = explicitEnd ?: duration?.let { safeAdd(childStart, it) } ?: parentEnd
                     val segmentStart = if (hasBegin) childStart else null
                     val before = output.size
-                    collectSegments(childElement, childStart, childEnd, frameRate, tickRate, output)
+                    collectSegments(childElement, childStart, childEnd, frameRate, tickRate, subFrameRate, output)
                     if (segmentStart != null && output.size == before) {
                         output += Segment(segmentStart, childEnd, childElement.textContent.orEmpty())
                     } else if (segmentStart != null) {
@@ -128,10 +128,10 @@ object TtmlLyricsParser {
         }
     }
 
-    private fun parseTime(raw: String, frameRate: Double, tickRate: Double): Long? {
+    private fun parseTime(raw: String, frameRate: Double, tickRate: Double, subFrameRate: Double): Long? {
         val value = raw.trim()
         if (value.isEmpty()) return null
-        val clock = clockTime.matchEntire(value)
+        val frameClock = frameClockTime.matchEntire(value)\n        if (frameClock != null) {\n            val hours = frameClock.groupValues[1].toLongOrNull() ?: 0L\n            val minutes = frameClock.groupValues[2].toLongOrNull() ?: return null\n            val seconds = frameClock.groupValues[3].toLongOrNull() ?: return null\n            val frames = frameClock.groupValues[4].toLongOrNull() ?: return null\n            if (frames >= frameRate.toLong().coerceAtLeast(1L)) return null\n            val subframes = frameClock.groupValues[5].toLongOrNull() ?: 0L\n            val base = ((hours * 60L + minutes) * 60L + seconds) * 1000.0\n            return (base + frames * 1000.0 / frameRate + subframes * 1000.0 / (frameRate * subFrameRate))\n                .takeIf { it.isFinite() && it <= Long.MAX_VALUE }?.toLong()\n        }\n        val clock = clockTime.matchEntire(value)
         if (clock != null) {
             val hours = clock.groupValues[1].toLongOrNull() ?: 0L
             val minutes = clock.groupValues[2].toLongOrNull() ?: return null
@@ -159,7 +159,7 @@ object TtmlLyricsParser {
         catch (_: ArithmeticException) { null }
     }
 
-    private fun safeAdd(a: Long, b: Long): Long =
+    private const val MAX_DOCUMENT_CHARS = 2 * 1024 * 1024\n\n    private fun safeAdd(a: Long, b: Long): Long =
         if (b > 0 && a > Long.MAX_VALUE - b) Long.MAX_VALUE
         else if (b < 0 && a < Long.MIN_VALUE - b) Long.MIN_VALUE
         else a + b
