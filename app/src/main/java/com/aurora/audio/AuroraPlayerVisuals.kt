@@ -110,17 +110,41 @@ fun AuroraPlayerArtwork(
                     center = center
                 )
             }
-            Column(
-                Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text("A", color = accentColor, fontWeight = FontWeight.Light,
-                    style = androidx.compose.material3.MaterialTheme.typography.displayLarge)
-                Text("AURORA AUDIO", color = Color.White,
-                    style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(8.dp))
-                Text("NOW PLAYING", color = accentColor.copy(alpha = 0.8f),
-                    style = androidx.compose.material3.MaterialTheme.typography.labelSmall)
+            Canvas(Modifier.fillMaxSize()) {
+                val center = Offset(size.width * 0.5f, size.height * 0.5f)
+                val radius = size.minDimension * 0.31f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(accentColor.copy(alpha = 0.26f), Color.Transparent),
+                        center = center,
+                        radius = size.minDimension * 0.48f
+                    ),
+                    radius = size.minDimension * 0.48f,
+                    center = center
+                )
+                drawCircle(
+                    color = Color(0xFF080D18).copy(alpha = 0.72f),
+                    radius = radius,
+                    center = center
+                )
+                for (groove in 1..9) {
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.055f - groove * 0.003f),
+                        radius = radius * (0.30f + groove * 0.075f),
+                        center = center,
+                        style = Stroke(width = 1.dp.toPx())
+                    )
+                }
+                drawCircle(
+                    brush = Brush.linearGradient(listOf(accentColor, secondaryColor, tertiaryColor)),
+                    radius = radius * 0.28f,
+                    center = center
+                )
+                drawCircle(
+                    color = Color(0xFF0A1020),
+                    radius = radius * 0.045f,
+                    center = center
+                )
             }
         }
 
