@@ -46,7 +46,8 @@ class PlaybackManifestInstrumentedTest {
     @OptIn(UnstableApi::class)
     @Test
     fun mediaControllerConnectsToPlaybackSessionAndExposesCoreCommands() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
         val sessionToken = SessionToken(
             context,
             ComponentName(context, AuroraPlaybackService::class.java)
@@ -55,16 +56,20 @@ class PlaybackManifestInstrumentedTest {
 
         try {
             val controller = controllerFuture.get(20, TimeUnit.SECONDS)
-            assertTrue(
-                "Playback session must expose play/pause to Android controllers",
-                controller.isCommandAvailable(Player.COMMAND_PLAY_PAUSE)
-            )
-            assertTrue(
-                "Playback session must expose seek within the current track",
-                controller.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
-            )
+            instrumentation.runOnMainSync {
+                assertTrue(
+                    "Playback session must expose play/pause to Android controllers",
+                    controller.isCommandAvailable(Player.COMMAND_PLAY_PAUSE)
+                )
+                assertTrue(
+                    "Playback session must expose seek within the current track",
+                    controller.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+                )
+            }
         } finally {
-            MediaController.releaseFuture(controllerFuture)
+            instrumentation.runOnMainSync {
+                MediaController.releaseFuture(controllerFuture)
+            }
         }
     }
 
