@@ -113,7 +113,8 @@ class DspAudioDiagnostics {
             val safePeak = postPeak.takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 0f
             postPeakBits.set(safePeak.toBits())
             postRmsBits.set(rmsBits(safeSum, postSampleCount))
-            updateMax(lastPostPeakBits, safePeak)
+            updateMax(postMaxPeakBits, safePeak)
+            lastPostPeakBits.set(safePeak.toBits())
             lastPostRmsBits.set(rmsBits(safeSum, postSampleCount))
         }
     }
@@ -130,7 +131,8 @@ class DspAudioDiagnostics {
             leftPeakBits.get().toFloatBits(), rightPeakBits.get().toFloatBits(),
             leftRmsBits.get().toFloatBits(), rightRmsBits.get().toFloatBits(),
             postPeakBits.get().toFloatBits(), postRmsBits.get().toFloatBits(),
-            lastPostPeakBits.get().toFloatBits(), lastPostRmsBits.get().toFloatBits()
+            lastPostPeakBits.get().toFloatBits(), lastPostRmsBits.get().toFloatBits(),
+            postMaxPeakBits.get().toFloatBits(), formatRate.get(), formatChannels.get(), formatEncoding
         )
     }
 
@@ -140,7 +142,9 @@ class DspAudioDiagnostics {
         peakBits.set(0f.toBits()); lastBlockPeakBits.set(0f.toBits()); lastBlockRmsBits.set(0f.toBits())
         lastBlockOverRange.set(0); lastBlockNonFinite.set(0)
         leftPeakBits.set(0); rightPeakBits.set(0); leftRmsBits.set(0); rightRmsBits.set(0)
-        postPeakBits.set(0); postRmsBits.set(0); lastPostPeakBits.set(0); lastPostRmsBits.set(0)
+        postPeakBits.set(0); postRmsBits.set(0); lastPostPeakBits.set(0); lastPostRmsBits.set(0); postMaxPeakBits.set(0)
+        java.util.Arrays.fill(spectrumRing, 0f)
+        spectrumSequence.set(0L)
     }
 
     private fun rmsBits(sumSquares: Double, count: Long): Int {
