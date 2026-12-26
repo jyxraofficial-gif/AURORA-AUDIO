@@ -260,10 +260,8 @@ fun Aurora31BandEqPanel(
         )
 
         Text("FREQUENCY BANDS", color = Color(0xFF55C8FF))
-        LazyColumn(
-            modifier = Modifier.fillMaxWidth().height(280.dp)
-        ) {
-            itemsIndexed(gains) { index, level ->
+        Column(Modifier.fillMaxWidth()) {
+            gains.forEachIndexed { index, level ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
