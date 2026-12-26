@@ -38,7 +38,7 @@ class AuroraPlaybackService : MediaSessionService() {
             clearSleepTimer()
             return
         }
-        sleepDeadlineMs = System.currentTimeMillis() + minutes * 60_000L
+        sleepDeadlineMs = SleepTimerDeadline.afterMinutes(minutes, System.currentTimeMillis())
         getSharedPreferences("aurora_audio", MODE_PRIVATE)
             .edit().putLong(PREF_SLEEP_DEADLINE, sleepDeadlineMs).apply()
         timerHandler.postDelayed(sleepTimerRunnable, minutes * 60_000L)
@@ -47,7 +47,7 @@ class AuroraPlaybackService : MediaSessionService() {
     private fun restoreSleepTimer() {
         val savedDeadline = getSharedPreferences("aurora_audio", MODE_PRIVATE)
             .getLong(PREF_SLEEP_DEADLINE, 0L)
-        val remaining = savedDeadline - System.currentTimeMillis()
+        val remaining = SleepTimerDeadline.remainingMillis(savedDeadline, System.currentTimeMillis())
         if (remaining > 0L) {
             sleepDeadlineMs = savedDeadline
             timerHandler.postDelayed(sleepTimerRunnable, remaining)
