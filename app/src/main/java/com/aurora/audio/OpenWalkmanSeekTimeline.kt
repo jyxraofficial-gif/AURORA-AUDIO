@@ -3,6 +3,7 @@ package com.aurora.audio
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,6 +40,7 @@ fun OpenWalkmanSeekTimeline(
     onProgressChange: (Float) -> Unit,
     onDraggingChange: (Boolean) -> Unit,
     onSeek: (Float) -> Unit,
+    onQueueClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var dragging by remember { mutableStateOf(false) }
@@ -52,7 +54,8 @@ fun OpenWalkmanSeekTimeline(
         Row(modifier = Modifier.fillMaxWidth()) {
             Text(elapsedLabel, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.weight(1f))
-            Text(queueLabel, color = muted, fontSize = 10.sp, letterSpacing = 0.5.sp)
+            Text(queueLabel, color = muted, fontSize = 10.sp, letterSpacing = 0.5.sp,
+                modifier = Modifier.clickable(onClick = onQueueClick))
             Spacer(Modifier.weight(1f))
             Text(durationLabel, color = Color.White.copy(alpha = 0.82f), fontSize = 11.sp)
         }
