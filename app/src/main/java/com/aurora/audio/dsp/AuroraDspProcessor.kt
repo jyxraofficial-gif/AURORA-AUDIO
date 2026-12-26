@@ -29,6 +29,9 @@ class AuroraDspProcessor(
     private var previousEqEnabled = false
     private var previousDspEnabled = false
     private var sampleGain = 1f
+    @Volatile private var visualizerLevels = FloatArray(32)
+
+    fun visualizerSnapshot(): FloatArray = visualizerLevels.copyOf()
 
     override fun onConfigure(
         inputAudioFormat: AudioProcessor.AudioFormat
@@ -106,6 +109,9 @@ class AuroraDspProcessor(
             .order(ByteOrder.nativeOrder())
 
         var sampleIndex = 0
+        val bytesPerSample = if (encoding == C.ENCODING_PCM_16BIT) 2 else 4
+        val frameCount = (inputBuffer.remaining() / bytesPerSample / channels).coerceAtLeast(1)
+        val blockPeaks = FloatArray(visualizerLevels.size)
 
         while (inputBuffer.hasRemaining()) {
             val channel = sampleIndex % channels
@@ -113,6 +119,12 @@ class AuroraDspProcessor(
                 C.ENCODING_PCM_16BIT -> inputBuffer.short / 32768f
                 C.ENCODING_PCM_FLOAT -> inputBuffer.float
                 else -> 0f
+            }
+
+            if (input.isFinite()) {
+                val frame = sampleIndex / channels
+                val bucket = (frame * blockPeaks.size / frameCount).coerceIn(0, blockPeaks.lastIndex)
+                blockPeaks[bucket] = maxOf(blockPeaks[bucket], abs(input).coerceIn(0f, 1f))
             }
 
             var processed = if (input.isFinite()) {
@@ -154,6 +166,10 @@ class AuroraDspProcessor(
         }
 
         output.flip()
+        val previousLevels = visualizerLevels
+        visualizerLevels = FloatArray(blockPeaks.size) { index ->
+            (previousLevels[index] * 0.42f + blockPeaks[index] * 0.58f).coerceIn(0f, 1f)
+        }
     }
 
     private fun applySoftLimiter(sample: Float): Float {
