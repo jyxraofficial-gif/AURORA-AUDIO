@@ -4,6 +4,9 @@ import android.content.SharedPreferences
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
@@ -13,6 +16,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
@@ -126,6 +133,7 @@ fun Aurora31BandEqPanel(
     var presetBeingRenamed by remember { mutableStateOf<String?>(null) }
     var renamePresetValue by remember { mutableStateOf("") }
     var presetMessage by remember { mutableStateOf<String?>(null) }
+    var showBandControls by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
     val exportPresetsLauncher = rememberLauncherForActivityResult(
@@ -232,6 +240,70 @@ fun Aurora31BandEqPanel(
             )
         }
 
+        Text("EQUALIZER CURVE", color = Color(0xFF55C8FF))
+        Text(
+            "Preview of your 31 band gain settings · −12 to +12 dB",
+            color = Color(0xFF9BA8C7),
+            style = MaterialTheme.typography.bodySmall
+        )
+        Canvas(
+            Modifier.fillMaxWidth().height(176.dp)
+                .background(Color(0xFF0D1423), RoundedCornerShape(14.dp))
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+        ) {
+            val left = 8f
+            val right = size.width - 8f
+            val top = 8f
+            val bottom = size.height - 22f
+            val plotWidth = right - left
+            val plotHeight = bottom - top
+            fun yFor(db: Float) = bottom - ((db.coerceIn(-12f, 12f) + 12f) / 24f) * plotHeight
+            for (db in listOf(-12f, -6f, 0f, 6f, 12f)) {
+                val y = yFor(db)
+                drawLine(
+                    color = Color(0xFF8292B2).copy(alpha = if (db == 0f) 0.42f else 0.16f),
+                    start = Offset(left, y), end = Offset(right, y),
+                    strokeWidth = if (db == 0f) 1.4f else 1f
+                )
+            }
+            val points = gains.mapIndexed { index, gain ->
+                val x = left + (index.toFloat() / (gains.lastIndex.coerceAtLeast(1))) * plotWidth
+                Offset(x, yFor(gain))
+            }
+            if (points.size > 1) {
+                val curve = Path().apply {
+                    moveTo(points.first().x, points.first().y)
+                    for (index in 1 until points.size) {
+                        val previous = points[index - 1]
+                        val current = points[index]
+                        val midX = (previous.x + current.x) / 2f
+                        quadraticTo(previous.x + (current.x - previous.x) * 0.72f, previous.y, midX, (previous.y + current.y) / 2f)
+                    }
+                    lineTo(points.last().x, points.last().y)
+                }
+                drawPath(
+                    path = curve,
+                    brush = Brush.horizontalGradient(
+                        listOf(Color(0xFFFF9D5C), Color(0xFF55C8FF), Color(0xFFB69CFF))
+                    ),
+                    style = Stroke(width = 3.2f)
+                )
+                points.forEach { point ->
+                    drawCircle(Color.White.copy(alpha = 0.82f), radius = 2.2f, center = point)
+                }
+            }
+            drawContext.canvas.nativeCanvas.apply {
+                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = android.graphics.Color.LTGRAY
+                    textSize = 9.dp.toPx()
+                }
+                drawText("20 Hz", left, size.height - 4f, paint)
+                drawText("1 kHz", left + plotWidth * 0.57f, size.height - 4f, paint)
+                paint.textAlign = android.graphics.Paint.Align.RIGHT
+                drawText("20 kHz", right, size.height - 4f, paint)
+            }
+        }
+
         Text("PRESETS", color = Color(0xFF55C8FF))
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -320,9 +392,23 @@ fun Aurora31BandEqPanel(
             enabled = engineEnabled
         )
 
-        Text("FREQUENCY BANDS", color = Color(0xFF55C8FF))
-        Column(Modifier.fillMaxWidth()) {
-            gains.forEachIndexed { index, level ->
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("31 FREQUENCY BANDS", color = Color(0xFF55C8FF))
+                Text("Fine-tune each band from −12 to +12 dB", color = Color(0xFF9BA8C7),
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            TextButton(onClick = { showBandControls = !showBandControls }) {
+                Text(if (showBandControls) "HIDE ▲" else "EDIT ▼", color = Color(0xFF55C8FF))
+            }
+        }
+        if (showBandControls) {
+            Column(Modifier.fillMaxWidth()) {
+                gains.forEachIndexed { index, level ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -348,6 +434,7 @@ fun Aurora31BandEqPanel(
                         enabled = engineEnabled && eqEnabled
                     )
                 }
+            }
             }
         }
 
