@@ -1,0 +1,97 @@
+# Velora — OpenWalkman parity audit
+
+**Baseline:** `feature/media-session-playback` at `28c28107fa799bd150e285880ed78c7c419a7e05`  
+**Reference:** [ExelecAKL/OpenWalkman](https://github.com/ExelecAKL/OpenWalkman) (MIT; inspect current source and notices before each reuse)
+
+This document is an engineering gap register, not a claim of feature parity. A feature is only marked complete after implementation and the relevant automated plus physical-device verification.
+
+## Current Velora baseline
+
+- Kotlin, Jetpack Compose, Media3 ExoPlayer and MediaSessionService.
+- Service-owned playback, Android media notification/session, queue persistence and recovery from source/decoder errors.
+- Custom Media3 audio renderer with a Kotlin PCM processor supporting 31 peaking-EQ bands, preamp and a soft limiter for PCM 16-bit/float.
+- Existing album/library/artist/playlist browsing, queue UI, cassette fallback artwork, player timeline and custom launcher identity.
+- DSF/DFF container inspection, raw DSD bit reader, FIR DSD-to-PCM decimator and DoP packing helpers exist as groundwork. They are not connected to the playback pipeline; Velora must not advertise DSD playback or DoP output yet.
+- CI currently verifies Kotlin compilation, unit tests, lint, debug APK packaging and playback-manifest instrumentation. It does not establish DAC output fidelity, bit-perfect routing, device compatibility, battery use or perceptual audio quality.
+
+## Reference findings
+
+OpenWalkman is now more than a desktop UI reference: its repository includes Android-specific Java components such as `WmMediaService`, `WmDsdAudioTrack`, widgets and Android audio integration, alongside a Rust native audio core. Its README describes a broad format, DSP, output and metadata feature set. Treat README claims as implementation leads, not proof of hardware-level behavior.
+
+Useful source areas to study:
+- Android: `native/android/WmMediaService.java`, `WmDsdAudioTrack.java`, `WmActivity.java`, widgets and manifest.
+- Native audio: `native/src/android_audio.rs`, `audio_ring.rs`, `dsp.rs`, `dsd_mod.rs`, `analysis.rs`, `browse.rs`, `app.rs`.
+- Verification: `docs/verification.md` distinguishes decoder fixture tests from actual endpoint/device measurements.
+- UI/design: `docs/reference.md`, Android assets and cassette/control artwork.
+
+OpenWalkman verification notes explicitly distinguish sample-accurate decoder tests from DAC, Bluetooth and analogue-output measurements. Velora must preserve that distinction.
+
+## Parity matrix
+
+| Capability | Velora baseline | Work required |
+|---|---|---|
+| Walkman-inspired player and cassette presentation | Present, Compose-native | Compare screen hierarchy, interaction states, responsive behavior and motion against reference; refine without copying trademarks or licensed assets without review |
+| Library, folders and collections | Basic local library and collection screens | Audit SAF folder import, nested folders, metadata coverage, filters, sort modes, large-library scan speed and duplicate handling |
+| Queue and playlists | Queue persistence and editing foundation | Verify drag reorder, play-next, multiple queues, playlist editing, restart recovery and edge cases |
+| Playback service | Media3 service and session | Stress-test lifecycle, audio focus, noisy-route pause, Bluetooth controls, route changes, process death and resume policy |
+| PCM decoding and output | Media3-supported formats and Android output | Inventory actual decoder support; inspect input/output formats; test sample-rate changes and output routes on physical devices |
+| DSP | 31-band peaking EQ, preamp, soft limiter | Add configurable parametric filters and presets only after measuring current CPU/latency; validate clipping, stability and channel isolation |
+| ReplayGain / loudness | Not verified | Parse tags, implement album/track modes and test gain staging/peak handling |
+| Gapless / crossfade | Not verified as parity feature | Implement and verify separately; never regress queue or MediaSession behavior |
+| DSD | Parser/reader/decimator/DoP helpers only | Build a tested streaming extractor/decoder path first; DoP requires a compatible direct USB output path and hardware validation |
+| Audio information / analysis | Not verified | Expose source metadata accurately; distinguish decoded input format from negotiated output format |
+| Lyrics / bookmarks / widgets / Auto | Not established as parity | Prioritise from user value and Android integration cost |
+| Performance and reliability | Basic CI coverage | Profile scan, scrolling, allocations, DSP CPU, playback latency, battery and long-session stability on real devices |
+
+## Implementation sequence
+
+### Phase 0 — Protect the working player
+1. Keep all work on `feature/media-session-playback`; never merge to `main` without explicit approval.
+2. Preserve `applicationId com.aurora.audio`, existing preferences, queue serialization and MediaSession behavior.
+3. Establish repeatable baseline tests and record the exact current build/artifact before audio-engine changes.
+4. Add regression tests before modifying the playback pipeline.
+
+### Phase 1 — Audio-engine correctness and observability
+1. Audit Media3 decoder and AudioSink behavior for each supported format.
+2. Add a source/output diagnostics model that never labels a decoder input format as a DAC output format.
+3. Test PCM 16-bit/float, channel layouts, sample-rate changes, clipping, non-finite samples, DSP bypass and limiter behavior.
+4. Add objective DSP tests (frequency response, gain, headroom, impulse response, channel isolation and CPU/latency budget).
+5. Implement persistent, user-selectable DSP presets and robust reset/bypass semantics.
+
+### Phase 2 — Audio features
+1. Parametric EQ with validated frequency/Q/gain bounds and stable biquad implementations.
+2. ReplayGain and album/track loudness handling with safe peak management.
+3. Verified gapless playback, then optional crossfade.
+4. Accurate track information and supported-format reporting.
+5. DSD streaming integration only after a design review of decoder, resampler, output format negotiation and USB route requirements.
+
+### Phase 3 — Library and Walkman interaction parity
+1. Audit folder/SAF import and metadata fields.
+2. Add robust sorting/filtering and deep track information.
+3. Improve queue operations and playlist workflows.
+4. Compare cassette/player interactions and collection navigation against Android reference assets.
+5. Keep Compose UI state separate from service-owned playback state.
+
+### Phase 4 — Device verification
+- Test local files on multiple Android versions/devices.
+- Test wired, Bluetooth and USB DAC routes separately.
+- Capture actual negotiated output information where Android exposes it.
+- Compare decoded PCM samples before output; do not infer DAC bit-perfect behavior from a decoder test.
+- Measure CPU, memory, battery and playback interruptions over long sessions.
+
+## Reuse and licensing rules
+
+- OpenWalkman's original source is MIT; preserve its copyright and license notice when copying or adapting code.
+- Inspect `NOTICE` and `THIRD_PARTY_LICENSES.md` before reusing assets, fonts, dependencies or bundled components. A repository-level MIT license does not automatically relicense third-party material.
+- Translate desktop egui/Rust UI patterns into Compose rather than embedding desktop UI code.
+- Prefer small, independently testable Kotlin implementations when they fit Android better.
+- Do not import a second complete playback engine or replace Media3 without a measured technical reason and a migration plan.
+- Do not claim native DSD, DoP, bit-perfect output, hi-res output or superior sound until the exact path is implemented and tested on compatible hardware.
+
+## Definition of parity
+
+A row is not complete because a screen exists or a setting is visible. Completion requires:
+1. Working end-to-end behavior.
+2. Automated tests for edge cases and regression.
+3. Verified physical-device behavior when output hardware, routing, Bluetooth, lifecycle or performance is involved.
+4. Accurate user-facing capability labels and documentation.
