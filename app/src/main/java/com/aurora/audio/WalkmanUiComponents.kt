@@ -250,3 +250,125 @@ internal fun WalkmanCategorySelector(
         }
     }
 }
+
+
+/** Artwork-forward album, artist and playlist row using the restrained Walkman collection hierarchy. */
+@Composable
+internal fun WalkmanCollectionRow(
+    title: String,
+    subtitle: String,
+    artwork: Bitmap?,
+    accent: Color,
+    glyph: String,
+    circularArtwork: Boolean = false,
+    onClick: () -> Unit,
+    trailing: @Composable RowScope.() -> Unit = {}
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(3.dp))
+            .background(Color(0xFF111316))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.size(76.dp)
+                .clip(if (circularArtwork) RoundedCornerShape(50) else RoundedCornerShape(2.dp))
+                .background(Color(0xFF202328))
+                .border(1.dp, Color.White.copy(alpha = 0.07f),
+                    if (circularArtwork) RoundedCornerShape(50) else RoundedCornerShape(2.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (artwork != null) {
+                Image(
+                    bitmap = artwork.asImageBitmap(),
+                    contentDescription = "$title artwork",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Text(glyph, color = accent, fontSize = 27.sp, fontWeight = FontWeight.Light)
+            }
+        }
+        Spacer(Modifier.width(13.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(title, color = Color(0xFFF2F2F0), fontSize = 15.sp,
+                fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = Color(0xFF92969D), fontSize = 9.sp,
+                letterSpacing = 0.8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Box(Modifier.width(28.dp).height(2.dp).background(accent.copy(alpha = 0.75f)))
+        }
+        trailing()
+    }
+    Spacer(Modifier.height(5.dp))
+}
+
+/** Compact collection detail banner shared by album, artist and playlist screens. */
+@Composable
+internal fun WalkmanCollectionHero(
+    title: String,
+    subtitle: String,
+    artwork: Bitmap?,
+    accent: Color,
+    glyph: String,
+    onPlay: () -> Unit,
+    enabled: Boolean
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 10.dp)
+            .background(Color(0xFF141619), RoundedCornerShape(3.dp))
+            .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(3.dp))
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.size(104.dp).clip(RoundedCornerShape(2.dp))
+                .background(Color(0xFF202328)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (artwork != null) {
+                Image(bitmap = artwork.asImageBitmap(), contentDescription = "$title artwork",
+                    modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            } else {
+                Text(glyph, color = accent, fontSize = 34.sp, fontWeight = FontWeight.Light)
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Text("COLLECTION", color = accent, fontSize = 9.sp, letterSpacing = 1.4.sp)
+            Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Medium,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = Color(0xFF96999F), fontSize = 9.sp, letterSpacing = 0.7.sp)
+            Text(
+                "▶  PLAY",
+                modifier = Modifier.clip(RoundedCornerShape(2.dp))
+                    .background(if (enabled) accent else accent.copy(alpha = 0.22f))
+                    .clickable(enabled = enabled, onClick = onPlay)
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                color = if (enabled) Color(0xFF101113) else Color(0xFF777777),
+                fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp
+            )
+        }
+    }
+}
+
+/** Deliberate empty state for a library category with no user-created content. */
+@Composable
+internal fun WalkmanEmptyLibraryState(
+    title: String,
+    detail: String,
+    accent: Color,
+    glyph: String
+) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 34.dp, horizontal = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(9.dp)
+    ) {
+        Text(glyph, color = accent.copy(alpha = 0.8f), fontSize = 34.sp)
+        Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+        Text(detail, color = Color(0xFF92969D), fontSize = 12.sp,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
+}
