@@ -585,8 +585,6 @@ class AuroraDspProcessorTest {
         assertEquals(-output[1], output[4], 0.00001f)
     }
 
-}
-
 
     @Test fun lowShelfBoostIncreasesLowFrequency() {
         val boosted = createProcessor(); boosted.settings.update { it.copy(graphicEqEnabled = true, lowShelfGainDb = 6f, limiterEnabled = false) }
@@ -598,3 +596,4 @@ class AuroraDspProcessorTest {
         val flat = createProcessor(); flat.settings.update { it.copy(graphicEqEnabled = true, limiterEnabled = false) }
         assertTrue(measureProcessorRms(boosted, 14000.0) > measureProcessorRms(flat, 14000.0) * 1.5)
     }
+}
