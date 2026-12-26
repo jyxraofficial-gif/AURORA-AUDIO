@@ -1,6 +1,8 @@
 package com.aurora.audio.dsp
 
 import android.content.SharedPreferences
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -9,6 +11,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
@@ -39,42 +42,50 @@ private fun builtInEqPresets(): List<SavedEqPreset> {
     )
 }
 
-private fun readCustomEqPresets(preferences: SharedPreferences): List<SavedEqPreset> {
+private fun parseCustomEqPresets(json: String?): List<SavedEqPreset>? {
     return try {
-        val array = JSONArray(preferences.getString("dsp_custom_presets", "[]"))
+        val array = JSONArray(json ?: "[]")
         (0 until array.length()).mapNotNull { index ->
             val item = array.getJSONObject(index)
             val gains = item.getJSONArray("gains")
             if (gains.length() != 31) return@mapNotNull null
+            val name = item.optString("name").trim().take(32)
+            val preamp = item.optDouble("preamp", 0.0).toFloat()
             SavedEqPreset(
-                name = item.optString("name").trim(),
-                preampDb = item.optDouble("preamp", 0.0).toFloat().coerceIn(-24f, 12f),
-                gainsDb = (0 until gains.length()).map {
-                    gains.optDouble(it, 0.0).toFloat().let { value ->
-                        if (value.isFinite()) value.coerceIn(-12f, 12f) else 0f
-                    }
+                name = name,
+                preampDb = if (preamp.isFinite()) preamp.coerceIn(-24f, 12f) else 0f,
+                gainsDb = (0 until 31).map { band ->
+                    val value = gains.optDouble(band, 0.0).toFloat()
+                    if (value.isFinite()) value.coerceIn(-12f, 12f) else 0f
                 }
             ).takeIf { it.name.isNotBlank() }
-        }
+        }.distinctBy { it.name.lowercase() }.take(30)
     } catch (_: Exception) {
-        emptyList()
+        null
     }
+}
+
+private fun readCustomEqPresets(preferences: SharedPreferences): List<SavedEqPreset> =
+    parseCustomEqPresets(preferences.getString("dsp_custom_presets", "[]")) ?: emptyList()
+
+private fun encodeCustomEqPresets(presets: List<SavedEqPreset>): String {
+    val array = JSONArray()
+    presets.take(30).forEach { preset ->
+        array.put(
+            JSONObject()
+                .put("name", preset.name.take(32))
+                .put("preamp", preset.preampDb.coerceIn(-24f, 12f))
+                .put("gains", JSONArray(preset.gainsDb.take(31)))
+        )
+    }
+    return array.toString()
 }
 
 private fun writeCustomEqPresets(
     preferences: SharedPreferences,
     presets: List<SavedEqPreset>
 ) {
-    val array = JSONArray()
-    presets.forEach { preset ->
-        array.put(
-            JSONObject()
-                .put("name", preset.name)
-                .put("preamp", preset.preampDb)
-                .put("gains", JSONArray(preset.gainsDb))
-        )
-    }
-    preferences.edit().putString("dsp_custom_presets", array.toString()).apply()
+    preferences.edit().putString("dsp_custom_presets", encodeCustomEqPresets(presets)).apply()
 }
 
 @Composable
@@ -115,6 +126,48 @@ fun Aurora31BandEqPanel(
     var presetBeingRenamed by remember { mutableStateOf<String?>(null) }
     var renamePresetValue by remember { mutableStateOf("") }
     var presetMessage by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+
+    val exportPresetsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) {
+            presetMessage = "Preset export cancelled"
+        } else {
+            val result = runCatching {
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use {
+                    it.write(encodeCustomEqPresets(customPresets))
+                } ?: error("Unable to open export destination")
+            }
+            presetMessage = if (result.isSuccess) "Exported ${customPresets.size} custom presets" else "Preset export failed"
+        }
+    }
+
+    val importPresetsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) {
+            presetMessage = "Preset import cancelled"
+        } else {
+            val json = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    ?: error("Unable to read selected file")
+            }.getOrNull()
+            val imported = json?.let(::parseCustomEqPresets)
+            if (imported == null) {
+                presetMessage = "Invalid preset file"
+            } else {
+                val merged = (customPresets + imported).fold(mutableListOf<SavedEqPreset>()) { acc, preset ->
+                    val existing = acc.indexOfFirst { it.name.equals(preset.name, ignoreCase = true) }
+                    if (existing >= 0) acc[existing] = preset else acc.add(preset)
+                    acc
+                }.takeLast(30)
+                customPresets = merged
+                writeCustomEqPresets(preferences, merged)
+                presetMessage = "Imported ${imported.size} presets"
+            }
+        }
+    }
 
     fun applyPreset(preset: SavedEqPreset) {
         preamp = preset.preampDb
@@ -237,6 +290,19 @@ fun Aurora31BandEqPanel(
             enabled = customPresets.size < 30
         ) {
             Text("＋ SAVE CURRENT PRESET", color = Color(0xFF55C8FF))
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = { exportPresetsLauncher.launch("Aurora-EQ-Presets.json") },
+                modifier = Modifier.weight(1f)
+            ) { Text("EXPORT", maxLines = 1) }
+            OutlinedButton(
+                onClick = { importPresetsLauncher.launch(arrayOf("application/json", "text/*")) },
+                modifier = Modifier.weight(1f)
+            ) { Text("IMPORT", maxLines = 1) }
         }
         presetMessage?.let { Text(it, color = Color(0xFF9BA8C7), style = MaterialTheme.typography.bodySmall) }
 
