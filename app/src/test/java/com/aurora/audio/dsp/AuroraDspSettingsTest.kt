@@ -216,3 +216,11 @@ class AuroraDspSettingsTest {
     }
 
 }
+
+
+    @Test fun shelfGainsAreSanitized() {
+        val settings = AuroraDspSettings()
+        settings.update { it.copy(lowShelfGainDb = 30f, highShelfGainDb = Float.NaN) }
+        assertEquals(12f, settings.snapshot().lowShelfGainDb, 0f)
+        assertEquals(0f, settings.snapshot().highShelfGainDb, 0f)
+    }

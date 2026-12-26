@@ -7,6 +7,8 @@ data class DspConfig(
     val preampDb: Float = 0f,
     val graphicEqEnabled: Boolean = false,
     val bandGainsDb: List<Float> = List(31) { 0f },
+    val lowShelfGainDb: Float = 0f,
+    val highShelfGainDb: Float = 0f,
     val limiterEnabled: Boolean = true
 )
 
@@ -33,7 +35,9 @@ class AuroraDspSettings {
                 ?.coerceIn(-12f, 12f) ?: 0f
         }
 
-        return config.copy(preampDb = preamp, bandGainsDb = bands)
+        val lowShelf = config.lowShelfGainDb.takeIf { it.isFinite() }?.coerceIn(-12f, 12f) ?: 0f
+        val highShelf = config.highShelfGainDb.takeIf { it.isFinite() }?.coerceIn(-12f, 12f) ?: 0f
+        return config.copy(preampDb = preamp, bandGainsDb = bands, lowShelfGainDb = lowShelf, highShelfGainDb = highShelf)
     }
 
     fun setPreamp(value: Float) {
@@ -58,7 +62,9 @@ class AuroraDspSettings {
         update {
             it.copy(
                 preampDb = 0f,
-                bandGainsDb = List(31) { 0f }
+                bandGainsDb = List(31) { 0f },
+                lowShelfGainDb = 0f,
+                highShelfGainDb = 0f
             )
         }
     }

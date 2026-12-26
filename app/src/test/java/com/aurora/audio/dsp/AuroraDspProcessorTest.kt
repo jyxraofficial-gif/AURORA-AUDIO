@@ -586,3 +586,15 @@ class AuroraDspProcessorTest {
     }
 
 }
+
+
+    @Test fun lowShelfBoostIncreasesLowFrequency() {
+        val boosted = createProcessor(); boosted.settings.update { it.copy(graphicEqEnabled = true, lowShelfGainDb = 6f, limiterEnabled = false) }
+        val flat = createProcessor(); flat.settings.update { it.copy(graphicEqEnabled = true, limiterEnabled = false) }
+        assertTrue(measureProcessorRms(boosted, 60.0) > measureProcessorRms(flat, 60.0) * 1.5)
+    }
+    @Test fun highShelfBoostIncreasesHighFrequency() {
+        val boosted = createProcessor(); boosted.settings.update { it.copy(graphicEqEnabled = true, highShelfGainDb = 6f, limiterEnabled = false) }
+        val flat = createProcessor(); flat.settings.update { it.copy(graphicEqEnabled = true, limiterEnabled = false) }
+        assertTrue(measureProcessorRms(boosted, 14000.0) > measureProcessorRms(flat, 14000.0) * 1.5)
+    }

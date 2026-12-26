@@ -25,6 +25,10 @@ class AuroraDspProcessor(
     )
 
     private var filters: Array<Array<BiquadFilter>> = emptyArray()
+    private var lowShelfFilters: Array<BiquadFilter> = emptyArray()
+    private var highShelfFilters: Array<BiquadFilter> = emptyArray()
+    private var previousLowShelfGain = Float.NaN
+    private var previousHighShelfGain = Float.NaN
     private var previousGains: List<Float>? = null
     private var previousEqEnabled = false
     private var previousDspEnabled = false
@@ -46,6 +50,10 @@ class AuroraDspProcessor(
         filters = Array(channels) {
             Array(frequencies.size) { BiquadFilter() }
         }
+        lowShelfFilters = Array(channels) { BiquadFilter() }
+        highShelfFilters = Array(channels) { BiquadFilter() }
+        previousLowShelfGain = Float.NaN
+        previousHighShelfGain = Float.NaN
         activeFilterBands = IntArray(0)
         previousGains = null
         previousEqEnabled = false
@@ -53,9 +61,7 @@ class AuroraDspProcessor(
     }
 
     private fun updateFilters(config: DspConfig) {
-        if (previousGains == config.bandGainsDb &&
-            previousEqEnabled == config.graphicEqEnabled
-        ) return
+        if (previousGains == config.bandGainsDb && previousEqEnabled == config.graphicEqEnabled && previousLowShelfGain == config.lowShelfGainDb && previousHighShelfGain == config.highShelfGainDb) return
 
         val rate = inputAudioFormat.sampleRate
 
@@ -83,8 +89,14 @@ class AuroraDspProcessor(
             }
         }
 
+        for (channel in filters.indices) {
+            lowShelfFilters[channel].configure(rate, 120f, if (config.graphicEqEnabled) config.lowShelfGainDb else 0f, 0.707f, BiquadType.LOW_SHELF)
+            highShelfFilters[channel].configure(rate, 10000f, if (config.graphicEqEnabled) config.highShelfGainDb else 0f, 0.707f, BiquadType.HIGH_SHELF)
+        }
         previousGains = config.bandGainsDb
         previousEqEnabled = config.graphicEqEnabled
+        previousLowShelfGain = config.lowShelfGainDb
+        previousHighShelfGain = config.highShelfGainDb
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
@@ -142,9 +154,9 @@ class AuroraDspProcessor(
                 activeFilterBands.isNotEmpty()
             ) {
                 val channelFilters = filters[channel]
-                for (band in activeFilterBands) {
-                    processed = channelFilters[band].process(processed)
-                }
+                for (band in activeFilterBands) processed = channelFilters[band].process(processed)
+                processed = lowShelfFilters[channel].process(processed)
+                processed = highShelfFilters[channel].process(processed)
             }
 
             if (!processed.isFinite()) {
