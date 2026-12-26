@@ -149,10 +149,10 @@ private fun savePlaylists(context: Context, playlists: List<Playlist>) {
         .apply()
 }
 
-private val Background = Color(0xFF080B14)
-private val Panel = Color(0xFF151B2B)
-private val Accent = Color(0xFF8DAEFF)
-private val Muted = Color(0xFF9BA8C7)
+private val Background = Color(0xFF090A0C)
+private val Panel = Color(0xFF191A1D)
+private val Accent = Color(0xFFF5CE79)
+private val Muted = Color(0xFF96989D)
 
 private val artworkBitmapCache = object : LruCache<String, Bitmap>(16 * 1024) {
     override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
@@ -857,8 +857,8 @@ private fun AuroraAudioContent(player: MediaController) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 16.dp)
+                        .then(if (showQueue || showAudioStudio) Modifier else Modifier.verticalScroll(rememberScrollState()))
+                        .padding(horizontal = 20.dp, vertical = 12.dp)
                         .padding(bottom = 76.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -867,7 +867,7 @@ private fun AuroraAudioContent(player: MediaController) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            "WALKMAN  ·  NOW PLAYING",
+                            "VELORA  /  WALKMAN",
                             color = activePalette.accent,
                             style = MaterialTheme.typography.labelSmall,
                             letterSpacing = 1.2.sp
@@ -889,10 +889,12 @@ private fun AuroraAudioContent(player: MediaController) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text("UP NEXT", color = Color.White,
-                                    style = MaterialTheme.typography.titleLarge)
+                                Text("PLAY QUEUE", color = Color.White,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Light,
+                                    letterSpacing = 0.3.sp)
                                 Text(
-                                    "${playbackQueue.size} tracks  ·  ${if (currentSong != null) "Playing now" else "Ready to play"}",
+                                    "${playbackQueue.size} TRACKS  ·  ${if (currentSong != null) "NOW PLAYING" else "READY"}",
                                     color = Muted, style = MaterialTheme.typography.labelSmall
                                 )
                             }
@@ -934,8 +936,8 @@ private fun AuroraAudioContent(player: MediaController) {
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(52.dp)
-                                            .background(activePalette.panel, RoundedCornerShape(8.dp)),
+                                            .size(48.dp)
+                                            .background(Color(0xFF202226), RoundedCornerShape(3.dp)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         if (queueArtwork != null) {
@@ -1193,7 +1195,7 @@ private fun AuroraAudioContent(player: MediaController) {
                         }
                         }
                     } else {
-                        Spacer(Modifier.height(18.dp))
+                        Spacer(Modifier.height(10.dp))
 
                         AuroraPlayerArtwork(
                             artwork = albumArtwork,
@@ -1202,7 +1204,7 @@ private fun AuroraAudioContent(player: MediaController) {
                             accentColor = activePalette.accent,
                             secondaryColor = activePalette.secondary,
                             tertiaryColor = activePalette.tertiary,
-                            modifier = Modifier.fillMaxWidth().widthIn(max = 320.dp).aspectRatio(1f),
+                            modifier = Modifier.fillMaxWidth().widthIn(max = 344.dp).aspectRatio(1f),
                             onSwipe = { direction ->
                                 when (direction) {
                                     "up" -> { returnToPlayerOnBack = true; showPlayer = false; showQueue = false; showAudioStudio = false }
@@ -1227,8 +1229,9 @@ private fun AuroraAudioContent(player: MediaController) {
                         Text(
                             currentSong.title,
                             color = Color.White,
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.headlineSmall,
                             fontWeight = androidx.compose.ui.text.font.FontWeight.Light,
+                            letterSpacing = 0.1.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1236,13 +1239,13 @@ private fun AuroraAudioContent(player: MediaController) {
                         Text(
                             currentSong.artist,
                             color = Color.White.copy(alpha = 0.78f),
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             currentSong.album,
-                            color = Muted,
+                            color = Muted.copy(alpha = 0.78f),
                             style = MaterialTheme.typography.bodySmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -1267,7 +1270,7 @@ private fun AuroraAudioContent(player: MediaController) {
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.SpaceEvenly,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             IconButton(
@@ -1275,9 +1278,9 @@ private fun AuroraAudioContent(player: MediaController) {
                                     shuffle = !shuffle
                                     player.shuffleModeEnabled = shuffle
                                 },
-                                modifier = Modifier.size(48.dp)
-                                    .background(activePalette.panel.copy(alpha = 0.78f), RoundedCornerShape(50.dp))
-                                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(50.dp))
+                                modifier = Modifier.size(44.dp)
+                                    .background(Color(0xFF191A1D), RoundedCornerShape(50.dp))
+                                    .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(50.dp))
                             ) {
                                 Text(
                                     "⤨",
@@ -1287,9 +1290,9 @@ private fun AuroraAudioContent(player: MediaController) {
                             }
                             IconButton(
                                 onClick = { player.seekToPreviousMediaItem() },
-                                modifier = Modifier.size(48.dp)
-                                    .background(activePalette.panel.copy(alpha = 0.78f), RoundedCornerShape(50.dp))
-                                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(50.dp))
+                                modifier = Modifier.size(44.dp)
+                                    .background(Color(0xFF191A1D), RoundedCornerShape(50.dp))
+                                    .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(50.dp))
                             ) {
                                 Text("Ⅱ◀", color = Color.White,
                                     style = MaterialTheme.typography.titleLarge)
@@ -1299,7 +1302,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                     if (player.isPlaying) player.pause()
                                     else player.play()
                                 },
-                                modifier = Modifier.size(64.dp),
+                                modifier = Modifier.size(68.dp),
                                 shape = RoundedCornerShape(50.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = activePalette.accent),
                                 contentPadding = PaddingValues(0.dp)
@@ -1312,9 +1315,9 @@ private fun AuroraAudioContent(player: MediaController) {
                             }
                             IconButton(
                                 onClick = { player.seekToNextMediaItem() },
-                                modifier = Modifier.size(48.dp)
-                                    .background(activePalette.panel.copy(alpha = 0.78f), RoundedCornerShape(50.dp))
-                                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(50.dp))
+                                modifier = Modifier.size(44.dp)
+                                    .background(Color(0xFF191A1D), RoundedCornerShape(50.dp))
+                                    .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(50.dp))
                             ) {
                                 Text("▶Ⅱ", color = Color.White,
                                     style = MaterialTheme.typography.titleLarge)
@@ -1328,9 +1331,9 @@ private fun AuroraAudioContent(player: MediaController) {
                                     }
                                     player.repeatMode = repeatMode
                                 },
-                                modifier = Modifier.size(48.dp)
-                                    .background(activePalette.panel.copy(alpha = 0.78f), RoundedCornerShape(50.dp))
-                                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(50.dp))
+                                modifier = Modifier.size(44.dp)
+                                    .background(Color(0xFF191A1D), RoundedCornerShape(50.dp))
+                                    .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(50.dp))
                             ) {
                                 Text(
                                     when (repeatMode) {
@@ -1406,13 +1409,13 @@ private fun AuroraAudioContent(player: MediaController) {
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(
-                                "MUSIC LIBRARY",
+                                "YOUR MUSIC",
                                 color = activePalette.accent,
                                 style = MaterialTheme.typography.labelSmall,
                                 letterSpacing = 1.8.sp
                             )
                             Text(
-                                "Your collection",
+                                "Library",
                                 color = Color.White,
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.Light
@@ -1582,7 +1585,10 @@ private fun AuroraAudioContent(player: MediaController) {
                         ScrollableTabRow(
                             selectedTabIndex = listOf("Songs", "Albums", "Artists", "Favourites", "Playlists")
                                 .indexOf(libraryTab),
-                            edgePadding = 8.dp
+                            edgePadding = 0.dp,
+                            containerColor = Color.Transparent,
+                            contentColor = activePalette.accent,
+                            divider = {}
                         ) {
                             listOf("Songs", "Albums", "Artists", "Favourites", "Playlists").forEach { tab ->
                                 Tab(
@@ -1930,13 +1936,14 @@ private fun AuroraAudioContent(player: MediaController) {
                 Row(
                     modifier = Modifier.align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .background(Color(0xFF080808))
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                        .background(Color(0xFF090A0C))
+                        .border(1.dp, Color.White.copy(alpha = 0.055f))
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     listOf(
-                        Triple("♫", "PLAYER", "player"),
+                        Triple("◖", "PLAYER", "player"),
                         Triple("▤", "LIBRARY", "library"),
                         Triple("≡", "QUEUE", "queue"),
                         Triple("◉", "SOUND", "sound")
