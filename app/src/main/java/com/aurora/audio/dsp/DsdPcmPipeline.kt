@@ -12,29 +12,42 @@ class RawDsdReader(
 ) {
     private val bytesPerChannelBlock = if (header.container == DsdFileHeader.Container.DSF) 4096 else 0
     private var samplePosition = 0L
+    private val cachedByteIndices = LongArray(header.channels) { -1L }
+    private val cachedBytes = IntArray(header.channels)
 
     fun seek(sample: Long) {
         require(sample in 0..header.sampleCountPerChannel)
         samplePosition = sample
+        cachedByteIndices.fill(-1L)
     }
 
     fun position(): Long = samplePosition
 
-    /**
-     * Reads one DSD bit per channel, returning -1.0 or +1.0.
-     * DSF stores channel blocks; DFF stores channel-interleaved bytes.
-     */
+    /** Allocating convenience API. Prefer readFrameInto() in streaming playback. */
     fun readFrame(): FloatArray? {
-        if (samplePosition >= header.sampleCountPerChannel) return null
         val result = FloatArray(header.channels)
+        return if (readFrameInto(result)) result else null
+    }
+
+    /**
+     * Reads one DSD bit per channel into a caller-owned buffer, returning -1.0 or +1.0.
+     * Reuses cached source bytes so sequential reading performs one I/O read per byte.
+     */
+    fun readFrameInto(target: FloatArray): Boolean {
+        require(target.size >= header.channels)
+        if (samplePosition >= header.sampleCountPerChannel) return false
+        val byteIndex = samplePosition / 8L
+        val bitInByte = (samplePosition % 8L).toInt()
         for (channel in 0 until header.channels) {
-            val byte = readChannelByte(channel, samplePosition / 8L)
-            val bitInByte = (samplePosition % 8L).toInt()
+            if (cachedByteIndices[channel] != byteIndex) {
+                cachedBytes[channel] = readChannelByte(channel, byteIndex)
+                cachedByteIndices[channel] = byteIndex
+            }
             val bitIndex = if (header.lsbFirst) bitInByte else 7 - bitInByte
-            result[channel] = if (((byte ushr bitIndex) and 1) == 1) 1f else -1f
+            target[channel] = if (((cachedBytes[channel] ushr bitIndex) and 1) == 1) 1f else -1f
         }
         samplePosition++
-        return result
+        return true
     }
 
     private fun readChannelByte(channel: Int, byteInChannel: Long): Int {
