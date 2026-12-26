@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -133,6 +135,17 @@ fun AuroraLiveVisualizer(
     modifier: Modifier = Modifier,
     accentColor: Color = Color(0xFF8DAEFF)
 ) {
+    val liquidMotion = rememberInfiniteTransition(label = "aurora_liquid_motion")
+    val liquidPhase by liquidMotion.animateFloat(
+        initialValue = 0f,
+        targetValue = (Math.PI * 2.0).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 7200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "aurora_liquid_phase"
+    )
+
     Canvas(modifier) {
         val count = 64
         val center = Offset(size.width / 2f, size.height / 2f)
@@ -149,6 +162,66 @@ fun AuroraLiveVisualizer(
         fun tint(index: Int, alpha: Float): Color = accentColor.copy(alpha = alpha)
 
         when (mode) {
+            "LIQUID" -> {
+                val mid = size.height * 0.57f
+                val phase = liquidPhase.toDouble()
+                // Soft expanding rings create the water-surface illusion; the
+                // audio envelope changes their strength without faking FFT data.
+                for (ring in 0..2) {
+                    val cycle = ((liquidPhase / (Math.PI * 2.0).toFloat()) + ring * 0.31f) % 1f
+                    val radius = size.minDimension * (0.16f + cycle * 0.43f)
+                    drawCircle(
+                        color = accentColor.copy(alpha = (1f - cycle) * 0.16f),
+                        radius = radius,
+                        center = center,
+                        style = Stroke(width = 1.4f + (1f - cycle) * 1.4f)
+                    )
+                }
+                for (layer in 0..2) {
+                    val wave = androidx.compose.ui.graphics.Path()
+                    val amplitudeBase = size.height * (0.035f + layer * 0.012f)
+                    for (index in 0 until count) {
+                        val x = index.toFloat() / (count - 1) * size.width
+                        val energy = energyAt(index)
+                        val audioLift = size.height * energy * (0.055f + layer * 0.018f)
+                        val angle = (x / size.width.coerceAtLeast(1f) * Math.PI * 2.2) +
+                            phase * (if (layer == 0) 1.0 else 0.72) + layer * 1.15
+                        val y = mid + kotlin.math.sin(angle).toFloat() * (amplitudeBase + audioLift) -
+                            energy * size.height * 0.035f
+                        if (index == 0) wave.moveTo(x, y) else wave.lineTo(x, y)
+                    }
+                    wave.lineTo(size.width, size.height)
+                    wave.lineTo(0f, size.height)
+                    wave.close()
+                    drawPath(
+                        wave,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                accentColor.copy(alpha = 0.20f - layer * 0.035f),
+                                accentColor.copy(alpha = 0.075f - layer * 0.012f),
+                                Color(0xFF07101F).copy(alpha = 0.04f)
+                            ),
+                            startY = mid - size.height * 0.20f,
+                            endY = size.height
+                        )
+                    )
+                }
+                drawLine(
+                    color = Color.White.copy(alpha = 0.30f),
+                    start = Offset(0f, mid),
+                    end = Offset(size.width, mid),
+                    strokeWidth = 0.8f
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(accentColor.copy(alpha = 0.14f), Color.Transparent),
+                        center = center,
+                        radius = size.minDimension * 0.58f
+                    ),
+                    radius = size.minDimension * 0.58f,
+                    center = center
+                )
+            }
             "WAVE" -> {
                 val mid = size.height * 0.5f
                 drawLine(
