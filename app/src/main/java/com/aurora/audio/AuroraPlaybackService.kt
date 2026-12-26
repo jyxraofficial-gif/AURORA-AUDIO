@@ -266,7 +266,7 @@ class AuroraPlaybackService : MediaSessionService() {
         ).build().apply {
             // Declare this as music/media playback explicitly so Android's
             // audio policy, Bluetooth routes and external media controls treat
-            // AURORA as a normal music player. Media3 owns audio-focus handling.
+            // Velora as a normal music player. Media3 owns audio-focus handling.
             setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
