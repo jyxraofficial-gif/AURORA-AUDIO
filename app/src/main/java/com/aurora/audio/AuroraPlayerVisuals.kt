@@ -44,28 +44,10 @@ fun AuroraPlayerArtwork(
                 )
             )
     ) {
-        if (visualizerEnabled) {
-            Canvas(Modifier.fillMaxSize()) {
-                val center = Offset(size.width / 2f, size.height / 2f)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(Color(0xFF294A78).copy(alpha = 0.52f), Color(0xFF10182D), Color(0xFF080B14)),
-                        center = center,
-                        radius = size.minDimension * 0.78f
-                    ),
-                    radius = size.minDimension * 0.78f,
-                    center = center
-                )
-                for (ring in 0..3) {
-                    drawCircle(
-                        color = accentColor.copy(alpha = 0.10f - ring * 0.018f),
-                        radius = size.minDimension * (0.20f + ring * 0.13f),
-                        center = center,
-                        style = Stroke(width = 1.2f)
-                    )
-                }
-            }
-        } else if (artwork != null) {
+        if (artwork != null) {
+            // Keep real album art visible in every visualizer mode. The previous
+            // branch replaced artwork with a generic canvas whenever the
+            // visualizer was enabled, making the player look empty.
             Image(
                 bitmap = artwork.asImageBitmap(),
                 contentDescription = "Album artwork",
@@ -75,8 +57,8 @@ fun AuroraPlayerArtwork(
             Box(
                 Modifier.fillMaxSize().background(
                     Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        0.52f to Color.Transparent,
+                        0f to Color(0x18080B14),
+                        0.48f to Color(0x30080B14),
                         1f to Color(0xCC080B14)
                     )
                 )
