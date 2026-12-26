@@ -889,12 +889,14 @@ private fun AuroraAudioContent(player: MediaController) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text("PLAY QUEUE", color = Color.White,
+                                Text("NOW PLAYING", color = activePalette.accent,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    letterSpacing = 1.7.sp)
+                                Text("Play queue", color = Color.White,
                                     style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Light,
-                                    letterSpacing = 0.3.sp)
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Light)
                                 Text(
-                                    "${playbackQueue.size} TRACKS  ·  ${if (currentSong != null) "NOW PLAYING" else "READY"}",
+                                    "${playbackQueue.size} TRACKS  ·  ${if (currentSong != null) "PLAYBACK ACTIVE" else "READY"}",
                                     color = Muted, style = MaterialTheme.typography.labelSmall
                                 )
                             }
@@ -913,60 +915,46 @@ private fun AuroraAudioContent(player: MediaController) {
                             itemsIndexed(playbackQueue) { index, song ->
                                 val isCurrentTrack = index == currentIndex
                                 val queueArtwork = rememberAlbumArtwork(song.uri, song.artworkUri)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(if (isCurrentTrack) activePalette.accent.copy(alpha = 0.065f) else Color.Transparent)
-                                        .clickable {
-                                            player.seekTo(index, 0L)
-                                            player.play()
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .background(Color(0xFF202226), RoundedCornerShape(3.dp)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (queueArtwork != null) {
-                                            Image(
-                                                bitmap = queueArtwork.asImageBitmap(),
-                                                contentDescription = "Queue album artwork",
-                                                modifier = Modifier.fillMaxSize(),
-                                                contentScale = ContentScale.Crop
-                                            )
-                                        } else {
+                                WalkmanTrackRow(
+                                    title = song.title,
+                                    artist = song.artist,
+                                    album = song.album,
+                                    artwork = queueArtwork,
+                                    accent = activePalette.accent,
+                                    current = isCurrentTrack,
+                                    indexLabel = (index + 1).toString(),
+                                    onClick = {
+                                        player.seekTo(index, 0L)
+                                        player.play()
+                                    },
+                                    trailing = {
+                                        if (isCurrentTrack) {
                                             Text(
-                                                if (isCurrentTrack) "▶" else (index + 1).toString(),
-                                                color = if (isCurrentTrack) activePalette.accent else Muted,
-                                                style = MaterialTheme.typography.labelLarge
+                                                "PLAYING",
+                                                color = activePalette.accent,
+                                                fontSize = 8.sp,
+                                                letterSpacing = 0.8.sp,
+                                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
                                             )
                                         }
+                                        TextButton(
+                                            onClick = { if (index > 0) player.moveMediaItem(index, index - 1) },
+                                            enabled = index > 0,
+                                            contentPadding = PaddingValues(horizontal = 3.dp, vertical = 2.dp)
+                                        ) { Text("↑", color = if (index > 0) Muted else Muted.copy(alpha = 0.25f)) }
+                                        TextButton(
+                                            onClick = { if (index < player.mediaItemCount - 1) player.moveMediaItem(index, index + 1) },
+                                            enabled = index < player.mediaItemCount - 1,
+                                            contentPadding = PaddingValues(horizontal = 3.dp, vertical = 2.dp)
+                                        ) { Text("↓", color = if (index < player.mediaItemCount - 1) Muted else Muted.copy(alpha = 0.25f)) }
+                                        TextButton(
+                                            onClick = { if (player.mediaItemCount > 1) player.removeMediaItem(index) },
+                                            enabled = player.mediaItemCount > 1,
+                                            contentPadding = PaddingValues(horizontal = 3.dp, vertical = 2.dp)
+                                        ) { Text("×", color = Color(0xFFB87B75)) }
                                     }
-                                    Spacer(Modifier.width(12.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            song.title,
-                                            color = Color.White,
-                                            fontWeight = if (isCurrentTrack) androidx.compose.ui.text.font.FontWeight.SemiBold
-                                                else androidx.compose.ui.text.font.FontWeight.Normal,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(song.artist, color = Muted, maxLines = 1, style = MaterialTheme.typography.bodySmall)
-                                        Text(song.album, color = Muted.copy(alpha = 0.72f), maxLines = 1, style = MaterialTheme.typography.labelSmall)
-                                    }
-                                    if (isCurrentTrack) {
-                                        Text(
-                                            "NOW PLAYING",
-                                            color = activePalette.accent,
-                                            style = MaterialTheme.typography.labelSmall
-                                        )
-                                    }
-                                }
-                                HorizontalDivider(color = Color.White.copy(alpha = 0.055f), modifier = Modifier.padding(start = 68.dp))
+                                )
+                                HorizontalDivider(color = Color.White.copy(alpha = 0.055f), modifier = Modifier.padding(start = 71.dp))
                             }
                         }
                     } else if (showAudioStudio) {
@@ -1427,13 +1415,13 @@ private fun AuroraAudioContent(player: MediaController) {
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(
-                                "YOUR MUSIC",
+                                "WALKMAN  ·  MUSIC LIBRARY",
                                 color = activePalette.accent,
                                 style = MaterialTheme.typography.labelSmall,
                                 letterSpacing = 1.8.sp
                             )
                             Text(
-                                "Library",
+                                "Your collection",
                                 color = Color.White,
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.Light
@@ -1839,73 +1827,33 @@ private fun AuroraAudioContent(player: MediaController) {
                                     val song = indexedSong.value
                                     val songArtwork = rememberAlbumArtwork(song.uri, song.artworkUri)
 
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .background(Color(0xFF111214))
-                                            .padding(horizontal = 10.dp, vertical = 9.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Box(
-                                            modifier = Modifier.size(48.dp)
-                                                .background(Color(0xFF202226), RoundedCornerShape(3.dp))
-                                                .clickable { playSong(index) },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            if (songArtwork != null) {
-                                                Image(
-                                                    bitmap = songArtwork.asImageBitmap(),
-                                                    contentDescription = "Album artwork",
-                                                    modifier = Modifier.fillMaxSize(),
-                                                    contentScale = ContentScale.Crop
+                                    WalkmanTrackRow(
+                                        title = song.title,
+                                        artist = song.artist,
+                                        album = song.album,
+                                        artwork = songArtwork,
+                                        accent = activePalette.accent,
+                                        current = song.uri == currentSong?.uri,
+                                        onClick = { playSong(index) },
+                                        trailing = {
+                                            TextButton(
+                                                onClick = { songToAddToPlaylist = song },
+                                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                                            ) { Text("+", color = Muted) }
+                                            TextButton(
+                                                onClick = {
+                                                    favouriteSongs = if (song.uri in favouriteSongs) favouriteSongs - song.uri else favouriteSongs + song.uri
+                                                    preferences.edit().putStringSet("favourite_songs", favouriteSongs.toSet()).apply()
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                                            ) {
+                                                Text(
+                                                    if (song.uri in favouriteSongs) "♥" else "♡",
+                                                    color = if (song.uri in favouriteSongs) activePalette.accent else Muted
                                                 )
-                                            } else {
-                                                Text("♫", color = activePalette.accent,
-                                                    style = MaterialTheme.typography.titleMedium)
                                             }
                                         }
-                                        Spacer(Modifier.width(12.dp))
-                                        Column(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clickable { playSong(index) }
-                                                .padding(vertical = 4.dp)
-                                        ) {
-                                            Text(
-                                                song.title,
-                                                color = Color.White,
-                                                style = MaterialTheme.typography.titleMedium
-                                            )
-                                            Text(song.artist, color = Muted, style = MaterialTheme.typography.bodySmall)
-                                            Text(song.album, color = Muted.copy(alpha = 0.72f), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
-
-                                        TextButton(
-                                            onClick = {
-                                                songToAddToPlaylist = song
-                                            }
-                                        ) {
-                                            Text("+", color = activePalette.accent)
-                                        }
-
-                                        TextButton(
-                                            onClick = {
-                                                favouriteSongs = if (song.uri in favouriteSongs) {
-                                                    favouriteSongs - song.uri
-                                                } else {
-                                                    favouriteSongs + song.uri
-                                                }
-                                                preferences.edit()
-                                                    .putStringSet("favourite_songs", favouriteSongs.toSet())
-                                                    .apply()
-                                            }
-                                        ) {
-                                            Text(
-                                                if (song.uri in favouriteSongs) "♥" else "♡",
-                                                color = activePalette.accent
-                                            )
-                                        }
-                                    }
+                                    )
                                 }
                             }
                         }
@@ -1943,42 +1891,22 @@ private fun AuroraAudioContent(player: MediaController) {
                 }
             }
             if (currentSong != null || showPlayer) {
-                Row(
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .background(Color(0xFF090A0C))
-                        .border(1.dp, Color.White.copy(alpha = 0.055f))
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    listOf(
-                        Triple("◖", "PLAYER", "player"),
-                        Triple("▤", "LIBRARY", "library"),
-                        Triple("≡", "QUEUE", "queue"),
-                        Triple("◉", "SOUND", "sound")
-                    ).forEach { (symbol, label, destination) ->
-                        val selected = when (destination) {
-                            "player" -> showPlayer && !showQueue && !showAudioStudio
-                            "library" -> !showPlayer
-                            "queue" -> showQueue
-                            else -> showAudioStudio
-                        }
-                        TextButton(
-                            onClick = { openHub(destination) },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 3.dp)
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(symbol,
-                                    color = if (selected) activePalette.accent else Muted,
-                                    style = MaterialTheme.typography.titleMedium)
-                                Text(label,
-                                    color = if (selected) activePalette.accent else Muted,
-                                    style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                    }
-                }
+                WalkmanBottomNavigation(
+                    destinations = listOf(
+                        WalkmanDestination("player", "PLAYER", "◖"),
+                        WalkmanDestination("library", "LIBRARY", "▤"),
+                        WalkmanDestination("queue", "QUEUE", "≡"),
+                        WalkmanDestination("sound", "SOUND", "◉")
+                    ),
+                    selectedId = when {
+                        showQueue -> "queue"
+                        showAudioStudio -> "sound"
+                        showPlayer -> "player"
+                        else -> "library"
+                    },
+                    accent = activePalette.accent,
+                    onSelect = ::openHub
+                )
             }
             }
 
