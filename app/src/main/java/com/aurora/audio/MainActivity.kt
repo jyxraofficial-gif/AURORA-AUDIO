@@ -300,7 +300,6 @@ private fun AuroraAudioContent(player: MediaController) {
     var showPlayer by remember(player) { mutableStateOf(player.mediaItemCount > 0) }
     var showQueue by remember { mutableStateOf(false) }
     var showAudioStudio by remember { mutableStateOf(false) }
-    var showFavorites by remember { mutableStateOf(false) }
     var visualizerEnabled by remember {
         mutableStateOf(preferences.getBoolean("visualizer_enabled", true))
     }
@@ -803,55 +802,28 @@ private fun AuroraAudioContent(player: MediaController) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        FilledTonalButton(
-                            onClick = {
-                                returnToPlayerOnBack = true
-                                showPlayer = false
-                                showQueue = false
-                                showAudioStudio = false
-                            },
-                            modifier = Modifier.width(112.dp).height(44.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = activePalette.panel, contentColor = Color.White
-                            )
-                        ) {
-                            Text("♫  LIBRARY", maxLines = 1,
-                                style = MaterialTheme.typography.labelMedium)
-                        }
-                        FilledTonalButton(
-                            onClick = { showAudioStudio = true; showQueue = false },
-                            modifier = Modifier.width(112.dp).height(44.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = activePalette.accent.copy(alpha = 0.20f), contentColor = activePalette.accent
-                            )
-                        ) {
-                            Text("≋  AUDIO", maxLines = 1,
-                                style = MaterialTheme.typography.labelMedium)
-                        }
-                        FilledTonalButton(
-                            onClick = { visualizerEnabled = !visualizerEnabled },
-                            modifier = Modifier.width(132.dp).height(44.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = if (visualizerEnabled) activePalette.accent.copy(alpha = 0.20f) else activePalette.panel,
-                                contentColor = if (visualizerEnabled) activePalette.accent else Color.White
-                            )
-                        ) {
-                            Text(if (visualizerEnabled) "◉  VISUALIZER" else "◎  VISUALIZER",
-                                maxLines = 1, style = MaterialTheme.typography.labelMedium)
-                        }
-                        FilledTonalButton(
-                            onClick = { showQueue = !showQueue; showAudioStudio = false },
-                            modifier = Modifier.width(104.dp).height(44.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = activePalette.panel, contentColor = Color.White
-                            )
-                        ) {
-                            Text("☷  QUEUE", maxLines = 1,
-                                style = MaterialTheme.typography.labelMedium)
+                        listOf(
+                            Triple("↑  LIBRARY", "library", false),
+                            Triple("←  QUEUE", "queue", showQueue),
+                            Triple("FAVORITES  →", "favorites", libraryTab == "Favourites" && !showPlayer),
+                            Triple("SOUND  ↓", "sound", showAudioStudio)
+                        ).forEach { (label, destination, selected) ->
+                            FilledTonalButton(
+                                onClick = {
+                                    when (destination) {
+                                        "library" -> { returnToPlayerOnBack = true; showPlayer = false; showQueue = false; showAudioStudio = false }
+                                        "queue" -> { showPlayer = true; showQueue = true; showAudioStudio = false }
+                                        "favorites" -> { returnToPlayerOnBack = true; showPlayer = false; showQueue = false; showAudioStudio = false; libraryTab = "Favourites"; selectedLibraryGroup = null }
+                                        "sound" -> { showPlayer = true; showAudioStudio = true; showQueue = false }
+                                    }
+                                },
+                                modifier = Modifier.height(44.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = if (selected) activePalette.accent.copy(alpha = 0.20f) else activePalette.panel,
+                                    contentColor = if (selected) activePalette.accent else Color.White
+                                )
+                            ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
                         }
                     }
 
@@ -1171,7 +1143,15 @@ private fun AuroraAudioContent(player: MediaController) {
                             accentColor = activePalette.accent,
                             secondaryColor = activePalette.secondary,
                             tertiaryColor = activePalette.tertiary,
-                            modifier = Modifier.fillMaxWidth().height(320.dp)
+                            modifier = Modifier.fillMaxWidth().height(320.dp),
+                            onSwipe = { direction ->
+                                when (direction) {
+                                    "up" -> { returnToPlayerOnBack = true; showPlayer = false; showQueue = false; showAudioStudio = false }
+                                    "down" -> { showAudioStudio = true; showQueue = false }
+                                    "left" -> { showQueue = true; showAudioStudio = false }
+                                    "right" -> { returnToPlayerOnBack = true; showPlayer = false; showQueue = false; showAudioStudio = false; libraryTab = "Favourites"; selectedLibraryGroup = null }
+                                }
+                            }
                         )
 
                         Spacer(Modifier.height(10.dp))
