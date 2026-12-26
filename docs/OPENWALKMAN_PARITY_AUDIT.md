@@ -127,3 +127,12 @@ All new optional effects remain off by default. Validate silence preservation, b
 - Added unit tests for timing offsets, Enhanced LRC word timing, malformed metadata, ReplayGain fallback/peak protection, DSD block reading, and equivalence between block and frame decimation.
 
 These foundations do not add native DSD output, DoP USB playback, bit-perfect output, automatic embedded-lyrics extraction or automatic ReplayGain application. Those require separate Android integration and hardware/decoder verification.
+
+
+## Android asset-pack adaptation — 2026-12-26
+
+Inspected `native/assets-android/` at the OpenWalkman reference. The Android `ui/` directory contains cassette shell/reel artwork and animation frames, transport/favourite controls, library-category symbols, equalizer illustrations and notification controls. The `devices/` directory is largely product/device imagery.
+
+The repository `NOTICE` explicitly excludes third-party branded visual assets, Sony marks, Sony product renders and non-OFL fonts from the MIT grant. Velora therefore does not bundle those PNG/JPEG assets. The Android asset pack is used as a layout, mechanical-animation and interaction reference only; Velora's cassette-deck artwork is drawn natively in Compose with original shapes and its own typography/branding.
+
+The first UI adaptation adds a user-selectable cassette-deck presentation alongside album artwork. Its two reels animate while Media3 reports playback active and hold still while paused. It does not alter audio samples, queue state, notification controls or output routing. Additional library/notification icon refinements remain separate work and must use original or permissively licensed assets.
