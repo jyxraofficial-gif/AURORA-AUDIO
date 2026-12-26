@@ -572,6 +572,9 @@ private fun AuroraAudioContent(player: MediaController) {
         // The service owns the queue. Always mirror it, including an empty queue,
         // so a cleared or empty restored queue cannot leave stale UI entries behind.
         playbackQueue = restoredQueue
+        if (restoredQueue.isNotEmpty()) {
+            showPlayer = true
+        }
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
@@ -593,6 +596,7 @@ private fun AuroraAudioContent(player: MediaController) {
                     player.getMediaItemAt(index).toSong()
                 }
                 currentIndex = player.currentMediaItemIndex
+                if (player.mediaItemCount > 0) showPlayer = true
             }
 
             override fun onMediaItemTransition(
@@ -600,6 +604,7 @@ private fun AuroraAudioContent(player: MediaController) {
                 reason: Int
             ) {
                 currentIndex = player.currentMediaItemIndex
+                if (player.mediaItemCount > 0) showPlayer = true
             }
         }
 
@@ -612,6 +617,15 @@ private fun AuroraAudioContent(player: MediaController) {
 
     LaunchedEffect(player) {
         while (true) {
+            // Notification/media-card launches and cold starts both request the Player.
+            // Wait for the service-owned queue to finish restoring before consuming the request.
+            if (preferences.getBoolean("force_player_open", false) && player.mediaItemCount > 0) {
+                showPlayer = true
+                showQueue = false
+                showAudioStudio = false
+                returnToPlayerOnBack = false
+                preferences.edit().putBoolean("force_player_open", false).apply()
+            }
             if (!dragging) {
                 position = player.currentPosition.coerceAtLeast(0L)
                 duration = player.duration.coerceAtLeast(0L)
@@ -622,15 +636,32 @@ private fun AuroraAudioContent(player: MediaController) {
                     0f
                 }
             }
-            delay(500)
+            delay(250)
         }
     }
 
-    BackHandler(enabled = showPlayer || returnToPlayerOnBack || showQueue || showAudioStudio) {
+    LaunchedEffect(player, isPlaying, visualizerEnabled) {
+        while (true) {
+            if (visualizerEnabled && isPlaying) {
+                liveSignalLevels = dspProcessor.visualizerSnapshot().toList()
+            } else if (!isPlaying) {
+                liveSignalLevels = liveSignalLevels.map { (it * 0.82f).coerceAtLeast(0f) }
+            }
+            delay(if (isPlaying) 48 else 180)
+        }
+    }
+
+    BackHandler(
+        enabled = showPlayer || player.mediaItemCount > 0 || returnToPlayerOnBack || showQueue || showAudioStudio
+    ) {
         when {
             showQueue -> showQueue = false
             showAudioStudio -> showAudioStudio = false
-            !showPlayer && currentSong != null -> {
+            !showPlayer && player.mediaItemCount > 0 -> {
+                showPlayer = true
+                returnToPlayerOnBack = false
+            }
+            !showPlayer && returnToPlayerOnBack -> {
                 showPlayer = true
                 returnToPlayerOnBack = false
             }
