@@ -10,7 +10,7 @@
     <application
         android:icon="@drawable/ic_launcher"
         android:allowBackup="true"
-        android:label="AURORA AUDIO"
+        android:label="Velora"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
