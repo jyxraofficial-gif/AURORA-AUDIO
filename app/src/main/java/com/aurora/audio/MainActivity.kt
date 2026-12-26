@@ -34,6 +34,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
@@ -1868,6 +1869,36 @@ private fun AuroraAudioContent(player: MediaController) {
                                         }
                                     }
                                 }
+                            }
+                        }
+                        if (currentSong != null) {
+                            var miniDrag by remember { mutableFloatStateOf(0f) }
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .background(Brush.linearGradient(listOf(activePalette.panel.copy(alpha = 0.96f), activePalette.glow.copy(alpha = 0.24f))), RoundedCornerShape(18.dp))
+                                    .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(18.dp))
+                                    .pointerInput(currentIndex, playbackQueue.size) {
+                                        detectHorizontalDragGestures(
+                                            onDragEnd = {
+                                                if (miniDrag < -42f) player.seekToNextMediaItem()
+                                                else if (miniDrag > 42f) player.seekToPreviousMediaItem()
+                                                miniDrag = 0f
+                                            },
+                                            onHorizontalDrag = { change, amount -> change.consume(); miniDrag += amount }
+                                        )
+                                    }
+                                    .clickable { showPlayer = true; showQueue = false; showAudioStudio = false }
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(currentSong.title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(currentSong.artist, color = Muted, maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                                }
+                                IconButton(onClick = { if (player.isPlaying) player.pause() else player.play() }) {
+                                    Text(if (isPlaying) "Ⅱ" else "▶", color = activePalette.accent)
+                                }
+                                IconButton(onClick = { player.seekToNextMediaItem() }) { Text("⏭", color = Color.White) }
                             }
                         }
                     }
