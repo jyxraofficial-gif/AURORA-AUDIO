@@ -207,7 +207,18 @@ class AuroraPlaybackService : MediaSessionService() {
             this,
             AuroraRenderersFactory(this, AuroraDspRuntime.processor)
         ).build().apply {
-            setAudioAttributes(AudioAttributes.DEFAULT, true)
+            // Declare this as music/media playback explicitly so Android's
+            // audio policy, Bluetooth routes and external media controls treat
+            // AURORA as a normal music player. Media3 owns audio-focus handling.
+            setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                true
+            )
+            // Pause when headphones/wired output are disconnected. Bluetooth
+            // route changes themselves remain managed by Android's audio policy.
             setHandleAudioBecomingNoisy(true)
             setWakeMode(C.WAKE_MODE_LOCAL)
             addListener(object : Player.Listener {
