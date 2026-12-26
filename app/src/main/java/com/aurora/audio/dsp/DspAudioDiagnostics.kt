@@ -21,7 +21,11 @@ data class DspDiagnosticsSnapshot(
     val postDspPeakLevel: Float = 0f,
     val postDspRmsLevel: Float = 0f,
     val lastBlockPostDspPeakLevel: Float = 0f,
-    val lastBlockPostDspRmsLevel: Float = 0f
+    val lastBlockPostDspRmsLevel: Float = 0f,
+    val postDspMaxPeakLevel: Float = 0f,
+    val sampleRateHz: Int = 0,
+    val channelCount: Int = 0,
+    val pcmEncoding: String = "Unknown"
 )
 
 /** Lock-free, block-updated counters; no per-sample allocations on the audio thread. */
@@ -43,6 +47,32 @@ class DspAudioDiagnostics {
     private val postRmsBits = AtomicInteger(0)
     private val lastPostPeakBits = AtomicInteger(0)
     private val lastPostRmsBits = AtomicInteger(0)
+    private val postMaxPeakBits = AtomicInteger(0)
+    private val formatRate = AtomicInteger(0)
+    private val formatChannels = AtomicInteger(0)
+    @Volatile private var formatEncoding = "Unknown"
+    private val spectrumRing = FloatArray(1024)
+    private val spectrumSequence = AtomicLong(0L)
+
+    fun recordFormat(rate: Int, channels: Int, encoding: String) {
+        formatRate.set(rate.coerceAtLeast(0)); formatChannels.set(channels.coerceAtLeast(0)); formatEncoding = encoding
+    }
+
+    fun recordSpectrumSample(sample: Float) {
+        val sequence = spectrumSequence.get()
+        spectrumRing[(sequence % spectrumRing.size).toInt()] = if (sample.isFinite()) sample else 0f
+        spectrumSequence.lazySet(sequence + 1L)
+    }
+
+    fun copySpectrumWindow(destination: FloatArray): Int {
+        require(destination.size >= spectrumRing.size)
+        val end = spectrumSequence.get()
+        val count = minOf(end, spectrumRing.size.toLong()).toInt()
+        val padding = spectrumRing.size - count
+        java.util.Arrays.fill(destination, 0, padding, 0f)
+        for (i in 0 until count) destination[padding + i] = spectrumRing[((end - count + i) % spectrumRing.size).toInt()]
+        return count
+    }
 
     fun recordBlock(sampleCount: Long, sumSquares: Double, peak: Float, nonFiniteCount: Long, overRangeCount: Long) {
         if (sampleCount <= 0L) return
