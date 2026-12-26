@@ -35,7 +35,7 @@ class AuroraPlaybackService : MediaSessionService() {
             .setCustomIconResId(R.drawable.ic_close_24)
             .setDisplayName("Stop & Close")
             .setSessionCommand(stopAndCloseCommand)
-            .setSlots(intArrayOf(CommandButton.SLOT_OVERFLOW, CommandButton.SLOT_FORWARD_SECONDARY))
+            .setSlots(CommandButton.SLOT_OVERFLOW)
             .build()
     }
     private val mediaSessionCallback = object : MediaSession.Callback {
