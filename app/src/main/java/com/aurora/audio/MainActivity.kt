@@ -751,7 +751,7 @@ private fun AuroraAudioContent(player: MediaController) {
     MaterialTheme {
         Surface(
             modifier = Modifier.fillMaxSize(),
-            color = Background
+            color = activePalette.background
         ) {
             if (showPlayer && currentSong != null) {
                 Column(
@@ -767,9 +767,9 @@ private fun AuroraAudioContent(player: MediaController) {
                             .background(
                                 Brush.linearGradient(
                                     listOf(
-                                        Color(0xB8243552),
-                                        Color(0x99202B43),
-                                        Color(0xB8101A2C)
+                                        activePalette.panel.copy(alpha = 0.94f),
+                                        activePalette.glow.copy(alpha = 0.34f),
+                                        activePalette.background.copy(alpha = 0.98f)
                                     )
                                 ),
                                 RoundedCornerShape(22.dp)
@@ -800,7 +800,7 @@ private fun AuroraAudioContent(player: MediaController) {
                             modifier = Modifier.width(112.dp).height(44.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                             colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = Panel, contentColor = Color.White
+                                containerColor = activePalette.panel, contentColor = Color.White
                             )
                         ) {
                             Text("♫  LIBRARY", maxLines = 1,
@@ -822,7 +822,7 @@ private fun AuroraAudioContent(player: MediaController) {
                             modifier = Modifier.width(132.dp).height(44.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                             colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = if (visualizerEnabled) activePalette.accent.copy(alpha = 0.20f) else Panel,
+                                containerColor = if (visualizerEnabled) activePalette.accent.copy(alpha = 0.20f) else activePalette.panel,
                                 contentColor = if (visualizerEnabled) activePalette.accent else Color.White
                             )
                         ) {
@@ -834,7 +834,7 @@ private fun AuroraAudioContent(player: MediaController) {
                             modifier = Modifier.width(104.dp).height(44.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                             colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = Panel, contentColor = Color.White
+                                containerColor = activePalette.panel, contentColor = Color.White
                             )
                         ) {
                             Text("☷  QUEUE", maxLines = 1,
@@ -904,7 +904,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                         )
                                     }
                                 }
-                                HorizontalDivider(color = Panel.copy(alpha = 0.62f))
+                                HorizontalDivider(color = activePalette.panel.copy(alpha = 0.62f))
                             }
                         }
                     } else if (showAudioStudio) {
@@ -1048,7 +1048,7 @@ private fun AuroraAudioContent(player: MediaController) {
                             }
                         }
 
-                        HorizontalDivider(color = Panel)
+                        HorizontalDivider(color = activePalette.panel)
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1339,7 +1339,7 @@ private fun AuroraAudioContent(player: MediaController) {
                             ) {
                                 Text(
                                     if (isPlaying) "Ⅱ" else "▶",
-                                    color = Background,
+                                    color = activePalette.background,
                                     style = MaterialTheme.typography.headlineMedium
                                 )
                             }
@@ -1704,7 +1704,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                                 Text("DELETE", color = Color(0xFFFF7777), maxLines = 1)
                                             }
                                         }
-                                        HorizontalDivider(color = Panel)
+                                        HorizontalDivider(color = activePalette.panel)
                                     }
                                 } else {
                                     item {
@@ -1765,7 +1765,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                                 Text("REMOVE", color = Color(0xFFFF7777))
                                             }
                                         }
-                                        HorizontalDivider(color = Panel)
+                                        HorizontalDivider(color = activePalette.panel)
                                     }
                                 }
                             } else if ((libraryTab == "Albums" || libraryTab == "Artists") && selectedLibraryGroup == null) {
@@ -1790,7 +1790,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                             "$trackCount ${if (trackCount == 1) "track" else "tracks"}",
                                             color = Muted
                                         )
-                                        HorizontalDivider(color = Panel)
+                                        HorizontalDivider(color = activePalette.panel)
                                     }
                                 }
                             } else {
@@ -1854,7 +1854,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                             )
                                         }
                                     }
-                                    HorizontalDivider(color = Panel)
+                                    HorizontalDivider(color = activePalette.panel)
                                 }
                             }
                         }
