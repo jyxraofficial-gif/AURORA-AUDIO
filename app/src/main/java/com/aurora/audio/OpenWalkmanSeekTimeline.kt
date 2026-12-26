@@ -9,14 +9,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.weight
-import androidx.compose.foundation.pointerinput.pointerInput
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.consume
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -24,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 
 /**
@@ -46,6 +45,9 @@ fun OpenWalkmanSeekTimeline(
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(positionFraction.coerceIn(0f, 1f)) }
     val progress = if (dragging) dragFraction else positionFraction.coerceIn(0f, 1f)
+    val latestOnProgressChange by rememberUpdatedState(onProgressChange)
+    val latestOnDraggingChange by rememberUpdatedState(onDraggingChange)
+    val latestOnSeek by rememberUpdatedState(onSeek)
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(modifier = Modifier.fillMaxWidth()) {
@@ -63,27 +65,27 @@ fun OpenWalkmanSeekTimeline(
                     detectTapGestures { point ->
                         val fraction = (point.x / size.width.toFloat()).coerceIn(0f, 1f)
                         dragFraction = fraction
-                        onProgressChange(fraction)
-                        onSeek(fraction)
+                        latestOnProgressChange(fraction)
+                        latestOnSeek(fraction)
                     }
                 }
                 .pointerInput(Unit) {
                     detectHorizontalDragGestures(
                         onDragStart = { point ->
                             dragging = true
-                            onDraggingChange(true)
+                            latestOnDraggingChange(true)
                             dragFraction = (point.x / size.width.toFloat()).coerceIn(0f, 1f)
                             latestOnProgressChange(dragFraction)
                         },
                         onHorizontalDrag = { change, _ ->
                             change.consume()
                             dragFraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                            onProgressChange(dragFraction)
+                            latestOnProgressChange(dragFraction)
                         },
                         onDragEnd = {
                             dragging = false
-                            onDraggingChange(false)
-                            onSeek(dragFraction)
+                            latestOnDraggingChange(false)
+                            latestOnSeek(dragFraction)
                         },
                         onDragCancel = {
                             dragging = false
