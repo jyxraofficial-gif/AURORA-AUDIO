@@ -3,6 +3,7 @@ package com.aurora.audio
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import android.net.Uri
@@ -95,6 +96,9 @@ class AuroraPlaybackService : MediaSessionService() {
     private var sleepDeadlineMs: Long = 0L
     private val playbackPreferences by lazy { getSharedPreferences("aurora_audio", MODE_PRIVATE) }
     private val queueSaveHandler = Handler(Looper.getMainLooper())
+    // Bound consecutive source/decoder failures; reset after successful playback.
+    private var consecutivePlaybackErrors = 0
+    private var recoveryPending = false
     private val queueSaveRunnable = object : Runnable {
         override fun run() {
             persistPlaybackQueue()
@@ -164,6 +168,43 @@ class AuroraPlaybackService : MediaSessionService() {
             .apply()
     }
 
+    /**
+     * Skip source/decoder failures without discarding the user's queue.
+     * The recovery is posted because Media3 calls onPlayerError immediately
+     * before transitioning the player to STATE_IDLE.
+     */
+    private fun recoverFromPlaybackError() {
+        if (recoveryPending) return
+        recoveryPending = true
+        queueSaveHandler.post {
+            recoveryPending = false
+            val activePlayer = player ?: return@post
+            val itemCount = activePlayer.mediaItemCount
+            if (itemCount <= 1 || consecutivePlaybackErrors >= itemCount) {
+                activePlayer.pause()
+                persistPlaybackQueue()
+                return@post
+            }
+
+            consecutivePlaybackErrors += 1
+            val currentIndex = activePlayer.currentMediaItemIndex
+            if (activePlayer.hasNextMediaItem()) {
+                // Follow Media3's shuffle order and advance past repeat-one.
+                activePlayer.seekToNextMediaItem()
+            } else {
+                // Wrap once when the failed item is the final queue entry.
+                val fallbackIndex = if (currentIndex >= 0 && currentIndex < itemCount - 1) {
+                    currentIndex + 1
+                } else {
+                    0
+                }
+                activePlayer.seekTo(fallbackIndex, 0L)
+            }
+            activePlayer.prepare()
+            activePlayer.play()
+        }
+    }
+
     private fun restorePlaybackQueue(activePlayer: ExoPlayer) {
         val snapshot = PlaybackQueueSnapshotCodec.decode(
             playbackPreferences.getString(PREF_PLAYBACK_QUEUE, null)
@@ -227,6 +268,15 @@ class AuroraPlaybackService : MediaSessionService() {
                 }
 
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    persistPlaybackQueue()
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    recoverFromPlaybackError()
+                }
+
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (isPlaying) consecutivePlaybackErrors = 0
                     persistPlaybackQueue()
                 }
 
