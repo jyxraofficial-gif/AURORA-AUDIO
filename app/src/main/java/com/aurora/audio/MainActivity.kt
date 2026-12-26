@@ -370,7 +370,7 @@ private fun AuroraAudioContent(player: MediaController) {
     var duration by remember { mutableLongStateOf(0L) }
     var dragging by remember { mutableStateOf(false) }
     var sliderPosition by remember { mutableFloatStateOf(0f) }
-    var liveSignalLevels by remember { mutableStateOf(List(32) { 0f }) }
+    val liveSignalLevels = remember { mutableStateOf(List(32) { 0f }) }
 
     val dspProcessor = AuroraDspRuntime.processor
 
@@ -674,11 +674,11 @@ private fun AuroraAudioContent(player: MediaController) {
     LaunchedEffect(player, isPlaying, visualizerEnabled) {
         while (true) {
             if (visualizerEnabled && isPlaying) {
-                liveSignalLevels = dspProcessor.visualizerSnapshot().toList()
+                liveSignalLevels.value = dspProcessor.visualizerSnapshot().toList()
             } else if (!isPlaying) {
-                liveSignalLevels = liveSignalLevels.map { (it * 0.82f).coerceAtLeast(0f) }
+                liveSignalLevels.value = liveSignalLevels.value.map { (it * 0.82f).coerceAtLeast(0f) }
             }
-            delay(if (isPlaying) 48 else 180)
+            delay(if (isPlaying) 24 else 180)
         }
     }
 
@@ -853,32 +853,58 @@ private fun AuroraAudioContent(player: MediaController) {
                             modifier = Modifier.weight(1f).fillMaxWidth()
                         ) {
                             itemsIndexed(playbackQueue) { index, song ->
+                                val isCurrentTrack = index == currentIndex
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .background(
+                                            if (isCurrentTrack) activePalette.accent.copy(alpha = 0.13f)
+                                            else Color.Transparent,
+                                            RoundedCornerShape(18.dp)
+                                        )
+                                        .border(
+                                            if (isCurrentTrack) 1.dp else 0.dp,
+                                            if (isCurrentTrack) activePalette.accent.copy(alpha = 0.34f)
+                                            else Color.Transparent,
+                                            RoundedCornerShape(18.dp)
+                                        )
                                         .clickable {
                                             player.seekTo(index, 0L)
                                             player.play()
                                         }
-                                        .padding(vertical = 12.dp),
+                                        .padding(horizontal = 14.dp, vertical = 13.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        if (index == currentIndex) "▶" else "${index + 1}",
-                                        color = activePalette.accent,
-                                        modifier = Modifier.width(36.dp)
-                                    )
+                                    Box(
+                                        modifier = Modifier.width(42.dp),
+                                        contentAlignment = Alignment.CenterStart
+                                    ) {
+                                        Text(
+                                            if (isCurrentTrack) "▶" else "${index + 1}",
+                                            color = if (isCurrentTrack) activePalette.accent else Muted,
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
+                                    }
                                     Column(Modifier.weight(1f)) {
                                         Text(
                                             song.title,
                                             color = Color.White,
+                                            fontWeight = if (isCurrentTrack) androidx.compose.ui.text.font.FontWeight.SemiBold
+                                                else androidx.compose.ui.text.font.FontWeight.Normal,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        Text(song.artist, color = Muted)
+                                        Text(song.artist, color = Muted, maxLines = 1)
+                                    }
+                                    if (isCurrentTrack) {
+                                        Text(
+                                            "NOW PLAYING",
+                                            color = activePalette.accent,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
                                     }
                                 }
-                                HorizontalDivider(color = Panel)
+                                HorizontalDivider(color = Panel.copy(alpha = 0.62f))
                             }
                         }
                     } else if (showAudioStudio) {
@@ -1117,6 +1143,8 @@ private fun AuroraAudioContent(player: MediaController) {
                             visualizerEnabled = visualizerEnabled,
                             visualizerMode = visualizerMode,
                             accentColor = activePalette.accent,
+                            secondaryColor = activePalette.secondary,
+                            tertiaryColor = activePalette.tertiary,
                             modifier = Modifier.fillMaxWidth().height(270.dp)
                         )
 
@@ -1187,7 +1215,9 @@ private fun AuroraAudioContent(player: MediaController) {
                             levels = liveSignalLevels,
                             isPlaying = isPlaying,
                             accentColor = activePalette.accent,
-                            modifier = Modifier.fillMaxWidth().height(38.dp)
+                            secondaryColor = activePalette.secondary,
+                            tertiaryColor = activePalette.tertiary,
+                            modifier = Modifier.fillMaxWidth().height(42.dp)
                         )
 
                         Slider(
@@ -1383,12 +1413,108 @@ private fun AuroraAudioContent(player: MediaController) {
                     Spacer(Modifier.height(24.dp))
 
                     if (!hasPermission) {
-                        Button(
-                            onClick = {
-                                permissionLauncher.launch(audioPermission)
-                            }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 12.dp)
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(
+                                            Color(0xCC203B5D),
+                                            Color(0xB51A2945),
+                                            Color(0xCC111A2D)
+                                        )
+                                    ),
+                                    RoundedCornerShape(30.dp)
+                                )
+                                .border(
+                                    1.dp,
+                                    Brush.linearGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = 0.28f),
+                                            activePalette.accent.copy(alpha = 0.36f),
+                                            Color.White.copy(alpha = 0.07f)
+                                        )
+                                    ),
+                                    RoundedCornerShape(30.dp)
+                                )
+                                .padding(22.dp),
+                            horizontalAlignment = Alignment.Start
                         ) {
-                            Text("Allow music access")
+                            Box(
+                                modifier = Modifier
+                                    .size(58.dp)
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(
+                                                activePalette.accent.copy(alpha = 0.30f),
+                                                activePalette.secondary.copy(alpha = 0.14f)
+                                            )
+                                        ),
+                                        RoundedCornerShape(20.dp)
+                                    )
+                                    .border(
+                                        1.dp,
+                                        Color.White.copy(alpha = 0.18f),
+                                        RoundedCornerShape(20.dp)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "♫",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.headlineLarge
+                                )
+                            }
+                            Spacer(Modifier.height(20.dp))
+                            Text(
+                                "Your music. Your space.",
+                                color = Color.White,
+                                style = MaterialTheme.typography.headlineSmall
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "Give AURORA access to your audio library so it can organise your songs, show album artwork and build your playback queue.",
+                                color = Color(0xFFD1DCF0),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Spacer(Modifier.height(18.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("✓", color = activePalette.secondary)
+                                Spacer(Modifier.width(9.dp))
+                                Text("Local music library only", color = Color.White,
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("✓", color = activePalette.secondary)
+                                Spacer(Modifier.width(9.dp))
+                                Text("Your files stay on your device", color = Color.White,
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                            Spacer(Modifier.height(22.dp))
+                            Button(
+                                onClick = {
+                                    permissionLauncher.launch(audioPermission)
+                                },
+                                modifier = Modifier.fillMaxWidth().height(54.dp),
+                                shape = RoundedCornerShape(18.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = activePalette.accent,
+                                    contentColor = Color(0xFF09111F)
+                                )
+                            ) {
+                                Text(
+                                    "Continue to music library",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                "You can change this permission anytime in Android Settings.",
+                                color = Muted,
+                                style = MaterialTheme.typography.labelSmall
+                            )
                         }
                     } else if (loading) {
                         CircularProgressIndicator(color = activePalette.accent)
