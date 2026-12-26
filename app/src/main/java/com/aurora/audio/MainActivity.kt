@@ -563,7 +563,7 @@ private fun AuroraAudioContent(player: MediaController) {
         shuffle = player.shuffleModeEnabled
         repeatMode = player.repeatMode
         isPlaying = player.isPlaying
-        currentIndex = player.currentMediaItemIndex
+        currentIndex = resolveCurrentMediaItemIndex(player.mediaItemCount, player.currentMediaItemIndex)
         // Rebuild the UI queue from the service-owned player after Activity recreation.
         // Playback can continue in the MediaSessionService while this screen is destroyed.
         val restoredQueue = (0 until player.mediaItemCount).map { index ->
@@ -595,7 +595,7 @@ private fun AuroraAudioContent(player: MediaController) {
                 playbackQueue = (0 until player.mediaItemCount).map { index ->
                     player.getMediaItemAt(index).toSong()
                 }
-                currentIndex = player.currentMediaItemIndex
+                currentIndex = resolveCurrentMediaItemIndex(player.mediaItemCount, player.currentMediaItemIndex)
                 if (player.mediaItemCount > 0) showPlayer = true
             }
 
@@ -603,7 +603,7 @@ private fun AuroraAudioContent(player: MediaController) {
                 mediaItem: MediaItem?,
                 reason: Int
             ) {
-                currentIndex = player.currentMediaItemIndex
+                currentIndex = resolveCurrentMediaItemIndex(player.mediaItemCount, player.currentMediaItemIndex)
                 if (player.mediaItemCount > 0) showPlayer = true
             }
         }
