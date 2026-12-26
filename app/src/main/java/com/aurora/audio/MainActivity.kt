@@ -253,6 +253,7 @@ fun AuroraAudioScreen() {
 @Composable
 private fun AuroraAudioContent(player: MediaController) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val screenHeightDp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
 
     val audioPermission = if (Build.VERSION.SDK_INT >= 33) {
         Manifest.permission.READ_MEDIA_AUDIO
@@ -792,56 +793,17 @@ private fun AuroraAudioContent(player: MediaController) {
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(
-                                        activePalette.panel.copy(alpha = 0.94f),
-                                        activePalette.glow.copy(alpha = 0.34f),
-                                        activePalette.background.copy(alpha = 0.98f)
-                                    )
-                                ),
-                                RoundedCornerShape(22.dp)
-                            )
-                            .border(
-                                1.dp,
-                                Brush.linearGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = 0.22f),
-                                        activePalette.accent.copy(alpha = 0.24f),
-                                        Color.White.copy(alpha = 0.07f)
-                                    )
-                                ),
-                                RoundedCornerShape(22.dp)
-                            )
-                            .padding(6.dp)
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        listOf(
-                            Triple("↑  LIBRARY", "library", false),
-                            Triple("←  QUEUE", "queue", showQueue),
-                            Triple("FAVORITES  →", "favorites", libraryTab == "Favourites" && !showPlayer),
-                            Triple("SOUND  ↓", "sound", showAudioStudio)
-                        ).forEach { (label, destination, selected) ->
-                            FilledTonalButton(
-                                onClick = {
-                                    when (destination) {
-                                        "library" -> { returnToPlayerOnBack = true; showPlayer = false; showQueue = false; showAudioStudio = false }
-                                        "queue" -> { showPlayer = true; showQueue = true; showAudioStudio = false }
-                                        "favorites" -> { returnToPlayerOnBack = true; showPlayer = false; showQueue = false; showAudioStudio = false; libraryTab = "Favourites"; selectedLibraryGroup = null }
-                                        "sound" -> { showPlayer = true; showAudioStudio = true; showQueue = false }
-                                    }
-                                },
-                                modifier = Modifier.height(44.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = if (selected) activePalette.accent.copy(alpha = 0.20f) else activePalette.panel,
-                                    contentColor = if (selected) activePalette.accent else Color.White
-                                )
-                            ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
+                        Text(
+                            "NOW PLAYING",
+                            color = activePalette.accent,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = { showAudioStudio = true; showQueue = false }) {
+                            Text("AUDIO", color = activePalette.accent)
                         }
                     }
 
@@ -872,6 +834,7 @@ private fun AuroraAudioContent(player: MediaController) {
                         ) {
                             itemsIndexed(playbackQueue) { index, song ->
                                 val isCurrentTrack = index == currentIndex
+                                val queueArtwork = rememberAlbumArtwork(song.uri, song.artworkUri)
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -895,19 +858,24 @@ private fun AuroraAudioContent(player: MediaController) {
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(38.dp)
-                                            .background(
-                                                if (isCurrentTrack) activePalette.accent.copy(alpha = 0.20f)
-                                                else Color.White.copy(alpha = 0.045f),
-                                                RoundedCornerShape(12.dp)
-                                            ),
+                                            .size(48.dp)
+                                            .background(activePalette.panel, RoundedCornerShape(12.dp)),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Text(
-                                            if (isCurrentTrack) "▶" else (index + 1).toString(),
-                                            color = if (isCurrentTrack) activePalette.accent else Muted,
-                                            style = MaterialTheme.typography.labelLarge
-                                        )
+                                        if (queueArtwork != null) {
+                                            Image(
+                                                bitmap = queueArtwork.asImageBitmap(),
+                                                contentDescription = "Queue album artwork",
+                                                modifier = Modifier.fillMaxSize(),
+                                                contentScale = ContentScale.Crop
+                                            )
+                                        } else {
+                                            Text(
+                                                if (isCurrentTrack) "▶" else (index + 1).toString(),
+                                                color = if (isCurrentTrack) activePalette.accent else Muted,
+                                                style = MaterialTheme.typography.labelLarge
+                                            )
+                                        }
                                     }
                                     Spacer(Modifier.width(13.dp))
                                     Column(Modifier.weight(1f)) {
@@ -1161,7 +1129,7 @@ private fun AuroraAudioContent(player: MediaController) {
                             accentColor = activePalette.accent,
                             secondaryColor = activePalette.secondary,
                             tertiaryColor = activePalette.tertiary,
-                            modifier = Modifier.fillMaxWidth().height(320.dp),
+                            modifier = Modifier.fillMaxWidth().height((screenHeightDp * 0.40f).coerceIn(300f, 420f).dp),
                             onSwipe = { direction ->
                                 when (direction) {
                                     "up" -> { returnToPlayerOnBack = true; showPlayer = false; showQueue = false; showAudioStudio = false }
@@ -1833,6 +1801,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                 itemsIndexed(visibleSongs) { _, indexedSong ->
                                     val index = indexedSong.index
                                     val song = indexedSong.value
+                                    val songArtwork = rememberAlbumArtwork(song.uri, song.artworkUri)
 
                                     Row(
                                         modifier = Modifier
@@ -1843,13 +1812,22 @@ private fun AuroraAudioContent(player: MediaController) {
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Box(
-                                            modifier = Modifier.size(42.dp)
-                                                .background(activePalette.accent.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                                            modifier = Modifier.size(48.dp)
+                                                .background(activePalette.panel, RoundedCornerShape(12.dp))
                                                 .clickable { playSong(index) },
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Text("♫", color = activePalette.accent,
-                                                style = MaterialTheme.typography.titleMedium)
+                                            if (songArtwork != null) {
+                                                Image(
+                                                    bitmap = songArtwork.asImageBitmap(),
+                                                    contentDescription = "Album artwork",
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    contentScale = ContentScale.Crop
+                                                )
+                                            } else {
+                                                Text("♫", color = activePalette.accent,
+                                                    style = MaterialTheme.typography.titleMedium)
+                                            }
                                         }
                                         Spacer(Modifier.width(12.dp))
                                         Column(
@@ -1929,31 +1907,37 @@ private fun AuroraAudioContent(player: MediaController) {
                 }
             }
             if (currentSong != null) {
-                Row(
-                    Modifier.align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .background(Brush.linearGradient(listOf(activePalette.panel.copy(alpha = 0.97f), activePalette.glow.copy(alpha = 0.28f))), RoundedCornerShape(22.dp))
-                        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(22.dp))
-                        .padding(5.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                NavigationBar(
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                    containerColor = activePalette.background.copy(alpha = 0.98f),
+                    tonalElevation = 0.dp
                 ) {
                     listOf(
-                        Triple("♫", "PLAYER", "player"),
-                        Triple("▦", "LIBRARY", "library"),
-                        Triple("☷", "QUEUE", "queue"),
-                        Triple("≋", "SOUND", "sound")
+                        Triple("♫", "Player", "player"),
+                        Triple("▦", "Library", "library"),
+                        Triple("☷", "Queue", "queue"),
+                        Triple("≋", "Sound", "sound")
                     ).forEach { (symbol, label, destination) ->
-                        TextButton(
-                            onClick = { openHub(destination) },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(vertical = 6.dp, horizontal = 2.dp)
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(symbol, color = activePalette.accent, style = MaterialTheme.typography.titleMedium)
-                                Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                            }
+                        val selected = when (destination) {
+                            "player" -> showPlayer && !showQueue && !showAudioStudio
+                            "library" -> !showPlayer
+                            "queue" -> showQueue
+                            else -> showAudioStudio
                         }
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = { openHub(destination) },
+                            icon = { Text(symbol, style = MaterialTheme.typography.titleLarge) },
+                            label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall) },
+                            alwaysShowLabel = true,
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = activePalette.accent,
+                                selectedTextColor = activePalette.accent,
+                                indicatorColor = activePalette.accent.copy(alpha = 0.15f),
+                                unselectedIconColor = Muted,
+                                unselectedTextColor = Muted
+                            )
+                        )
                     }
                 }
             }
