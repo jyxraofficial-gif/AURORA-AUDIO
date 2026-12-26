@@ -512,7 +512,9 @@ private fun AuroraAudioContent(player: MediaController) {
                     MediaStore.Audio.Media.ARTIST,
                     MediaStore.Audio.Media.ALBUM,
                     MediaStore.Audio.Media.ALBUM_ID,
-                    MediaStore.Audio.Media._ID
+                    MediaStore.Audio.Media._ID,
+                    MediaStore.Audio.Media.MIME_TYPE,
+                    MediaStore.Audio.Media.DISPLAY_NAME
                 )
 
                 val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
@@ -539,8 +541,20 @@ private fun AuroraAudioContent(player: MediaController) {
                     val idColumn = cursor.getColumnIndexOrThrow(
                         MediaStore.Audio.Media._ID
                     )
+                    val mimeColumn = cursor.getColumnIndexOrThrow(
+                        MediaStore.Audio.Media.MIME_TYPE
+                    )
+                    val displayNameColumn = cursor.getColumnIndexOrThrow(
+                        MediaStore.Audio.Media.DISPLAY_NAME
+                    )
 
                     while (cursor.moveToNext()) {
+                        if (!AudioFileEligibility.isPlayableAudio(
+                                cursor.getString(mimeColumn),
+                                cursor.getString(displayNameColumn)
+                            )
+                        ) continue
+
                         result.add(
                             Song(
                                 title = cursor.getString(titleColumn)
