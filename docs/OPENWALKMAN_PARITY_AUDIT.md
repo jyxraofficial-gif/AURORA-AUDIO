@@ -136,3 +136,12 @@ Inspected `native/assets-android/` at the OpenWalkman reference. The Android `ui
 The repository `NOTICE` explicitly excludes third-party branded visual assets, Sony marks, Sony product renders and non-OFL fonts from the MIT grant. Velora therefore does not bundle those PNG/JPEG assets. The Android asset pack is used as a layout, mechanical-animation and interaction reference only; Velora's cassette-deck artwork is drawn natively in Compose with original shapes and its own typography/branding.
 
 The first UI adaptation adds a user-selectable cassette-deck presentation alongside album artwork. Its two reels animate while Media3 reports playback active and hold still while paused. It does not alter audio samples, queue state, notification controls or output routing. Additional library/notification icon refinements remain separate work and must use original or permissively licensed assets.
+
+
+## Direct Source integration update — 2026-12-26
+
+- Exposed the existing DSP master bypass as the reference-style **Direct Source** control.
+- Direct Source disables the full Velora PCM DSP chain (preamp/output gain, graphic and parametric EQ, shelf filters, phase/vinyl processing and limiter) while retaining the user's settings for when bypass is turned off.
+- It also disables Velora-created Android session Equalizer, BassBoost and Virtualizer effects while active; their saved preferences remain intact and their controls are disabled until Direct Source is off.
+- Added a regression test enabling every internal DSP stage while Direct Source is active and asserting unchanged finite float samples.
+- This is a software bypass, not a claim of bit-perfect DAC output: Android/OEM audio processing, system volume, resampling and the physical output route remain outside Velora's control.

@@ -108,6 +108,7 @@ fun Aurora31BandEqPanel(
     preferences: SharedPreferences,
     eqEnabled: Boolean,
     onEqEnabledChange: (Boolean) -> Unit,
+    onDirectSourceChange: (Boolean) -> Unit = {},
     accentColor: Color = Color(0xFF55C8FF)
 ) {
     val frequencies = listOf(
@@ -119,7 +120,9 @@ fun Aurora31BandEqPanel(
     )
 
     var engineEnabled by remember {
-        mutableStateOf(preferences.getBoolean("dsp_enabled", true))
+        mutableStateOf(
+            !preferences.getBoolean("direct_source_enabled", !preferences.getBoolean("dsp_enabled", true))
+        )
     }
     var preamp by remember {
         mutableFloatStateOf(preferences.getFloat("dsp_preamp", 0f).coerceIn(-24f, 12f))
@@ -193,6 +196,7 @@ fun Aurora31BandEqPanel(
         lowShelf = preset.lowShelfGainDb
         highShelf = preset.highShelfGainDb
         engineEnabled = true
+        onDirectSourceChange(false)
         onEqEnabledChange(true)
         settings.update {
             it.copy(
@@ -206,6 +210,7 @@ fun Aurora31BandEqPanel(
         }
         preferences.edit()
             .putBoolean("dsp_enabled", true)
+            .putBoolean("direct_source_enabled", false)
             .putBoolean("dsp_eq_enabled", true)
             .putFloat("dsp_preamp", preset.preampDb)
             .putString("dsp_bands", preset.gainsDb.joinToString(","))
@@ -236,16 +241,26 @@ fun Aurora31BandEqPanel(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("DSP ENGINE", color = Color.White)
+            Text("DIRECT SOURCE", color = Color.White)
             Switch(
-                checked = engineEnabled,
-                onCheckedChange = {
-                    engineEnabled = it
-                    settings.update { config -> config.copy(enabled = it) }
-                    preferences.edit().putBoolean("dsp_enabled", it).apply()
+                checked = !engineEnabled,
+                onCheckedChange = { bypass ->
+                    engineEnabled = !bypass
+                    settings.update { config -> config.copy(enabled = !bypass) }
+                    preferences.edit()
+                        .putBoolean("dsp_enabled", !bypass)
+                        .putBoolean("direct_source_enabled", bypass)
+                        .apply()
+                    onDirectSourceChange(bypass)
                 }
             )
         }
+
+        Text(
+            "Bypasses Velora DSP and Velora-created device EQ, bass boost and virtualizer effects. Saved settings are retained.",
+            color = Color(0xFF9BA8C7),
+            style = MaterialTheme.typography.bodySmall
+        )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
