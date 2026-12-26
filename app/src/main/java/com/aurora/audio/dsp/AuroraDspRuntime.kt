@@ -7,6 +7,7 @@ package com.aurora.audio.dsp
 object AuroraDspRuntime {
     val settings = AuroraDspSettings()
     val processor = AuroraDspProcessor(settings)
+    val diagnostics get() = processor.diagnostics
 
     @Volatile
     var audioSessionId: Int = 0
