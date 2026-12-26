@@ -11,6 +11,12 @@ import android.content.Intent
 import android.app.PendingIntent
 import android.os.Handler
 import android.os.Looper
+import android.os.Bundle
+import androidx.media3.session.CommandButton
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -21,6 +27,68 @@ import com.aurora.audio.dsp.AuroraRenderersFactory
 class AuroraPlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
+    private val stopAndCloseCommand by lazy {
+        SessionCommand(ACTION_STOP_AND_CLOSE, Bundle.EMPTY)
+    }
+    private val stopAndCloseButton by lazy {
+        CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+            .setCustomIconResId(R.drawable.ic_close_24)
+            .setDisplayName("Stop & Close")
+            .setSessionCommand(stopAndCloseCommand)
+            .setSlots(intArrayOf(CommandButton.SLOT_OVERFLOW, CommandButton.SLOT_FORWARD_SECONDARY))
+            .build()
+    }
+    private val mediaSessionCallback = object : MediaSession.Callback {
+        override fun onConnectAsync(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo
+        ): ListenableFuture<MediaSession.ConnectionResult> {
+            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
+                .buildUpon()
+                .add(stopAndCloseCommand)
+                .build()
+            val result = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+                .setAvailableSessionCommands(commands)
+                .setMediaButtonPreferences(listOf(stopAndCloseButton))
+                .build()
+            return Futures.immediateFuture(result)
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle
+        ): ListenableFuture<SessionResult> {
+            if (customCommand.customAction != ACTION_STOP_AND_CLOSE) {
+                return Futures.immediateFuture(
+                    SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED)
+                )
+            }
+
+            val activePlayer = player
+            if (activePlayer != null) {
+                activePlayer.stop()
+                activePlayer.clearMediaItems()
+            }
+            val emptySnapshot = PlaybackQueueSnapshot(
+                tracks = emptyList(),
+                currentIndex = -1,
+                positionMs = 0L,
+                shuffleEnabled = false,
+                repeatMode = Player.REPEAT_MODE_OFF
+            )
+            playbackPreferences.edit()
+                .putString(PREF_PLAYBACK_QUEUE, PlaybackQueueSnapshotCodec.encode(emptySnapshot))
+                .putBoolean("force_player_open", false)
+                .apply()
+            triggerNotificationUpdate()
+            return Futures.immediateFuture(
+                SessionResult(SessionResult.RESULT_SUCCESS)
+            )
+        }
+    }
+
     private var player: ExoPlayer? = null
     private val timerHandler = Handler(Looper.getMainLooper())
     private var sleepDeadlineMs: Long = 0L
@@ -188,6 +256,8 @@ class AuroraPlaybackService : MediaSessionService() {
         )
         mediaSession = MediaSession.Builder(this, exoPlayer)
             .setSessionActivity(sessionActivity)
+            .setCallback(mediaSessionCallback)
+            .setMediaButtonPreferences(listOf(stopAndCloseButton))
             .build()
         restoreSleepTimer()
         queueSaveHandler.postDelayed(queueSaveRunnable, QUEUE_SAVE_INTERVAL_MS)
@@ -211,6 +281,7 @@ class AuroraPlaybackService : MediaSessionService() {
 
     companion object {
         const val ACTION_SET_SLEEP_TIMER = "com.aurora.audio.action.SET_SLEEP_TIMER"
+        const val ACTION_STOP_AND_CLOSE = "com.aurora.audio.action.STOP_AND_CLOSE"
         const val EXTRA_SLEEP_MINUTES = "sleep_minutes"
         private const val PREF_SLEEP_DEADLINE = "sleep_timer_deadline_ms"
         private const val PREF_PLAYBACK_QUEUE = "playback_queue_snapshot_v1"
