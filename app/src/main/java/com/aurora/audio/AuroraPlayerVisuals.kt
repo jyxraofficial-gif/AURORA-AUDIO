@@ -22,8 +22,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-private val VisualAccent = Color(0xFF8DAEFF)
-
 @Composable
 fun AuroraPlayerArtwork(
     artwork: Bitmap?,
@@ -58,7 +56,7 @@ fun AuroraPlayerArtwork(
                 )
                 for (ring in 0..3) {
                     drawCircle(
-                        color = VisualAccent.copy(alpha = 0.10f - ring * 0.018f),
+                        color = accentColor.copy(alpha = 0.10f - ring * 0.018f),
                         radius = size.minDimension * (0.20f + ring * 0.13f),
                         center = center,
                         style = Stroke(width = 1.2f)
@@ -87,7 +85,7 @@ fun AuroraPlayerArtwork(
                 val radius = size.minDimension * 0.34f
                 for (ring in 0..4) {
                     drawCircle(
-                        color = VisualAccent.copy(alpha = 0.10f - ring * 0.012f),
+                        color = accentColor.copy(alpha = 0.10f - ring * 0.012f),
                         radius = radius + ring * 24f,
                         center = center,
                         style = Stroke(width = 1.2f)
@@ -107,12 +105,12 @@ fun AuroraPlayerArtwork(
                 Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("A", color = VisualAccent, fontWeight = FontWeight.Light,
+                Text("A", color = accentColor, fontWeight = FontWeight.Light,
                     style = androidx.compose.material3.MaterialTheme.typography.displayLarge)
                 Text("AURORA AUDIO", color = Color.White,
                     style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
-                Text("NOW PLAYING", color = VisualAccent.copy(alpha = 0.8f),
+                Text("NOW PLAYING", color = accentColor.copy(alpha = 0.8f),
                     style = androidx.compose.material3.MaterialTheme.typography.labelSmall)
             }
         }
@@ -174,7 +172,7 @@ fun AuroraLiveVisualizer(
                 }
                 drawPath(upper, accentColor.copy(alpha = 0.22f),
                     style = Stroke(width = 10f, cap = StrokeCap.Round))
-                drawPath(lower, VisualAccent.copy(alpha = 0.22f),
+                drawPath(lower, accentColor.copy(alpha = 0.22f),
                     style = Stroke(width = 10f, cap = StrokeCap.Round))
                 drawPath(upper, accentColor, style = Stroke(width = 2.8f, cap = StrokeCap.Round))
                 drawPath(lower, accentColor, style = Stroke(width = 2.8f, cap = StrokeCap.Round))
