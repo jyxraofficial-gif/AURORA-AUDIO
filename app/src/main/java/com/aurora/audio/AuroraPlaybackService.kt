@@ -179,8 +179,11 @@ class AuroraPlaybackService : MediaSessionService() {
         queueSaveHandler.post {
             recoveryPending = false
             val activePlayer = player ?: return@post
+            val timeline = activePlayer.currentTimeline
             val itemCount = activePlayer.mediaItemCount
-            if (itemCount <= 1 || consecutivePlaybackErrors >= itemCount) {
+            if (itemCount <= 1 || timeline.isEmpty ||
+                consecutivePlaybackErrors >= itemCount
+            ) {
                 activePlayer.pause()
                 persistPlaybackQueue()
                 return@post
@@ -188,18 +191,31 @@ class AuroraPlaybackService : MediaSessionService() {
 
             consecutivePlaybackErrors += 1
             val currentIndex = activePlayer.currentMediaItemIndex
-            if (activePlayer.hasNextMediaItem()) {
-                // Follow Media3's shuffle order and advance past repeat-one.
-                activePlayer.seekToNextMediaItem()
+            // Ignore repeat-one while recovering, otherwise a failed item can
+            // be selected again indefinitely. Keep the user's repeat setting
+            // untouched; only the recovery lookup uses repeat-off semantics.
+            val nextIndex = if (currentIndex in 0 until timeline.windowCount) {
+                timeline.getNextWindowIndex(
+                    currentIndex,
+                    Player.REPEAT_MODE_OFF,
+                    activePlayer.shuffleModeEnabled
+                )
             } else {
-                // Wrap once when the failed item is the final queue entry.
-                val fallbackIndex = if (currentIndex >= 0 && currentIndex < itemCount - 1) {
-                    currentIndex + 1
-                } else {
-                    0
-                }
-                activePlayer.seekTo(fallbackIndex, 0L)
+                C.INDEX_UNSET
             }
+            val targetIndex = if (nextIndex != C.INDEX_UNSET && nextIndex != currentIndex) {
+                nextIndex
+            } else {
+                timeline.getFirstWindowIndex(activePlayer.shuffleModeEnabled)
+            }
+
+            if (targetIndex == C.INDEX_UNSET || targetIndex == currentIndex) {
+                activePlayer.pause()
+                persistPlaybackQueue()
+                return@post
+            }
+
+            activePlayer.seekTo(targetIndex, 0L)
             activePlayer.prepare()
             activePlayer.play()
         }
@@ -288,10 +304,6 @@ class AuroraPlaybackService : MediaSessionService() {
                 }
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
-                    persistPlaybackQueue()
-                }
-
-                override fun onIsPlayingChanged(isPlaying: Boolean) {
                     persistPlaybackQueue()
                 }
 
