@@ -73,7 +73,7 @@ fun OpenWalkmanSeekTimeline(
                             dragging = true
                             onDraggingChange(true)
                             dragFraction = (point.x / size.width.toFloat()).coerceIn(0f, 1f)
-                            onProgressChange(dragFraction)
+                            latestOnProgressChange(dragFraction)
                         },
                         onHorizontalDrag = { change, _ ->
                             change.consume()
