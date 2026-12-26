@@ -182,4 +182,37 @@ class AuroraDspSettingsTest {
         assertEquals(4f, config.preampDb, 0f)
         assertEquals(-5f, config.bandGainsDb[12], 0f)
     }
+    @Test
+    fun emptyBandUpdatesAreNormalizedWithoutThrowing() {
+        val settings = AuroraDspSettings()
+        settings.update { it.copy(bandGainsDb = emptyList()) }
+        assertEquals(31, settings.snapshot().bandGainsDb.size)
+        assertTrue(settings.snapshot().bandGainsDb.all { it == 0f })
+    }
+
+    @Test
+    fun excessiveBandUpdatesAreTruncatedToThirtyOne() {
+        val settings = AuroraDspSettings()
+        settings.update { it.copy(bandGainsDb = List(40) { it.toFloat() }) }
+        val bands = settings.snapshot().bandGainsDb
+        assertEquals(31, bands.size)
+        assertEquals(12f, bands[12], 0f)
+        assertEquals(0f, bands[13], 0f)
+    }
+
+    @Test
+    fun concurrentIndependentBandChangesAreRetained() {
+        val settings = AuroraDspSettings()
+        val workers = (0 until 31).map { index ->
+            Thread { settings.setBandGain(index, (index % 12).toFloat()) }
+        }
+        workers.forEach { it.start() }
+        workers.forEach { it.join() }
+        val bands = settings.snapshot().bandGainsDb
+        assertEquals(31, bands.size)
+        workers.indices.forEach { index ->
+            assertEquals((index % 12).toFloat(), bands[index], 0f)
+        }
+    }
+
 }
