@@ -3,7 +3,6 @@ package com.aurora.audio.metadata
 import java.io.StringReader
 import java.math.BigDecimal
 import java.math.RoundingMode
-import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 import org.w3c.dom.Element
 import org.w3c.dom.Node
@@ -29,14 +28,19 @@ object TtmlLyricsParser {
                 isXIncludeAware = false
                 isExpandEntityReferences = false
                 // Harden parser features individually: Android XML providers differ by release.
+                runCatching { setFeature("http://javax.xml.XMLConstants/feature/secure-processing", true) }
                 runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
                 runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
                 runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
                 runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
-                runCatching { setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "") }
-                runCatching { setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "") }
+                // These JAXP 1.5 properties are unavailable on some Android providers.
+                runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "") }
+                runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalSchema", "") }
             }
-            factory.newDocumentBuilder().parse(InputSource(StringReader(content)))
+            factory.newDocumentBuilder().apply {
+                // A deny-all resolver is the fallback when provider-specific hardening is unsupported.
+                setEntityResolver { _, _ -> InputSource(StringReader("")) }
+            }.parse(InputSource(StringReader(content)))
         } catch (_: Exception) {
             return emptyList()
         }
