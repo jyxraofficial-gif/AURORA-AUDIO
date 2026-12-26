@@ -530,4 +530,38 @@ class AuroraDspProcessorTest {
         assertEquals((-32768).toShort(), output.short)
     }
 
+    @Test
+    fun disablingAndReenablingDspResetsFilterHistory() {
+        fun configureEq(processor: AuroraDspProcessor, enabled: Boolean) {
+            processor.settings.update {
+                it.copy(
+                    enabled = enabled,
+                    graphicEqEnabled = true,
+                    bandGainsDb = List(31) { index -> if (index == 17) 6f else 0f },
+                    limiterEnabled = false
+                )
+            }
+        }
+
+        val toggled = createProcessor()
+        val fresh = createProcessor()
+        configureEq(toggled, true)
+        configureEq(fresh, true)
+
+        processFloat(toggled, *FloatArray(256) { 0.8f })
+        configureEq(toggled, false)
+        processFloat(toggled, *FloatArray(256) { 0f })
+        configureEq(toggled, true)
+
+        val toggledOutput = processFloat(toggled, 0.25f, -0.25f, 0.5f)
+        val freshOutput = processFloat(fresh, 0.25f, -0.25f, 0.5f)
+
+        assertArrayEquals(
+            "Re-enabled DSP should start with clean filter history",
+            freshOutput,
+            toggledOutput,
+            0.000001f
+        )
+    }
+
 }
