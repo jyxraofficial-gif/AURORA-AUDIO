@@ -192,8 +192,8 @@ class AuroraDspProcessor(
         for (index in 0 until fftSize) {
             val sample = fftSamples[(fftWriteIndex + index) % fftSize]
             val window = 0.5f - 0.5f * kotlin.math.cos(
-                (2.0 * Math.PI * index / (fftSize - 1)).toFloat()
-            )
+                2.0 * Math.PI * index / (fftSize - 1)
+            ).toFloat()
             real[index] = sample * window
         }
 
@@ -247,10 +247,10 @@ class AuroraDspProcessor(
         val previous = visualizerLevels
         return FloatArray(32) { band ->
             val low = kotlin.math.floor(
-                kotlin.math.pow(fftSize / 2.0, band / 32.0)
+                Math.pow(fftSize / 2.0, band / 32.0)
             ).toInt().coerceAtLeast(1)
             val high = kotlin.math.floor(
-                kotlin.math.pow(fftSize / 2.0, (band + 1) / 32.0)
+                Math.pow(fftSize / 2.0, (band + 1) / 32.0)
             ).toInt().coerceAtLeast(low + 1).coerceAtMost(fftSize / 2)
             var power = 0f
             var bins = 0
