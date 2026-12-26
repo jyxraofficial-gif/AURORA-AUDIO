@@ -217,7 +217,7 @@ fun AuroraAudioScreen() {
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (connection.error == null) {
-                    CircularProgressIndicator(color = activePalette.accent)
+                    CircularProgressIndicator(color = Accent)
                     Spacer(Modifier.height(16.dp))
                     Text("Connecting to AURORA playback…", color = Color.White)
                 } else {
