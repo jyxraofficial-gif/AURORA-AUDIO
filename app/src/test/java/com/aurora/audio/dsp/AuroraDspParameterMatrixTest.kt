@@ -132,4 +132,69 @@ class AuroraDspParameterMatrixTest {
             assertEquals(0, output.remaining())
         }
     }
+    @Test
+    fun rapidParameterChangesRemainFiniteAcrossBufferBoundaries() {
+        val processor = AuroraDspProcessor()
+        val format = AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT)
+        processor.configure(format)
+        processor.flush()
+
+        repeat(200) { block ->
+            processor.settings.update {
+                it.copy(
+                    enabled = block % 5 != 0,
+                    graphicEqEnabled = block % 3 != 0,
+                    preampDb = if (block % 2 == 0) 12f else -24f,
+                    bandGainsDb = List(31) { index ->
+                        if ((index + block) % 2 == 0) 12f else -12f
+                    },
+                    limiterEnabled = block % 4 != 0
+                )
+            }
+
+            val input = ByteBuffer.allocate(512 * 2 * 4)
+                .order(ByteOrder.nativeOrder())
+            repeat(512) { frame ->
+                val left = (0.9 * sin(2.0 * PI * 997.0 * (block * 512 + frame) / 48_000.0)).toFloat()
+                val right = (0.8 * sin(2.0 * PI * 311.0 * (block * 512 + frame) / 48_000.0)).toFloat()
+                input.putFloat(left).putFloat(right)
+            }
+            input.flip()
+            processor.queueInput(input)
+
+            val output = processor.output.order(ByteOrder.nativeOrder())
+            assertEquals(512 * 2 * 4, output.remaining())
+            repeat(512 * 2) { sample ->
+                val value = output.float
+                assertTrue("Invalid sample at block=$block index=$sample", value.isFinite())
+            }
+        }
+    }
+
+    @Test
+    fun disabledFloatDspPreservesSamplesOutsideNominalAudioRange() {
+        val processor = AuroraDspProcessor()
+        val format = AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT)
+        processor.configure(format)
+        processor.flush()
+        processor.settings.update {
+            it.copy(
+                enabled = false,
+                graphicEqEnabled = true,
+                preampDb = 12f,
+                bandGainsDb = List(31) { 12f },
+                limiterEnabled = true
+            )
+        }
+
+        val input = ByteBuffer.allocate(8).order(ByteOrder.nativeOrder())
+        input.putFloat(1.25f).putFloat(-1.5f).flip()
+        processor.queueInput(input)
+
+        val output = processor.output.order(ByteOrder.nativeOrder())
+        assertEquals(1.25f, output.float, 0f)
+        assertEquals(-1.5f, output.float, 0f)
+        assertEquals(0, output.remaining())
+    }
+
 }
