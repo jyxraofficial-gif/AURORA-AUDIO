@@ -152,9 +152,18 @@ private val Muted = Color(0xFF9BA8C7)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        getSharedPreferences("aurora_audio", MODE_PRIVATE)
+            .edit().putBoolean("force_player_open", true).apply()
         setContent {
             AuroraAudioScreen()
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        getSharedPreferences("aurora_audio", MODE_PRIVATE)
+            .edit().putBoolean("force_player_open", true).apply()
     }
 }
 
@@ -621,7 +630,7 @@ private fun AuroraAudioContent(player: MediaController) {
         when {
             showQueue -> showQueue = false
             showAudioStudio -> showAudioStudio = false
-            !showPlayer -> {
+            !showPlayer && currentSong != null -> {
                 showPlayer = true
                 returnToPlayerOnBack = false
             }
