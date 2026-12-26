@@ -303,14 +303,8 @@ private fun AuroraAudioContent(player: MediaController) {
     var showPlayer by remember(player) { mutableStateOf(true) }
     var showQueue by remember { mutableStateOf(false) }
     var showAudioStudio by remember { mutableStateOf(false) }
-    var visualizerEnabled by remember {
-        mutableStateOf(preferences.getBoolean("visualizer_enabled", true))
-    }
-    var visualizerMode by remember {
-        mutableStateOf(preferences.getString("visualizer_mode", "BARS") ?: "BARS")
-    }
     var paletteId by remember {
-        mutableStateOf(preferences.getString("aurora_palette", "aurora") ?: "aurora")
+        mutableStateOf(preferences.getString("aurora_palette", "walkman") ?: "aurora")
     }
     val activePalette = AuroraPalettes.find(paletteId)
 
@@ -318,12 +312,6 @@ private fun AuroraAudioContent(player: MediaController) {
         preferences.edit().putString("aurora_palette", paletteId).apply()
     }
 
-    LaunchedEffect(visualizerEnabled) {
-        preferences.edit().putBoolean("visualizer_enabled", visualizerEnabled).apply()
-    }
-    LaunchedEffect(visualizerMode) {
-        preferences.edit().putString("visualizer_mode", visualizerMode).apply()
-    }
 
     var audioSessionId by remember { mutableIntStateOf(0) }
     var graphicEqEnabled by remember {
@@ -378,9 +366,6 @@ private fun AuroraAudioContent(player: MediaController) {
     var duration by remember { mutableLongStateOf(0L) }
     var dragging by remember { mutableStateOf(false) }
     var sliderPosition by remember { mutableFloatStateOf(0f) }
-    val liveSignalLevels = remember { mutableStateOf(FloatArray(32)) }
-
-    val dspProcessor = AuroraDspRuntime.processor
 
     LaunchedEffect(player, isPlaying, currentIndex) {
         if (currentIndex >= 0) {
@@ -676,24 +661,6 @@ private fun AuroraAudioContent(player: MediaController) {
                 }
             }
             delay(250)
-        }
-    }
-
-    LaunchedEffect(player, isPlaying, visualizerEnabled, showPlayer) {
-        while (true) {
-            if (showPlayer && visualizerEnabled && isPlaying) {
-                // A 50 ms UI snapshot stays fluid while reducing needless UI work.
-                liveSignalLevels.value = dspProcessor.visualizerSnapshot()
-                delay(50)
-            } else {
-                if (!isPlaying || !visualizerEnabled) {
-                    if (liveSignalLevels.value.any { it > 0.01f }) {
-                        liveSignalLevels.value = FloatArray(32)
-                    }
-                }
-                // Freeze visualizer UI updates while the Player is not visible.
-                delay(250)
-            }
         }
     }
 
@@ -1031,7 +998,7 @@ private fun AuroraAudioContent(player: MediaController) {
 
                         Text("APPEARANCE PALETTE", color = activePalette.accent,
                             style = MaterialTheme.typography.titleMedium)
-                        Text("Choose a coordinated accent for the visualizer, timeline and EQ graph.",
+                        Text("Choose a restrained accent for the player and EQ graph.",
                             color = Muted, style = MaterialTheme.typography.bodySmall)
                         Row(
                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -1233,9 +1200,6 @@ private fun AuroraAudioContent(player: MediaController) {
                             artwork = albumArtwork,
                             title = currentSong.title,
                             artist = currentSong.artist,
-                            levels = liveSignalLevels,
-                            visualizerEnabled = visualizerEnabled,
-                            visualizerMode = visualizerMode,
                             accentColor = activePalette.accent,
                             secondaryColor = activePalette.secondary,
                             tertiaryColor = activePalette.tertiary,
@@ -1304,17 +1268,6 @@ private fun AuroraAudioContent(player: MediaController) {
                                 Spacer(Modifier.weight(1f))
                                 Text(formatTime(duration), color = Color.White.copy(alpha = 0.78f),
                                     style = MaterialTheme.typography.labelMedium)
-                            }
-                            if (visualizerEnabled) {
-                                AuroraSignalTimeline(
-                                    progress = sliderPosition,
-                                    levels = liveSignalLevels,
-                                    isPlaying = isPlaying,
-                                    accentColor = activePalette.accent,
-                                    secondaryColor = activePalette.secondary,
-                                    tertiaryColor = activePalette.tertiary,
-                                    modifier = Modifier.fillMaxWidth().height(24.dp)
-                                )
                             }
                             Slider(
                                 value = sliderPosition,
