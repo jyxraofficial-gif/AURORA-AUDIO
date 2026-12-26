@@ -347,7 +347,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
     var selectedAudioFolders by remember {
         mutableStateOf(preferences.getStringSet("saf_audio_folders", emptySet())?.toSet() ?: emptySet())
     }
-    var pendingFolderScan by remember { mutableStateOf<Uri?>(null) }
+    var pendingFolderScans by remember { mutableStateOf<List<Uri>>(emptyList()) }
     val audioFolderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
@@ -358,20 +358,28 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                 )
             }
             selectedAudioFolders = selectedAudioFolders + uri.toString()
-            preferences.edit().putStringSet("saf_audio_folders", selectedAudioFolders).apply()
-            pendingFolderScan = uri
+            pendingFolderScans = listOf(uri)
         }
     }
 
-    LaunchedEffect(pendingFolderScan) {
-        val folderUri = pendingFolderScan ?: return@LaunchedEffect
+    LaunchedEffect(pendingFolderScans) {
+        val folders = pendingFolderScans
+        if (folders.isEmpty()) return@LaunchedEffect
         loading = true
         val folderSongs = withContext(Dispatchers.IO) {
-            SafAudioFolderScanner.scan(context, folderUri)
+            folders.flatMap { SafAudioFolderScanner.scan(context, it) }
         }
         songs = (songs + folderSongs).distinctBy { it.uri }
         loading = false
-        pendingFolderScan = null
+        pendingFolderScans = emptyList()
+    }
+
+    LaunchedEffect(Unit) {
+        if (selectedAudioFolders.isNotEmpty()) {
+            pendingFolderScans = selectedAudioFolders.mapNotNull {
+                runCatching { Uri.parse(it) }.getOrNull()
+            }
+        }
     }
 
     LaunchedEffect(selectedAudioFolders) {
@@ -1778,8 +1786,8 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                     ) { Text("ADD AUDIO FOLDER", maxLines = 1) }
                                     OutlinedButton(
                                         onClick = {
-                                            selectedAudioFolders.forEach { raw ->
-                                                pendingFolderScan = Uri.parse(raw)
+                                            pendingFolderScans = selectedAudioFolders.mapNotNull {
+                                                runCatching { Uri.parse(it) }.getOrNull()
                                             }
                                         },
                                         enabled = selectedAudioFolders.isNotEmpty() && !loading,
