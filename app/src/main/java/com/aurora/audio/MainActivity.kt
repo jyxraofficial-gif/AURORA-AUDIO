@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ContentUris
 import android.content.Context
 import android.content.ComponentName
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -313,18 +314,11 @@ private fun AuroraAudioContent(player: MediaController) {
     var shuffle by remember { mutableStateOf(false) }
     var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
     var sleepTimerMinutes by remember { mutableIntStateOf(0) }
+    var playbackSpeed by remember { mutableFloatStateOf(player.playbackParameters.speed) }
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var dragging by remember { mutableStateOf(false) }
     var sliderPosition by remember { mutableFloatStateOf(0f) }
-
-    LaunchedEffect(sleepTimerMinutes, player) {
-        if (sleepTimerMinutes > 0) {
-            delay(sleepTimerMinutes * 60_000L)
-            player.pause()
-            sleepTimerMinutes = 0
-        }
-    }
 
     val dspProcessor = AuroraDspRuntime.processor
 
@@ -1064,21 +1058,49 @@ private fun AuroraAudioContent(player: MediaController) {
                             }
                         }
 
-                        TextButton(
-                            onClick = {
-                                sleepTimerMinutes = when (sleepTimerMinutes) {
-                                    0 -> 15
-                                    15 -> 30
-                                    30 -> 60
-                                    else -> 0
-                                }
-                            }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                if (sleepTimerMinutes == 0) "Sleep timer: Off"
-                                else "Sleep timer: ${sleepTimerMinutes} min",
-                                color = if (sleepTimerMinutes == 0) Muted else Accent
-                            )
+                            TextButton(
+                                onClick = {
+                                    sleepTimerMinutes = when (sleepTimerMinutes) {
+                                        0 -> 15
+                                        15 -> 30
+                                        30 -> 60
+                                        else -> 0
+                                    }
+                                    context.startService(
+                                        Intent(context, AuroraPlaybackService::class.java)
+                                            .setAction(AuroraPlaybackService.ACTION_SET_SLEEP_TIMER)
+                                            .putExtra(
+                                                AuroraPlaybackService.EXTRA_SLEEP_MINUTES,
+                                                sleepTimerMinutes
+                                            )
+                                    )
+                                }
+                            ) {
+                                Text(
+                                    if (sleepTimerMinutes == 0) "Sleep timer: Off"
+                                    else "Sleep: ${sleepTimerMinutes} min",
+                                    color = if (sleepTimerMinutes == 0) Muted else Accent
+                                )
+                            }
+                            TextButton(
+                                onClick = {
+                                    val speeds = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
+                                    val current = player.playbackParameters.speed
+                                    val next = speeds.firstOrNull { it > current + 0.01f } ?: speeds.first()
+                                    player.setPlaybackSpeed(next)
+                                    playbackSpeed = next
+                                }
+                            ) {
+                                Text(
+                                    "Speed ${"%.2gx".format(playbackSpeed)}",
+                                    color = Accent
+                                )
+                            }
                         }
 
                         Spacer(Modifier.height(24.dp))
