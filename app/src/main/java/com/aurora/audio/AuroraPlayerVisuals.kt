@@ -146,7 +146,7 @@ fun AuroraLiveVisualizer(
     secondaryColor: Color = Color(0xFF65DCEB),
     tertiaryColor: Color = Color(0xFFB6A0FF)
 ) {
-    val phaseValue = if (mode == "LIQUID") {
+    val phaseValue = if (mode == "LIQUID" || mode == "RIPPLE") {
         val liquidMotion = rememberInfiniteTransition(label = "aurora_liquid_motion")
         liquidMotion.animateFloat(
             initialValue = 0f,
@@ -305,6 +305,84 @@ fun AuroraLiveVisualizer(
                     center = Offset(size.width * 0.52f, size.height * 0.54f)
                 )
             }
+            "RIPPLE" -> {
+                // Walkman-inspired dotted sound waves. The rings expand and fade,
+                // while their brightness and reach respond to the live FFT signal.
+                var totalEnergy = 0f
+                if (currentLevels.isNotEmpty()) {
+                    for (value in currentLevels) totalEnergy += value.coerceIn(0f, 1f)
+                    totalEnergy /= currentLevels.size
+                }
+                val audioEnergy = kotlin.math.sqrt(totalEnergy).coerceIn(0f, 1f)
+                val phase = (phaseValue / (Math.PI * 2.0).toFloat()).coerceIn(0f, 1f)
+                val rippleCenter = Offset(size.width * 0.5f, size.height * 0.52f)
+                val maxRadius = size.minDimension * (0.43f + audioEnergy * 0.08f)
+
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(
+                            accentColor.copy(alpha = 0.12f + audioEnergy * 0.12f),
+                            secondaryColor.copy(alpha = 0.055f),
+                            Color.Transparent
+                        ),
+                        center = rippleCenter,
+                        radius = maxRadius
+                    ),
+                    radius = maxRadius,
+                    center = rippleCenter
+                )
+
+                for (ring in 0..2) {
+                    val progress = (phase + ring / 3f) % 1f
+                    val radius = size.minDimension * (0.07f + progress * 0.53f) *
+                        (0.92f + audioEnergy * 0.12f)
+                    val fade = (1f - progress) * (0.24f + audioEnergy * 0.76f)
+                    val dotCount = 64
+                    val dotRadius = (size.minDimension * 0.0032f +
+                        audioEnergy * size.minDimension * 0.0014f).coerceAtLeast(1.1f)
+
+                    for (dot in 0 until dotCount) {
+                        val angle = (dot.toDouble() / dotCount * Math.PI * 2.0) -
+                            Math.PI / 2.0
+                        val modulation = 0.82f + 0.18f *
+                            kotlin.math.sin(angle * 3.0 + ring * 0.8 + phase * 6.0).toFloat()
+                        val x = rippleCenter.x + kotlin.math.cos(angle).toFloat() * radius
+                        val y = rippleCenter.y + kotlin.math.sin(angle).toFloat() * radius
+                        val dotColor = when (ring) {
+                            0 -> accentColor
+                            1 -> secondaryColor
+                            else -> tertiaryColor
+                        }
+                        val alpha = (fade * modulation).coerceIn(0f, 0.82f)
+                        drawCircle(
+                            color = dotColor.copy(alpha = alpha * 0.22f),
+                            radius = dotRadius * 2.6f,
+                            center = Offset(x, y)
+                        )
+                        drawCircle(
+                            color = Color.White.copy(alpha = alpha * 0.34f),
+                            radius = dotRadius * 0.58f,
+                            center = Offset(x, y)
+                        )
+                        drawCircle(
+                            color = dotColor.copy(alpha = alpha),
+                            radius = dotRadius * modulation,
+                            center = Offset(x, y)
+                        )
+                    }
+                }
+
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(Color.White.copy(alpha = 0.22f + audioEnergy * 0.22f),
+                            accentColor.copy(alpha = 0.12f), Color.Transparent),
+                        center = rippleCenter,
+                        radius = size.minDimension * 0.12f
+                    ),
+                    radius = size.minDimension * 0.12f,
+                    center = rippleCenter
+                )
+            }
             "WAVE" -> {
                 val mid = size.height * 0.5f
                 drawLine(
@@ -378,7 +456,9 @@ fun AuroraLiveVisualizer(
                 drawLine(Color.White.copy(alpha = 0.16f),
                     Offset(0f, centerY), Offset(size.width, centerY), 1f)
                 for (index in 0 until count) {
-                    val energy = energyAt(index)
+                    // Default Bars sensitivity is 1.45; this only affects the
+                    // spectrum display, never volume or EQ gain.
+                    val energy = (energyAt(index) * 1.45f).coerceIn(0f, 1f)
                     val halfHeight = maxHalfHeight * (0.025f + energy * 0.975f)
                     val x = size.width / count * (index + 0.5f)
                     val width = (size.width / count * 0.48f).coerceAtLeast(1.4f)
