@@ -619,11 +619,20 @@ private fun AuroraAudioContent(player: MediaController) {
     fun playSong(index: Int) {
         if (songs.isEmpty()) return
 
-        playbackQueue = songs
-        player.setMediaItems(
-            playbackQueue.map { it.toMediaItem() }
-        )
-        player.prepare()
+        // Reuse the active library queue when it already matches. Replacing and
+        // preparing the entire queue for every tap can interrupt audio during rapid
+        // track selection; a seek is enough when the queue is unchanged.
+        val queueMatchesLibrary = player.mediaItemCount == songs.size &&
+            songs.indices.all { queueIndex ->
+                player.getMediaItemAt(queueIndex).mediaId == songs[queueIndex].uri
+            }
+        if (!queueMatchesLibrary) {
+            playbackQueue = songs
+            player.setMediaItems(playbackQueue.map { it.toMediaItem() })
+            player.prepare()
+        } else {
+            playbackQueue = songs
+        }
         player.seekTo(index, 0L)
         player.play()
         currentIndex = index
