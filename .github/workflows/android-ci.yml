@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -55,7 +55,7 @@ jobs:
           retention-days: 14
 
   instrumented:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       # Allows the emulator to fall back to software CPU emulation only
       # when KVM is unavailable on the GitHub-hosted runner.
@@ -84,6 +84,11 @@ jobs:
       - name: Install emulator and Android 35 system image
         run: sdkmanager "emulator" "system-images;android-35;google_apis;x86_64"
 
+      - name: Install Linux libraries required by Android Emulator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpulse0
+
       - name: Check emulator installation and host acceleration
         run: |
           echo "===== ANDROID SDK ====="
@@ -92,6 +97,12 @@ jobs:
           export PATH="$ANDROID_HOME/emulator:$PATH"
           command -v emulator
           emulator -version
+          echo "===== QEMU SHARED LIBRARY CHECK ====="
+          ldd "$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64" | tee /tmp/aurora-qemu-libraries.txt
+          if grep -q "not found" /tmp/aurora-qemu-libraries.txt; then
+            echo "Android Emulator is missing one or more Linux shared libraries."
+            exit 1
+          fi
           echo "===== INSTALLED EMULATOR PACKAGES ====="
           sdkmanager --list_installed | grep -E 'emulator|system-images;android-35;google_apis;x86_64|platform-tools' || true
           echo "===== KVM DEVICE ====="
