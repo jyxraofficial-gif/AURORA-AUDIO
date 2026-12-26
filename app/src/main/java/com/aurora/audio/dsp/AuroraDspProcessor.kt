@@ -36,11 +36,12 @@ class AuroraDspProcessor(
     private var activeFilterBands = IntArray(0)
     private var walkmanSoundAdjustments: WalkmanSoundAdjustments? = null
 
-    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat =
-        when (inputAudioFormat.encoding) {
-            C.ENCODING_PCM_16BIT, C.ENCODING_PCM_FLOAT -> inputAudioFormat
-            else -> AudioProcessor.AudioFormat.NOT_SET
-        }
+    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        val supported = inputAudioFormat.encoding == C.ENCODING_PCM_16BIT || inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
+        if (supported) diagnostics.recordFormat(inputAudioFormat.sampleRate, inputAudioFormat.channelCount,
+            if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) "PCM float 32-bit" else "PCM signed 16-bit")
+        return if (supported) inputAudioFormat else AudioProcessor.AudioFormat.NOT_SET
+    }
 
     override fun onFlush() {
         val channels = inputAudioFormat.channelCount
@@ -54,6 +55,8 @@ class AuroraDspProcessor(
         activeFilterBands = IntArray(0); previousGains = null; previousEqEnabled = false
         previousDspEnabled = false
         diagnostics.reset()
+        diagnostics.recordFormat(inputAudioFormat.sampleRate, inputAudioFormat.channelCount,
+            if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) "PCM float 32-bit" else "PCM signed 16-bit")
     }
 
     private fun updateFilters(config: DspConfig) {
@@ -114,6 +117,7 @@ class AuroraDspProcessor(
         var leftSquares = 0.0; var rightSquares = 0.0
         var leftPeak = 0f; var rightPeak = 0f
         var postSquares = 0.0; var postPeak = 0f
+        var spectrumLeft = 0f
         while (inputBuffer.hasRemaining()) {
             val channel = sampleIndex % channels
             val input = when (encoding) {
@@ -148,8 +152,14 @@ class AuroraDspProcessor(
             // Existing monitor point: after Velora tone processing, before the limiter.
             if (abs(processed) > 1f) overRangeCount++
             peak = maxOf(peak, abs(processed)); sumSquares += processed.toDouble() * processed
-            if (channel == 0) { leftCount++; leftPeak = maxOf(leftPeak, abs(processed)); leftSquares += processed.toDouble() * processed }
-            else if (channel == 1) { rightCount++; rightPeak = maxOf(rightPeak, abs(processed)); rightSquares += processed.toDouble() * processed }
+            if (channel == 0) {
+                leftCount++; leftPeak = maxOf(leftPeak, abs(processed)); leftSquares += processed.toDouble() * processed
+                spectrumLeft = processed
+                if (channels == 1) diagnostics.recordSpectrumSample(processed)
+            } else if (channel == 1) {
+                rightCount++; rightPeak = maxOf(rightPeak, abs(processed)); rightSquares += processed.toDouble() * processed
+                diagnostics.recordSpectrumSample((spectrumLeft + processed) * 0.5f)
+            }
 
             if (config.enabled && config.limiterEnabled) processed = applySoftLimiter(processed)
             postPeak = maxOf(postPeak, abs(processed)); postSquares += processed.toDouble() * processed

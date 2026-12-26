@@ -61,6 +61,7 @@ import androidx.media3.session.SessionToken
 import androidx.media3.common.Player
 import com.aurora.audio.dsp.AuroraDspRuntime
 import com.aurora.audio.dsp.Aurora31BandEqPanel
+import com.aurora.audio.dsp.AudioDiagnosticsPanel
 import com.aurora.audio.bluetooth.BluetoothAudioRoutePanel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -358,6 +359,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
     var showPlayer by remember(player) { mutableStateOf(true) }
     var showQueue by remember { mutableStateOf(false) }
     var showAudioStudio by remember { mutableStateOf(false) }
+    var showDiagnostics by remember { mutableStateOf(false) }
     var cassetteDeckMode by remember { mutableStateOf(false) }
     var paletteId by remember {
         mutableStateOf(preferences.getString("aurora_palette", "walkman") ?: "aurora")
@@ -730,6 +732,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
     ) {
         when {
             showQueue -> showQueue = false
+            showAudioStudio && showDiagnostics -> showDiagnostics = false
             showAudioStudio -> showAudioStudio = false
             !showPlayer && player.mediaItemCount > 0 -> {
                 showPlayer = true
@@ -795,7 +798,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
             "player" -> { returnToPlayerOnBack = false; showPlayer = true; showQueue = false; showAudioStudio = false }
             "library" -> { returnToPlayerOnBack = true; showPlayer = false; showQueue = false; showAudioStudio = false }
             "queue" -> { showPlayer = true; showQueue = true; showAudioStudio = false }
-            "sound" -> { showPlayer = true; showAudioStudio = true; showQueue = false }
+            "sound" -> { showPlayer = true; showAudioStudio = true; showDiagnostics = false; showQueue = false }
         }
     }
     var audioTechnicalInfo by remember(currentSong?.uri) { mutableStateOf<String?>(null) }
@@ -997,6 +1000,12 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                 HorizontalDivider(color = Color.White.copy(alpha = 0.055f), modifier = Modifier.padding(start = 71.dp))
                             }
                         }
+                    } else if (showAudioStudio && showDiagnostics) {
+                        Column(modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 2.dp)) {
+                            AudioDiagnosticsPanel(isPlaying = isPlaying, accentColor = activePalette.accent)
+                            Spacer(Modifier.height(12.dp))
+                            TextButton(onClick = { showDiagnostics = false }) { Text("← BACK TO SOUND", color = activePalette.accent) }
+                        }
                     } else if (showAudioStudio) {
                         Column(
                             modifier = Modifier
@@ -1015,7 +1024,9 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             style = MaterialTheme.typography.bodySmall
                         )
 
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(8.dp))
+                        TextButton(onClick = { showDiagnostics = true }) { Text("SIGNAL DIAGNOSTICS  →", color = activePalette.accent) }
+                        Spacer(Modifier.height(8.dp))
 
                         Text("APPEARANCE PALETTE", color = activePalette.accent,
                             style = MaterialTheme.typography.titleMedium)
