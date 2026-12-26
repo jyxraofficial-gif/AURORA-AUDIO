@@ -82,6 +82,7 @@ class DsdPcmPipelineTest {
         try {
             RandomAccessFile(path.toFile(), "rw").use { file ->
                 writeAscii(file, "DSD ")
+                writeLongLe(file, 28L)
                 writeLongLe(file, 92L + 4096L)
                 writeLongLe(file, 0L)
                 writeAscii(file, "fmt ")
@@ -115,6 +116,7 @@ class DsdPcmPipelineTest {
         try {
             RandomAccessFile(path.toFile(), "rw").use { file ->
                 writeAscii(file, "DSD ")
+                writeLongLe(file, 28L)
                 writeLongLe(file, 92L + 4096L)
                 writeLongLe(file, 0L)
                 writeAscii(file, "fmt ")
