@@ -951,25 +951,25 @@ private fun AuroraAudioContent(player: MediaController) {
                                         .background(
                                             if (isCurrentTrack) activePalette.accent.copy(alpha = 0.14f)
                                             else activePalette.panel.copy(alpha = 0.42f),
-                                            RoundedCornerShape(20.dp)
+                                            RoundedCornerShape(12.dp)
                                         )
                                         .border(
                                             1.dp,
-                                            if (isCurrentTrack) activePalette.accent.copy(alpha = 0.38f)
-                                            else Color.White.copy(alpha = 0.055f),
-                                            RoundedCornerShape(20.dp)
+                                            if (isCurrentTrack) activePalette.accent.copy(alpha = 0.42f)
+                                            else Color.White.copy(alpha = 0.07f),
+                                            RoundedCornerShape(12.dp)
                                         )
                                         .clickable {
                                             player.seekTo(index, 0L)
                                             player.play()
                                         }
-                                        .padding(horizontal = 16.dp, vertical = 15.dp),
+                                        .padding(horizontal = 12.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(48.dp)
-                                            .background(activePalette.panel, RoundedCornerShape(12.dp)),
+                                            .size(52.dp)
+                                            .background(activePalette.panel, RoundedCornerShape(8.dp)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         if (queueArtwork != null) {
@@ -987,7 +987,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                             )
                                         }
                                     }
-                                    Spacer(Modifier.width(13.dp))
+                                    Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text(
                                             song.title,
@@ -1471,11 +1471,20 @@ private fun AuroraAudioContent(player: MediaController) {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            "LIBRARY",
-                            color = Color.White,
-                            style = MaterialTheme.typography.headlineMedium
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                "MUSIC LIBRARY",
+                                color = activePalette.accent,
+                                style = MaterialTheme.typography.labelSmall,
+                                letterSpacing = 1.8.sp
+                            )
+                            Text(
+                                "Your collection",
+                                color = Color.White,
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Light
+                            )
+                        }
                         if (currentSong != null) {
                             TextButton(
                                 onClick = {
@@ -1491,10 +1500,14 @@ private fun AuroraAudioContent(player: MediaController) {
                         }
                     }
 
-                    Text("YOUR COLLECTION", color = Muted,
-                        style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        "${songs.size} TRACKS  ·  ${songs.map { it.artist }.distinct().size} ARTISTS  ·  ${songs.map { it.album }.distinct().size} ALBUMS",
+                        color = Muted,
+                        style = MaterialTheme.typography.labelSmall,
+                        letterSpacing = 0.8.sp
+                    )
 
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(20.dp))
 
                     if (!hasPermission) {
                         Column(
