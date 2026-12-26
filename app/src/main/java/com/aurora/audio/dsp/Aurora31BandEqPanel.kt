@@ -387,22 +387,33 @@ fun Aurora31BandEqPanel(
                     onClick = {
                         val name = renamePresetValue.trim()
                         if (name.isNotBlank()) {
-                            val existing = customPresets.firstOrNull {
-                                it.name.equals(originalName, ignoreCase = true)
+                            val duplicate = customPresets.any {
+                                it.name.equals(name, ignoreCase = true) &&
+                                    !it.name.equals(originalName, ignoreCase = true)
                             }
-                            if (existing != null) {
-                                customPresets = (customPresets.filterNot {
-                                    it.name.equals(originalName, ignoreCase = true) ||
-                                        it.name.equals(name, ignoreCase = true)
-                                } + existing.copy(name = name)).takeLast(30)
-                                writeCustomEqPresets(preferences, customPresets)
-                                presetMessage = "Renamed preset to $name"
-                                presetBeingRenamed = null
+                            if (duplicate) {
+                                presetMessage = "A preset with that name already exists"
+                            } else {
+                                val existing = customPresets.firstOrNull {
+                                    it.name.equals(originalName, ignoreCase = true)
+                                }
+                                if (existing != null) {
+                                    customPresets = (customPresets.filterNot {
+                                        it.name.equals(originalName, ignoreCase = true)
+                                    } + existing.copy(name = name)).takeLast(30)
+                                    writeCustomEqPresets(preferences, customPresets)
+                                    presetMessage = "Renamed preset to $name"
+                                    presetBeingRenamed = null
+                                }
                             }
                         }
                     },
                     enabled = renamePresetValue.isNotBlank() &&
-                        !renamePresetValue.trim().equals(originalName, ignoreCase = true)
+                        !renamePresetValue.trim().equals(originalName, ignoreCase = true) &&
+                        customPresets.none {
+                            it.name.equals(renamePresetValue.trim(), ignoreCase = true) &&
+                                !it.name.equals(originalName, ignoreCase = true)
+                        }
                 ) { Text("RENAME") }
             },
             dismissButton = {
