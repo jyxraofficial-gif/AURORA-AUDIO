@@ -35,10 +35,32 @@ fun AuroraPlayerArtwork(
     modifier: Modifier = Modifier,
     accentColor: Color = Color(0xFF8DAEFF),
     secondaryColor: Color = Color(0xFF65DCEB),
-    tertiaryColor: Color = Color(0xFFB6A0FF)
+    tertiaryColor: Color = Color(0xFFB6A0FF),
+    onSwipe: (String) -> Unit = {}
 ) {
     Box(
         modifier = modifier
+            .pointerInput(onSwipe) {
+                var dragX = 0f
+                var dragY = 0f
+                androidx.compose.foundation.gestures.detectDragGestures(
+                    onDragEnd = {
+                        if (kotlin.math.abs(dragX) > kotlin.math.abs(dragY) && kotlin.math.abs(dragX) > 52f) {
+                            onSwipe(if (dragX < 0f) "left" else "right")
+                        } else if (kotlin.math.abs(dragY) > 52f) {
+                            onSwipe(if (dragY < 0f) "up" else "down")
+                        }
+                        dragX = 0f
+                        dragY = 0f
+                    },
+                    onDragCancel = { dragX = 0f; dragY = 0f },
+                    onDrag = { change, amount ->
+                        change.consume()
+                        dragX += amount.x
+                        dragY += amount.y
+                    }
+                )
+            }
             .clip(RoundedCornerShape(28.dp))
             .background(
                 Brush.linearGradient(
