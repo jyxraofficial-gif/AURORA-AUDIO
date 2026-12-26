@@ -15,6 +15,7 @@ import android.os.Bundle
 import androidx.media3.session.CommandButton
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
+import androidx.media3.session.SessionError
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import androidx.media3.exoplayer.ExoPlayer
@@ -62,7 +63,7 @@ class AuroraPlaybackService : MediaSessionService() {
         ): ListenableFuture<SessionResult> {
             if (customCommand.customAction != ACTION_STOP_AND_CLOSE) {
                 return Futures.immediateFuture(
-                    SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED)
+                    SessionResult(SessionError.ERROR_NOT_SUPPORTED)
                 )
             }
 
