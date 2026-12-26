@@ -724,34 +724,52 @@ private fun AuroraAudioContent(player: MediaController) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 24.dp, vertical = 18.dp),
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         TextButton(
-                            onClick = { returnToPlayerOnBack = true; showPlayer = false },
+                            onClick = {
+                                returnToPlayerOnBack = true
+                                showPlayer = false
+                                showQueue = false
+                                showAudioStudio = false
+                            },
                             modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp)
                         ) {
-                            Text("⌄ LIBRARY", color = Accent, maxLines = 1)
+                            Text("LIBRARY", color = Accent, maxLines = 1,
+                                style = MaterialTheme.typography.labelSmall)
                         }
                         TextButton(
-                            onClick = { showAudioStudio = !showAudioStudio; showQueue = false },
+                            onClick = { showAudioStudio = true; showQueue = false },
                             modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp)
                         ) {
-                            Text("AUDIO STUDIO", color = Accent, maxLines = 1)
+                            Text("EQUALIZER", color = Accent, maxLines = 1,
+                                style = MaterialTheme.typography.labelSmall)
+                        }
+                        TextButton(
+                            onClick = { visualizerEnabled = !visualizerEnabled },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp)
+                        ) {
+                            Text(if (visualizerEnabled) "VISUALIZER ●" else "VISUALIZER",
+                                color = if (visualizerEnabled) Accent else Muted,
+                                maxLines = 1, style = MaterialTheme.typography.labelSmall)
                         }
                         TextButton(
                             onClick = { showQueue = !showQueue; showAudioStudio = false },
                             modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp)
                         ) {
-                            Text("QUEUE", color = Accent, maxLines = 1)
+                            Text("QUEUE", color = Accent, maxLines = 1,
+                                style = MaterialTheme.typography.labelSmall)
                         }
                     }
 
@@ -802,7 +820,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                 .verticalScroll(rememberScrollState())
                         ) {
                         Text(
-                            "AURORA AUDIO STUDIO",
+                            "EQUALIZER & AUDIO STUDIO",
                             color = Accent,
                             style = MaterialTheme.typography.titleLarge
                         )
@@ -1004,21 +1022,8 @@ private fun AuroraAudioContent(player: MediaController) {
                             artist = currentSong.artist,
                             levels = liveSignalLevels,
                             visualizerEnabled = visualizerEnabled,
-                            modifier = Modifier.fillMaxWidth().weight(1f).aspectRatio(1f)
+                            modifier = Modifier.fillMaxWidth().height(270.dp)
                         )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("AUDIO VISUALIZER", color = Muted,
-                                style = MaterialTheme.typography.labelMedium)
-                            Switch(
-                                checked = visualizerEnabled,
-                                onCheckedChange = { visualizerEnabled = it }
-                            )
-                        }
 
                         Spacer(Modifier.height(12.dp))
 
