@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
@@ -71,6 +72,69 @@ class PlaybackManifestInstrumentedTest {
                 MediaController.releaseFuture(controllerFuture)
             }
         }
+    }
+
+    @OptIn(UnstableApi::class)
+    @Test
+    fun clearingPlaybackQueuePersistsAnEmptySnapshot() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val preferences = context.getSharedPreferences("aurora_audio", android.content.Context.MODE_PRIVATE)
+        val snapshotKey = "playback_queue_snapshot_v1"
+        val sessionToken = SessionToken(
+            context,
+            ComponentName(context, AuroraPlaybackService::class.java)
+        )
+        val controllerFuture = MediaController.Builder(context, sessionToken).buildAsync()
+
+        try {
+            val controller = controllerFuture.get(20, TimeUnit.SECONDS)
+            instrumentation.runOnMainSync {
+                assertTrue(
+                    "Playback session must allow queue changes",
+                    controller.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS)
+                )
+                controller.clearMediaItems()
+                controller.setMediaItems(
+                    listOf(MediaItem.fromUri("https://example.invalid/aurora-queue-test.mp3"))
+                )
+            }
+
+            val queueWasPersisted = waitUntil(5_000L) {
+                PlaybackQueueSnapshotCodec.decode(preferences.getString(snapshotKey, null))
+                    ?.tracks?.isNotEmpty() == true
+            }
+            assertTrue("A non-empty queue should be persisted before clearing", queueWasPersisted)
+
+            instrumentation.runOnMainSync {
+                controller.clearMediaItems()
+            }
+
+            val emptyQueueWasPersisted = waitUntil(5_000L) {
+                val snapshot = PlaybackQueueSnapshotCodec.decode(
+                    preferences.getString(snapshotKey, null)
+                )
+                snapshot != null && snapshot.tracks.isEmpty() &&
+                    snapshot.currentIndex == -1 && snapshot.positionMs == 0L
+            }
+            assertTrue(
+                "Clearing the service queue must replace the saved snapshot with an empty queue",
+                emptyQueueWasPersisted
+            )
+        } finally {
+            instrumentation.runOnMainSync {
+                MediaController.releaseFuture(controllerFuture)
+            }
+        }
+    }
+
+    private fun waitUntil(timeoutMs: Long, condition: () -> Boolean): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (condition()) return true
+            android.os.SystemClock.sleep(50)
+        }
+        return condition()
     }
 
     @Test
