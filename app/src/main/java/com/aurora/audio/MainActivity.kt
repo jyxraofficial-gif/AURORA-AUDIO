@@ -2178,6 +2178,57 @@ private fun readAudioTechnicalInfo(context: Context, source: String): String? {
     }
 }
 
+/**
+ * Adapts OpenWalkman's MIT-licensed square-cover crop strategy for Android Bitmaps.
+ * Center-crops non-square artwork without stretching it, and detects symmetric
+ * dark letterboxing on common 4:3 video thumbnails before choosing the square.
+ * Source reference: https://github.com/ExelecAKL/OpenWalkman (native/src/library.rs).
+ */
+private fun cropSquareArtwork(bitmap: Bitmap): Bitmap {
+    val width = bitmap.width
+    val height = bitmap.height
+    if (width <= 0 || height <= 0 || width == height) return bitmap
+
+    var topTrim = 0
+    var bottomTrim = 0
+    val aspect = width.toFloat() / height.toFloat()
+    if (width > height && aspect in 1.20f..1.48f && height >= 80) {
+        val maxBar = height / 4
+        fun rowIsBlack(y: Int): Boolean {
+            val step = (width / 32).coerceAtLeast(1)
+            var dark = 0
+            var total = 0
+            var x = 0
+            while (x < width) {
+                val pixel = bitmap.getPixel(x, y)
+                val red = android.graphics.Color.red(pixel)
+                val green = android.graphics.Color.green(pixel)
+                val blue = android.graphics.Color.blue(pixel)
+                if (red <= 18 && green <= 18 && blue <= 18) dark++
+                total++
+                x += step
+            }
+            return total > 0 && dark * 100 >= total * 92
+        }
+        while (topTrim < maxBar && rowIsBlack(topTrim)) topTrim++
+        while (bottomTrim < maxBar && rowIsBlack(height - 1 - bottomTrim)) bottomTrim++
+        val symmetricTrim = minOf(topTrim, bottomTrim)
+        if (symmetricTrim * 100 >= height * 6 && height > symmetricTrim * 2 + 16) {
+            topTrim = symmetricTrim
+            bottomTrim = symmetricTrim
+        } else {
+            topTrim = 0
+            bottomTrim = 0
+        }
+    }
+
+    val effectiveHeight = height - topTrim - bottomTrim
+    val side = minOf(width, effectiveHeight)
+    val left = (width - side) / 2
+    val top = topTrim + (effectiveHeight - side) / 2
+    return Bitmap.createBitmap(bitmap, left, top, side, side)
+}
+
 private fun artworkSampleSize(width: Int, height: Int, maxDimension: Int = 1200): Int {
     var sample = 1
     while (width / sample > maxDimension || height / sample > maxDimension) sample *= 2
@@ -2226,8 +2277,9 @@ fun rememberAlbumArtwork(uri: String?, artworkUri: String? = null): Bitmap? {
                     } catch (_: Exception) { null }
                     finally { runCatching { retriever.release() } }
                 }
-                decoded?.let { artworkBitmapCache.put(cacheKey, it) }
-                decoded
+                val squareArtwork = decoded?.let(::cropSquareArtwork)
+                squareArtwork?.let { artworkBitmapCache.put(cacheKey, it) }
+                squareArtwork
             }
         }
     }
