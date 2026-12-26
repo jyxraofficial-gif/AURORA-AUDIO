@@ -26,6 +26,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -720,6 +722,12 @@ private fun AuroraAudioContent(player: MediaController) {
                             }
                         }
                     } else if (showAudioStudio) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                        ) {
                         Text(
                             "AURORA AUDIO STUDIO",
                             color = Accent,
@@ -758,10 +766,8 @@ private fun AuroraAudioContent(player: MediaController) {
                                 color = Muted
                             )
                         } else {
-                            LazyColumn(
-                                modifier = Modifier.weight(1f).fillMaxWidth()
-                            ) {
-                                itemsIndexed(equalizerBandLevels) { index, level ->
+                            Column(Modifier.fillMaxWidth()) {
+                                equalizerBandLevels.forEachIndexed { index, level ->
                                     Column(
                                         modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)
                                     ) {
@@ -884,6 +890,7 @@ private fun AuroraAudioContent(player: MediaController) {
 
                         TextButton(onClick = { showAudioStudio = false }) {
                             Text("← BACK TO PLAYER", color = Accent)
+                        }
                         }
                     } else {
                         Spacer(Modifier.height(18.dp))
