@@ -344,6 +344,7 @@ private fun AuroraAudioContent(player: MediaController) {
     var duration by remember { mutableLongStateOf(0L) }
     var dragging by remember { mutableStateOf(false) }
     var sliderPosition by remember { mutableFloatStateOf(0f) }
+    var liveSignalLevels by remember { mutableStateOf(List(32) { 0f }) }
 
     val dspProcessor = AuroraDspRuntime.processor
 
@@ -672,7 +673,7 @@ private fun AuroraAudioContent(player: MediaController) {
     }
 
     val currentSong = playbackQueue.getOrNull(currentIndex)
-    val albumArtwork = rememberAlbumArtwork(currentSong?.uri)
+    val albumArtwork = rememberAlbumArtwork(currentSong?.uri, currentSong?.artworkUri)
 
     MaterialTheme {
         Surface(
@@ -957,38 +958,14 @@ private fun AuroraAudioContent(player: MediaController) {
 
                         Spacer(Modifier.height(22.dp))
 
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .aspectRatio(1f)
-                                .background(
-                                    Panel,
-                                    RoundedCornerShape(28.dp)
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (albumArtwork != null) {
-                                Image(
-                                    bitmap = albumArtwork.asImageBitmap(),
-                                    contentDescription = "Album artwork",
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
-                                )
-                            } else {
-                                Text(
-                                    "A U R O R A\nA U D I O",
-                                    color = Accent.copy(alpha = 0.45f),
-                                    style = MaterialTheme.typography.headlineMedium
-                                )
-                            }
-                            if (visualizerEnabled) {
-                                AuroraVisualizer(
-                                    isPlaying = isPlaying,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        }
+                        AuroraPlayerArtwork(
+                            artwork = albumArtwork,
+                            title = currentSong.title,
+                            artist = currentSong.artist,
+                            levels = liveSignalLevels,
+                            visualizerEnabled = visualizerEnabled,
+                            modifier = Modifier.fillMaxWidth().weight(1f).aspectRatio(1f)
+                        )
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1034,10 +1011,11 @@ private fun AuroraAudioContent(player: MediaController) {
 
                         Spacer(Modifier.height(24.dp))
 
-                        AuroraWaveformTimeline(
+                        AuroraSignalTimeline(
                             progress = sliderPosition,
+                            levels = liveSignalLevels,
                             isPlaying = isPlaying,
-                            modifier = Modifier.fillMaxWidth().height(30.dp)
+                            modifier = Modifier.fillMaxWidth().height(38.dp)
                         )
 
                         Slider(
