@@ -46,14 +46,15 @@ object TtmlLyricsParser {
             return emptyList()
         }
         val root = document.documentElement ?: return emptyList()
-        val frameRate = root.getAttribute("frameRate").toDoubleOrNull()?.takeIf { it > 0.0 } ?: 30.0
+        val frameRate = root.getAttribute("frameRate").toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: 30.0
         val multiplier = root.getAttribute("frameRateMultiplier")
             .trim().split(Regex("\\s+")).mapNotNull { it.toDoubleOrNull() }
             .let { if (it.size == 2 && it[1] != 0.0) it[0] / it[1] else 1.0 }
+            .takeIf { it.isFinite() && it > 0.0 } ?: 1.0
         val effectiveFrameRate = frameRate * multiplier
-        val tickRate = root.getAttribute("tickRate").toDoubleOrNull()?.takeIf { it > 0.0 }
+        val tickRate = root.getAttribute("tickRate").toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
             ?: effectiveFrameRate
-        val subFrameRate = root.getAttribute("subFrameRate").toDoubleOrNull()?.takeIf { it > 0.0 } ?: 1.0
+        val subFrameRate = root.getAttribute("subFrameRate").toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: 1.0
         val output = mutableListOf<TimedLyricLine>()
         val paragraphs = root.getElementsByTagNameNS("*", "p")
         for (index in 0 until paragraphs.length) {
