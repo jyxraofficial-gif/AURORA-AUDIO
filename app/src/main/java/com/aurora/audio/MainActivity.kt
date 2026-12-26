@@ -731,11 +731,11 @@ private fun AuroraAudioContent(player: MediaController) {
         if (tracks.isEmpty()) return
 
         playbackQueue = tracks
-        player.setMediaItems(
-            tracks.map { it.toMediaItem() }
-        )
+        val targetIndex = startIndex.coerceIn(0, tracks.lastIndex)
+        // Set the target item in the same playlist update to avoid preparing
+        // the first track before seeking during rapid playlist selection.
+        player.setMediaItems(tracks.map { it.toMediaItem() }, targetIndex, 0L)
         player.prepare()
-        player.seekTo(startIndex.coerceIn(0, tracks.lastIndex), 0L)
         player.play()
         currentIndex = startIndex.coerceIn(0, tracks.lastIndex)
         returnToPlayerOnBack = false
