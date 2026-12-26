@@ -297,7 +297,7 @@ fun Aurora31BandEqPanel(
                 drawPath(
                     path = curve,
                     brush = Brush.horizontalGradient(
-                        listOf(Color(0xFFFF9D5C), accentColor, Color(0xFFB69CFF))
+                        listOf(accentColor.copy(alpha = 0.65f), accentColor, Color.White.copy(alpha = 0.72f))
                     ),
                     style = Stroke(width = 3.2f)
                 )
