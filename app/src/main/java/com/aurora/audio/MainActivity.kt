@@ -730,37 +730,46 @@ private fun AuroraAudioContent(player: MediaController) {
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TextButton(
+                        FilledTonalButton(
                             onClick = {
                                 returnToPlayerOnBack = true
                                 showPlayer = false
                                 showQueue = false
                                 showAudioStudio = false
                             },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp)
+                            modifier = Modifier.weight(1f).height(44.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = Panel, contentColor = Color.White
+                            )
                         ) {
-                            Text("LIBRARY", color = Accent, maxLines = 1,
-                                style = MaterialTheme.typography.labelSmall)
+                            Text("♫  LIBRARY", maxLines = 1,
+                                style = MaterialTheme.typography.labelMedium)
                         }
-                        TextButton(
+                        FilledTonalButton(
                             onClick = { showAudioStudio = true; showQueue = false },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp)
+                            modifier = Modifier.weight(1f).height(44.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = Accent.copy(alpha = 0.20f), contentColor = Accent
+                            )
                         ) {
-                            Text("EQUALIZER", color = Accent, maxLines = 1,
-                                style = MaterialTheme.typography.labelSmall)
+                            Text("≋  EQUALIZER", maxLines = 1,
+                                style = MaterialTheme.typography.labelMedium)
                         }
-                        TextButton(
+                        FilledTonalButton(
                             onClick = { showQueue = !showQueue; showAudioStudio = false },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp)
+                            modifier = Modifier.weight(1f).height(44.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = Panel, contentColor = Color.White
+                            )
                         ) {
-                            Text("QUEUE", color = Accent, maxLines = 1,
-                                style = MaterialTheme.typography.labelSmall)
+                            Text("☷  QUEUE", maxLines = 1,
+                                style = MaterialTheme.typography.labelMedium)
                         }
                     }
 
@@ -1016,6 +1025,24 @@ private fun AuroraAudioContent(player: MediaController) {
                             modifier = Modifier.fillMaxWidth().height(270.dp)
                         )
 
+                        Spacer(Modifier.height(10.dp))
+
+                        FilledTonalButton(
+                            onClick = { visualizerEnabled = !visualizerEnabled },
+                            modifier = Modifier.fillMaxWidth().height(42.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = if (visualizerEnabled) Accent.copy(alpha = 0.20f) else Panel,
+                                contentColor = if (visualizerEnabled) Accent else Color.White
+                            )
+                        ) {
+                            Text(
+                                if (visualizerEnabled) "◉  VISUALIZER ON  ·  TAP TO SHOW ALBUM ART"
+                                else "◎  VISUALIZER OFF  ·  TAP TO VISUALIZE",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1
+                            )
+                        }
+
                         Spacer(Modifier.height(12.dp))
 
                         Text(
@@ -1125,16 +1152,6 @@ private fun AuroraAudioContent(player: MediaController) {
                                     if (isPlaying) "Ⅱ" else "▶",
                                     color = Background,
                                     style = MaterialTheme.typography.headlineMedium
-                                )
-                            }
-                            IconButton(
-                                onClick = { visualizerEnabled = !visualizerEnabled },
-                                modifier = Modifier.size(48.dp)
-                            ) {
-                                Text(
-                                    if (visualizerEnabled) "◉" else "◎",
-                                    color = if (visualizerEnabled) Accent else Muted,
-                                    style = MaterialTheme.typography.titleLarge
                                 )
                             }
                             IconButton(
