@@ -1173,7 +1173,7 @@ private fun AuroraAudioContent(player: MediaController) {
                                     }
                             }
                             Text(
-                                "LIVE AUDIO LEVELS  ·  TIME-DOMAIN SIGNAL",
+                                "LIVE FFT SPECTRUM  ·  32 FREQUENCY BANDS",
                                 color = Muted,
                                 style = MaterialTheme.typography.labelSmall
                             )
@@ -1210,44 +1210,94 @@ private fun AuroraAudioContent(player: MediaController) {
 
                         Spacer(Modifier.height(24.dp))
 
-                        AuroraSignalTimeline(
-                            progress = sliderPosition,
-                            levels = liveSignalLevels,
-                            isPlaying = isPlaying,
-                            accentColor = activePalette.accent,
-                            secondaryColor = activePalette.secondary,
-                            tertiaryColor = activePalette.tertiary,
-                            modifier = Modifier.fillMaxWidth().height(42.dp)
-                        )
-
-                        Slider(
-                            value = sliderPosition,
-                            onValueChange = {
-                                dragging = true
-                                sliderPosition = it
-                            },
-                            onValueChangeFinished = {
-                                if (duration > 0L) {
-                                    player.seekTo(
-                                        (sliderPosition * duration).toLong()
-                                    )
-                                }
-                                dragging = false
-                            },
-                            colors = SliderDefaults.colors(
-                                thumbColor = activePalette.accent,
-                                activeTrackColor = activePalette.accent,
-                                inactiveTrackColor = Panel
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(
+                                            Color(0xC91D2B43),
+                                            Color(0xB5152034),
+                                            Color(0xC9121A2B)
+                                        )
+                                    ),
+                                    RoundedCornerShape(24.dp)
+                                )
+                                .border(
+                                    1.dp,
+                                    Brush.linearGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = 0.22f),
+                                            activePalette.accent.copy(alpha = 0.26f),
+                                            activePalette.secondary.copy(alpha = 0.12f),
+                                            Color.White.copy(alpha = 0.06f)
+                                        )
+                                    ),
+                                    RoundedCornerShape(24.dp)
+                                )
+                                .padding(horizontal = 16.dp, vertical = 13.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "PLAYBACK TIMELINE",
+                                    color = Muted,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                                Spacer(Modifier.weight(1f))
+                                Text(
+                                    if (isPlaying) "PLAYING" else "PAUSED",
+                                    color = activePalette.secondary,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                            Spacer(Modifier.height(7.dp))
+                            AuroraSignalTimeline(
+                                progress = sliderPosition,
+                                levels = liveSignalLevels,
+                                isPlaying = isPlaying,
+                                accentColor = activePalette.accent,
+                                secondaryColor = activePalette.secondary,
+                                tertiaryColor = activePalette.tertiary,
+                                modifier = Modifier.fillMaxWidth().height(44.dp)
                             )
-                        )
 
-                        Row(Modifier.fillMaxWidth()) {
-                            Text(formatTime(position), color = Muted)
-                            Spacer(Modifier.weight(1f))
-                            Text(
-                                "-${formatTime((duration - position).coerceAtLeast(0L))}",
-                                color = Muted
+                            Slider(
+                                value = sliderPosition,
+                                onValueChange = {
+                                    dragging = true
+                                    sliderPosition = it
+                                },
+                                onValueChangeFinished = {
+                                    if (duration > 0L) {
+                                        player.seekTo(
+                                            (sliderPosition * duration).toLong()
+                                        )
+                                    }
+                                    dragging = false
+                                },
+                                colors = SliderDefaults.colors(
+                                    thumbColor = activePalette.accent,
+                                    activeTrackColor = activePalette.accent,
+                                    inactiveTrackColor = Color(0xFF35425A)
+                                )
                             )
+
+                            Row(Modifier.fillMaxWidth()) {
+                                Text(
+                                    formatTime(position),
+                                    color = Color.White.copy(alpha = 0.88f),
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                                Spacer(Modifier.weight(1f))
+                                Text(
+                                    "-${formatTime((duration - position).coerceAtLeast(0L))}",
+                                    color = Muted,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
                         }
 
                         Spacer(Modifier.height(22.dp))
