@@ -149,80 +149,136 @@ fun AuroraLiveVisualizer(
                 (currentLevels[low] * (1f - mix) + currentLevels[high] * mix).coerceIn(0f, 1f)
             ).coerceIn(0f, 1f)
         }
-        fun tint(index: Int, alpha: Float): Color = accentColor.copy(alpha = alpha)
+        fun tint(index: Int, alpha: Float): Color {
+            val progress = index.toFloat() / (count - 1)
+            return when {
+                progress < 0.5f -> androidx.compose.ui.graphics.lerp(
+                    accentColor, secondaryColor, progress * 2f
+                ).copy(alpha = alpha)
+                else -> androidx.compose.ui.graphics.lerp(
+                    secondaryColor, tertiaryColor, (progress - 0.5f) * 2f
+                ).copy(alpha = alpha)
+            }
+        }
 
         when (mode) {
             "LIQUID" -> {
-                val mid = size.height * 0.57f
+                val mid = size.height * 0.58f
                 val phase = phaseValue.toDouble()
-                // Soft expanding rings create the water-surface illusion; the
-                // audio envelope changes their strength without faking FFT data.
-                for (ring in 0..2) {
-                    val cycle = ((phaseValue / (Math.PI * 2.0).toFloat()) + ring * 0.31f) % 1f
-                    val radius = size.minDimension * (0.16f + cycle * 0.43f)
+                // Slow, overlapping ripples add motion without a harsh pulsing effect.
+                for (ring in 0..3) {
+                    val cycle = ((phaseValue / (Math.PI * 2.0).toFloat()) + ring * 0.25f) % 1f
+                    val radius = size.minDimension * (0.13f + cycle * 0.48f)
                     drawCircle(
-                        color = accentColor.copy(alpha = (1f - cycle) * 0.16f),
+                        brush = Brush.sweepGradient(
+                            listOf(
+                                Color.Transparent,
+                                secondaryColor.copy(alpha = (1f - cycle) * 0.24f),
+                                Color.White.copy(alpha = (1f - cycle) * 0.34f),
+                                tertiaryColor.copy(alpha = (1f - cycle) * 0.22f),
+                                Color.Transparent
+                            ),
+                            center = center
+                        ),
                         radius = radius,
                         center = center,
-                        style = Stroke(width = 1.4f + (1f - cycle) * 1.4f)
+                        style = Stroke(width = 1.1f + (1f - cycle) * 1.5f)
                     )
                 }
                 for (layer in 0..2) {
-                    val wave = androidx.compose.ui.graphics.Path()
-                    val amplitudeBase = size.height * (0.035f + layer * 0.012f)
+                    val points = ArrayList<Offset>(count)
+                    val amplitudeBase = size.height * (0.025f + layer * 0.012f)
                     for (index in 0 until count) {
                         val x = index.toFloat() / (count - 1) * size.width
                         val energy = energyAt(index)
-                        val audioLift = size.height * energy * (0.055f + layer * 0.018f)
-                        val angle = (x / size.width.coerceAtLeast(1f) * Math.PI * 2.2) +
-                            phase * (if (layer == 0) 1.0 else 0.72) + layer * 1.15
-                        val y = mid + kotlin.math.sin(angle).toFloat() * (amplitudeBase + audioLift) -
-                            energy * size.height * 0.035f
-                        if (index == 0) wave.moveTo(x, y) else wave.lineTo(x, y)
+                        val audioLift = size.height * energy * (0.075f + layer * 0.022f)
+                        val angle = (x / size.width.coerceAtLeast(1f) * Math.PI * 2.15) +
+                            phase * (if (layer == 0) 0.78 else 0.58) + layer * 1.32
+                        val secondaryWave = kotlin.math.sin(angle * 0.48 + layer).toFloat() *
+                            size.height * 0.018f
+                        val y = mid + kotlin.math.sin(angle).toFloat() *
+                            (amplitudeBase + audioLift) + secondaryWave -
+                            energy * size.height * 0.045f
+                        points.add(Offset(x, y))
                     }
-                    wave.lineTo(size.width, size.height)
-                    wave.lineTo(0f, size.height)
-                    wave.close()
+                    val wave = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(points.first().x, points.first().y)
+                        for (index in 1 until points.size) {
+                            val previous = points[index - 1]
+                            val current = points[index]
+                            val middleX = (previous.x + current.x) / 2f
+                            val middleY = (previous.y + current.y) / 2f
+                            quadraticTo(previous.x, previous.y, middleX, middleY)
+                        }
+                        lineTo(points.last().x, points.last().y)
+                        lineTo(size.width, size.height)
+                        lineTo(0f, size.height)
+                        close()
+                    }
+                    val colour = when (layer) {
+                        0 -> accentColor
+                        1 -> secondaryColor
+                        else -> tertiaryColor
+                    }
                     drawPath(
                         wave,
-                        brush = Brush.linearGradient(
+                        brush = Brush.verticalGradient(
                             colors = listOf(
-                                accentColor.copy(alpha = 0.28f - layer * 0.035f),
-                                secondaryColor.copy(alpha = 0.22f - layer * 0.025f),
-                                tertiaryColor.copy(alpha = 0.18f - layer * 0.02f),
-                                Color(0xFF07101F).copy(alpha = 0.025f)
+                                colour.copy(alpha = 0.28f - layer * 0.035f),
+                                secondaryColor.copy(alpha = 0.15f - layer * 0.018f),
+                                tertiaryColor.copy(alpha = 0.09f - layer * 0.012f),
+                                Color(0xFF07101F).copy(alpha = 0.015f)
                             ),
-                            start = Offset(0f, mid - size.height * 0.18f),
-                            end = Offset(size.width, size.height)
+                            startY = mid - size.height * 0.25f,
+                            endY = size.height
                         )
                     )
+                    val highlight = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(points.first().x, points.first().y)
+                        for (index in 1 until points.size) {
+                            val previous = points[index - 1]
+                            val current = points[index]
+                            quadraticTo(
+                                previous.x, previous.y,
+                                (previous.x + current.x) / 2f,
+                                (previous.y + current.y) / 2f
+                            )
+                        }
+                    }
+                    drawPath(
+                        highlight,
+                        brush = Brush.horizontalGradient(
+                            listOf(
+                                Color.Transparent,
+                                colour.copy(alpha = 0.32f),
+                                Color.White.copy(alpha = if (layer == 0) 0.48f else 0.20f),
+                                secondaryColor.copy(alpha = 0.30f),
+                                Color.Transparent
+                            )
+                        ),
+                        style = Stroke(width = if (layer == 0) 1.7f else 1.0f,
+                            cap = StrokeCap.Round)
+                    )
                 }
-                // Fine luminous surface line and a second soft reflection give the
-                // liquid layers depth without turning the artwork into a busy graph.
+                // A restrained glass sheen sits above the liquid layers.
                 drawLine(
                     brush = Brush.horizontalGradient(
-                        listOf(Color.Transparent, secondaryColor.copy(alpha = 0.48f),
-                            Color.White.copy(alpha = 0.62f), tertiaryColor.copy(alpha = 0.42f),
+                        listOf(Color.Transparent, secondaryColor.copy(alpha = 0.32f),
+                            Color.White.copy(alpha = 0.54f), tertiaryColor.copy(alpha = 0.30f),
                             Color.Transparent)
                     ),
                     start = Offset(0f, mid),
                     end = Offset(size.width, mid),
-                    strokeWidth = 1.25f
-                )
-                drawLine(
-                    color = accentColor.copy(alpha = 0.14f),
-                    start = Offset(0f, mid + size.height * 0.045f),
-                    end = Offset(size.width, mid + size.height * 0.045f),
-                    strokeWidth = 3.2f
+                    strokeWidth = 1.1f
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
-                        listOf(accentColor.copy(alpha = 0.14f), Color.Transparent),
-                        center = center,
-                        radius = size.minDimension * 0.58f
+                        listOf(Color.White.copy(alpha = 0.055f), Color.Transparent),
+                        center = Offset(size.width * 0.52f, size.height * 0.54f),
+                        radius = size.minDimension * 0.62f
                     ),
-                    radius = size.minDimension * 0.58f,
-                    center = center
+                    radius = size.minDimension * 0.62f,
+                    center = Offset(size.width * 0.52f, size.height * 0.54f)
                 )
             }
             "WAVE" -> {
@@ -231,27 +287,40 @@ fun AuroraLiveVisualizer(
                     Color.White.copy(alpha = 0.14f),
                     Offset(0f, mid), Offset(size.width, mid), 1f
                 )
-                val upper = androidx.compose.ui.graphics.Path()
-                val lower = androidx.compose.ui.graphics.Path()
+                val upperPoints = ArrayList<Offset>(count)
+                val lowerPoints = ArrayList<Offset>(count)
                 for (index in 0 until count) {
                     val x = index.toFloat() / (count - 1) * size.width
                     val amplitude = size.height * (0.025f + energyAt(index) * 0.40f)
-                    val topY = mid - amplitude
-                    val bottomY = mid + amplitude
-                    if (index == 0) {
-                        upper.moveTo(x, topY)
-                        lower.moveTo(x, bottomY)
-                    } else {
-                        upper.lineTo(x, topY)
-                        lower.lineTo(x, bottomY)
-                    }
+                    upperPoints.add(Offset(x, mid - amplitude))
+                    lowerPoints.add(Offset(x, mid + amplitude))
                 }
-                drawPath(upper, accentColor.copy(alpha = 0.22f),
-                    style = Stroke(width = 10f, cap = StrokeCap.Round))
-                drawPath(lower, accentColor.copy(alpha = 0.22f),
-                    style = Stroke(width = 10f, cap = StrokeCap.Round))
-                drawPath(upper, accentColor, style = Stroke(width = 2.8f, cap = StrokeCap.Round))
-                drawPath(lower, accentColor, style = Stroke(width = 2.8f, cap = StrokeCap.Round))
+                fun smoothPath(points: List<Offset>) =
+                    androidx.compose.ui.graphics.Path().apply {
+                        moveTo(points.first().x, points.first().y)
+                        for (index in 1 until points.size) {
+                            val previous = points[index - 1]
+                            val current = points[index]
+                            quadraticTo(
+                                previous.x, previous.y,
+                                (previous.x + current.x) / 2f,
+                                (previous.y + current.y) / 2f
+                            )
+                        }
+                        lineTo(points.last().x, points.last().y)
+                    }
+                val upper = smoothPath(upperPoints)
+                val lower = smoothPath(lowerPoints)
+                drawPath(upper, secondaryColor.copy(alpha = 0.18f),
+                    style = Stroke(width = 12f, cap = StrokeCap.Round))
+                drawPath(lower, tertiaryColor.copy(alpha = 0.15f),
+                    style = Stroke(width = 12f, cap = StrokeCap.Round))
+                drawPath(upper, Brush.horizontalGradient(
+                    listOf(accentColor, secondaryColor, tertiaryColor)),
+                    style = Stroke(width = 2.6f, cap = StrokeCap.Round))
+                drawPath(lower, Brush.horizontalGradient(
+                    listOf(tertiaryColor, secondaryColor, accentColor)),
+                    style = Stroke(width = 2.6f, cap = StrokeCap.Round))
             }
             "RADIAL" -> {
                 val baseRadius = size.minDimension * 0.20f
@@ -272,8 +341,8 @@ fun AuroraLiveVisualizer(
                         center.x + kotlin.math.cos(angle).toFloat() * outer,
                         center.y + kotlin.math.sin(angle).toFloat() * outer
                     )
-                    drawLine(tint(index, 0.30f), start, finish,
-                        strokeWidth = 7f, cap = StrokeCap.Round)
+                    drawLine(tint(index, 0.24f), start, finish,
+                        strokeWidth = 8f, cap = StrokeCap.Round)
                     drawLine(tint(index, 0.96f), start, finish,
                         strokeWidth = 2.8f, cap = StrokeCap.Round)
                 }
