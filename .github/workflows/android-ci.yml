@@ -5,9 +5,11 @@ on:
     branches:
       - main
       - feature/media-session-playback
+      - work/velora-playback
   pull_request:
     branches:
       - main
+      - feature/media-session-playback
 
 permissions:
   contents: read
@@ -49,7 +51,7 @@ jobs:
       - name: Publish debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: aurora-audio-debug-apk
+          name: velora-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
@@ -93,10 +95,6 @@ jobs:
           }
           for attempt in 1 2 3; do
             echo "Android emulator package install attempt ${attempt}/3"
-            # sdkmanager can finish successfully before the 'yes' process exits.
-            # With pipefail enabled, yes then reports SIGPIPE (141) and falsely
-            # marks a successful installation as failed. Ignore only that
-            # producer-side status and retain sdkmanager's actual exit code.
             set +o pipefail
             if yes | sdkmanager --install "${packages[@]}"; then
               install_status=0
@@ -135,8 +133,6 @@ jobs:
           command -v emulator
           emulator -version
           echo "===== QEMU SHARED LIBRARY CHECK ====="
-          # QEMU depends on libraries bundled in the SDK. Mirror the emulator
-          # launcher's library search path before checking the binary directly.
           export LD_LIBRARY_PATH="$ANDROID_HOME/emulator/lib64:$ANDROID_HOME/emulator/lib64/qt/lib:$ANDROID_HOME/emulator/lib64/qt/plugins:$ANDROID_HOME/emulator/lib64/gles_swiftshader:$ANDROID_HOME/emulator/lib64/gles_angle:${LD_LIBRARY_PATH:-}"
           ldd "$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64" | tee /tmp/aurora-qemu-libraries.txt
           if grep -q "not found" /tmp/aurora-qemu-libraries.txt; then
