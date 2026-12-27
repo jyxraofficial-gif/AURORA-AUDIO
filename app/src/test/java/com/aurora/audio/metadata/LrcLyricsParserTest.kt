@@ -24,7 +24,7 @@ class LrcLyricsParserTest {
     }
 
     @Test fun ignoresMetadataAndMalformedLines() {
-        val lines = LrcLyricsParser.parse("[ti:Title]\n[ar:Artist]\n[00:61.999]Valid\nnot a lyric")
+        val lines = LrcLyricsParser.parse("[ti:Title]\n[ar:Artist]\n[01:01.999]Valid\nnot a lyric")
         assertEquals(1, lines.size)
         assertEquals(61999L, lines.single().startMs)
     }
