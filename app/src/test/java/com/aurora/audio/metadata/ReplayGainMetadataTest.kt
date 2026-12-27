@@ -37,4 +37,47 @@ class ReplayGainMetadataTest {
         val metadata = ReplayGainMetadata(trackGainDb = 18f, trackPeak = 0.25f)
         assertEquals(4f, metadata.linearGain(ReplayGainMode.TRACK), 0.0001f)
     }
+
+
+    @Test fun albumModeUsesAlbumGainAndAlbumPeakWhenBothExist() {
+        val metadata = ReplayGainMetadata(
+            trackGainDb = -4f,
+            trackPeak = 0.8f,
+            albumGainDb = 6f,
+            albumPeak = 0.5f
+        )
+        // +6 dB requests about 1.995x, but the album peak ceiling is 2x.
+        assertEquals(kotlin.math.pow(10.0, 6.0 / 20.0).toFloat(),
+            metadata.linearGain(ReplayGainMode.ALBUM), 0.0001f)
+    }
+
+    @Test fun albumModeFallsBackToTrackPeakWhenAlbumPeakIsMissing() {
+        val metadata = ReplayGainMetadata(trackGainDb = 12f, trackPeak = 0.4f)
+        assertEquals(2.5f, metadata.linearGain(ReplayGainMode.ALBUM), 0.0001f)
+    }
+
+    @Test fun peakProtectionCanBeDisabledAndNegativeGainIsPreserved() {
+        val metadata = ReplayGainMetadata(trackGainDb = 12f, trackPeak = 0.25f)
+        assertEquals(10.0.pow(12.0 / 20.0).toFloat(),
+            metadata.linearGain(ReplayGainMode.TRACK, peakProtection = false), 0.0001f)
+
+        val attenuated = ReplayGainMetadata(trackGainDb = -12f)
+        assertEquals(10.0.pow(-12.0 / 20.0).toFloat(),
+            attenuated.linearGain(ReplayGainMode.TRACK), 0.0001f)
+    }
+
+    @Test fun invalidPeakValuesAreIgnoredAndGainRemainsFinite() {
+        val metadata = ReplayGainMetadata(
+            trackGainDb = Float.POSITIVE_INFINITY,
+            trackPeak = Float.NaN
+        )
+        assertEquals(1f, metadata.linearGain(ReplayGainMode.TRACK), 0f)
+        val parsed = ReplayGainMetadata.parse(mapOf(
+            "REPLAYGAIN_TRACK_PEAK" to "-0.2",
+            "REPLAYGAIN_ALBUM_PEAK" to "Infinity"
+        ))
+        assertNull(parsed.trackPeak)
+        assertNull(parsed.albumPeak)
+    }
+
 }
