@@ -25,6 +25,7 @@ object LrcLyricsParser {
     private val metadataTag = Regex("""\[[A-Za-z][A-Za-z0-9_-]*:[^]]*]""")
 
     fun parse(content: String, additionalOffsetMs: Long = 0L): List<TimedLyricLine> {
+        if (content.length > MAX_DOCUMENT_CHARS) return emptyList()
         val embeddedOffset = offsetTag.findAll(content)
             .firstOrNull()?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
         val totalOffset = safeAdd(embeddedOffset, additionalOffsetMs)
@@ -81,6 +82,8 @@ object LrcLyricsParser {
         }
         return ((hours * 60L + minutes) * 60L + seconds) * 1000L + millis
     }
+
+    private const val MAX_DOCUMENT_CHARS = 2 * 1024 * 1024
 
     private fun safeAdd(first: Long, second: Long): Long =
         if (second > 0 && first > Long.MAX_VALUE - second) Long.MAX_VALUE

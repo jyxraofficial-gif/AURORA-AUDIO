@@ -29,6 +29,11 @@ class LrcLyricsParserTest {
         assertEquals(61999L, lines.single().startMs)
     }
 
+    @Test fun rejectsOversizedDocumentsWithoutParsingPartialLyrics() {
+        val oversized = "[00:01.00]" + "x".repeat(2 * 1024 * 1024)
+        assertTrue(LrcLyricsParser.parse(oversized).isEmpty())
+    }
+
     @Test fun clampsNegativeOffsetsAtZeroAndSortsLines() {
         val lines = LrcLyricsParser.parse("[00:02.00]Later\n[00:01.00]Earlier", -1500)
         assertEquals(listOf(0L, 500L), lines.map { it.startMs })
