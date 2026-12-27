@@ -5,23 +5,23 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
-import android.database.Cursor
 
 /**
  * Bounded recursive SAF scanner for user-selected audio folders.
  *
  * Folder access is granted by ACTION_OPEN_DOCUMENT_TREE and must be persisted by the caller.
- * The scanner never walks outside the selected tree and caps depth and result count so a
- * malformed provider or unusually large tree cannot monopolize the library scan.
+ * The scanner never walks outside the selected tree. Independent depth, directory, document,
+ * and result budgets prevent huge or malformed providers from monopolizing a library scan.
  */
 internal object SafAudioFolderScanner {
     private const val MAX_DEPTH = 32
+    private const val MAX_DIRECTORIES = 10_000
+    private const val MAX_DOCUMENTS = 100_000
     private const val MAX_TRACKS = 20_000
     private val projection = arrayOf(
         Document.COLUMN_DOCUMENT_ID,
         Document.COLUMN_DISPLAY_NAME,
-        Document.COLUMN_MIME_TYPE,
-        Document.COLUMN_SIZE
+        Document.COLUMN_MIME_TYPE
     )
 
     fun scan(context: Context, treeUri: Uri): List<Song> {
@@ -30,9 +30,10 @@ internal object SafAudioFolderScanner {
             .getOrNull() ?: return emptyList()
         val results = LinkedHashMap<String, Song>()
         val visited = HashSet<String>()
+        val budget = SafScanBudget(MAX_DOCUMENTS, MAX_DIRECTORIES, MAX_DEPTH)
 
         fun walk(parentId: String, depth: Int) {
-            if (depth > MAX_DEPTH || results.size >= MAX_TRACKS || !visited.add(parentId)) return
+            if (!budget.enterDirectory(depth) || results.size >= MAX_TRACKS || !visited.add(parentId)) return
             val childrenUri = runCatching {
                 DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId)
             }.getOrNull() ?: return
@@ -47,7 +48,8 @@ internal object SafAudioFolderScanner {
                 val mimeColumn = cursor.getColumnIndex(Document.COLUMN_MIME_TYPE)
                 if (idColumn < 0 || nameColumn < 0 || mimeColumn < 0) return@use
 
-                while (cursor.moveToNext() && results.size < MAX_TRACKS) {
+                while (cursor.moveToNext()) {
+                    if (!budget.visitDocument() || results.size >= MAX_TRACKS) break
                     val documentId = cursor.getString(idColumn) ?: continue
                     val name = cursor.getString(nameColumn).orEmpty()
                     val mime = cursor.getString(mimeColumn).orEmpty()
@@ -66,6 +68,7 @@ internal object SafAudioFolderScanner {
                             uri = uri.toString()
                         )
                     }
+                    if (results.size >= MAX_TRACKS) break
                 }
             }
         }
@@ -91,5 +94,33 @@ internal object SafAudioFolderScanner {
         } finally {
             runCatching { retriever.release() }
         }
+    }
+}
+
+/** Pure traversal limits so the scanner's resource guardrails can be regression-tested. */
+internal class SafScanBudget(
+    private val maxDocuments: Int,
+    private val maxDirectories: Int,
+    private val maxDepth: Int
+) {
+    private var documentsVisited = 0
+    private var directoriesVisited = 0
+
+    init {
+        require(maxDocuments > 0)
+        require(maxDirectories > 0)
+        require(maxDepth >= 0)
+    }
+
+    fun enterDirectory(depth: Int): Boolean {
+        if (depth < 0 || depth > maxDepth || directoriesVisited >= maxDirectories) return false
+        directoriesVisited++
+        return true
+    }
+
+    fun visitDocument(): Boolean {
+        if (documentsVisited >= maxDocuments) return false
+        documentsVisited++
+        return true
     }
 }
