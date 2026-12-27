@@ -1,0 +1,96 @@
+package com.aurora.audio
+
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
+import android.provider.MediaStore
+
+/**
+ * Finds adjacent offline lyric files for a selected audio document.
+ *
+ * SAF lookup is restricted to the audio document's own parent directory. It never traverses
+ * outside the user's persisted tree grant or performs network access.
+ */
+internal object LyricsSidecarResolver {
+    private val extensions = listOf("lrc", "ttml", "xml", "txt")
+
+    fun find(context: Context, audioUri: Uri): Uri? {
+        val resolver = context.contentResolver
+        if (DocumentsContract.isTreeUri(audioUri)) {
+            val documentId = runCatching { DocumentsContract.getDocumentId(audioUri) }.getOrNull()
+                ?: return null
+            val parentId = documentId.substringBeforeLast('/', missingDelimiterValue = "")
+            if (parentId.isBlank()) return null
+            val expected = candidates(documentId.substringAfterLast('/'))
+            val childrenUri = runCatching {
+                DocumentsContract.buildChildDocumentsUriUsingTree(audioUri, parentId)
+            }.getOrNull() ?: return null
+            val projection = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME)
+            val matches = runCatching {
+                resolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                    val idColumn = cursor.getColumnIndex(Document.COLUMN_DOCUMENT_ID)
+                    val nameColumn = cursor.getColumnIndex(Document.COLUMN_DISPLAY_NAME)
+                    if (idColumn < 0 || nameColumn < 0) return@use emptyMap<String, String>()
+                    buildMap {
+                        while (cursor.moveToNext()) {
+                            val id = cursor.getString(idColumn) ?: continue
+                            val name = cursor.getString(nameColumn) ?: continue
+                            if (name.lowercase() in expected) put(name.lowercase(), id)
+                        }
+                    }
+                }
+            }.getOrNull().orEmpty()
+            for (name in expected) {
+                val id = matches[name] ?: continue
+                return runCatching { DocumentsContract.buildDocumentUriUsingTree(audioUri, id) }.getOrNull()
+            }
+        }
+        return findMediaStoreSidecar(context, audioUri)
+    }
+
+    private fun findMediaStoreSidecar(context: Context, audioUri: Uri): Uri? {
+        if (android.os.Build.VERSION.SDK_INT < 29) return null
+        val resolver = context.contentResolver
+        val source = runCatching {
+            resolver.query(
+                audioUri,
+                arrayOf(MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.RELATIVE_PATH),
+                null, null, null
+            )?.use { cursor ->
+                if (!cursor.moveToFirst()) null else {
+                    val nameIndex = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+                    val pathIndex = cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
+                    if (nameIndex < 0 || pathIndex < 0) null
+                    else cursor.getString(nameIndex) to cursor.getString(pathIndex)
+                }
+            }
+        }.getOrNull() ?: return null
+        val expected = candidates(source.first)
+        val collection = MediaStore.Files.getContentUri("external")
+        for (name in expected) {
+            val result = runCatching {
+                resolver.query(
+                    collection,
+                    arrayOf(MediaStore.MediaColumns._ID),
+                    "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} = ?",
+                    arrayOf(source.second, name),
+                    null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val id = cursor.getLong(0)
+                        Uri.withAppendedPath(collection, id.toString())
+                    } else null
+                }
+            }.getOrNull()
+            if (result != null) return result
+        }
+        return null
+    }
+
+    private fun candidates(displayName: String): List<String> {
+        val stem = displayName.substringBeforeLast('.', displayName).trim()
+        if (stem.isEmpty()) return emptyList()
+        return extensions.map { "$stem.$it".lowercase() }
+    }
+}
