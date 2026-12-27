@@ -225,6 +225,60 @@ class DsdPcmPipelineTest {
         assertEquals(7f, output[0], 0f)
     }
 
+
+    @Test
+    fun streamingConverterProducesPcmBlocksAndResetsFilterOnSeek() {
+        val path = Files.createTempFile("velora-dsd-stream", ".bin")
+        try {
+            RandomAccessFile(path.toFile(), "rw").use { file ->
+                file.write(ByteArray(400) { 0xFF.toByte() })
+                val header = DsdFileHeader(
+                    DsdFileHeader.Container.DFF, 2_822_400, 1, 3_200, 0, 400, false, null
+                )
+                val reader = RawDsdReader(file, header)
+                val decimator = DsdPcmDecimator(2_822_400, 1, 352_800)
+                val converter = DsdPcmStreamConverter(reader, decimator)
+                val output = FloatArray(400)
+                assertEquals(400, converter.readPcmFramesInto(output, 400))
+                assertTrue("Steady all-one DSD should convert to positive PCM", output.last() > 0.9f)
+                assertEquals(3_200L, reader.position())
+
+                converter.seekPcmFrame(300)
+                val afterSeek = FloatArray(100)
+                assertEquals(100, converter.readPcmFramesInto(afterSeek, 100))
+                assertTrue(afterSeek.last() > 0.9f)
+                assertEquals(3_200L, reader.position())
+                assertEquals(100L, decimator.outputFrames())
+            }
+        } finally { Files.deleteIfExists(path) }
+    }
+
+    @Test
+    fun streamingConverterValidatesOutputCapacityAndPcmSeek() {
+        val path = Files.createTempFile("velora-dsd-stream-bounds", ".bin")
+        try {
+            RandomAccessFile(path.toFile(), "rw").use { file ->
+                file.write(ByteArray(16) { 0xFF.toByte() })
+                val header = DsdFileHeader(
+                    DsdFileHeader.Container.DFF, 2_822_400, 1, 128, 0, 16, false, null
+                )
+                val converter = DsdPcmStreamConverter(
+                    RawDsdReader(file, header),
+                    DsdPcmDecimator(2_822_400, 1, 352_800)
+                )
+                assertThrows(IllegalArgumentException::class.java) {
+                    converter.readPcmFramesInto(FloatArray(1), 2)
+                }
+                assertThrows(IllegalArgumentException::class.java) {
+                    converter.seekPcmFrame(-1)
+                }
+                assertThrows(IllegalArgumentException::class.java) {
+                    converter.seekPcmFrame(17)
+                }
+            }
+        } finally { Files.deleteIfExists(path) }
+    }
+
     private fun writeAscii(file: RandomAccessFile, value: String) { file.write(value.toByteArray(Charsets.US_ASCII)) }
     private fun writeLongLe(file: RandomAccessFile, value: Long) { file.writeLong(java.lang.Long.reverseBytes(value)) }
     private fun writeLongBe(file: RandomAccessFile, value: Long) { file.writeLong(value) }
