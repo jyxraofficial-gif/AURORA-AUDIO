@@ -103,7 +103,7 @@ pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativePaus
 #[no_mangle]
 pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeSeek(mut env: JNIEnv,_:JClass,h:jlong,seconds:jlong)->jint {
     let map=match players().lock(){Ok(v)=>v,Err(_)=>{fail(&mut env,"Player registry unavailable");return -1;}};
-    match map.get(&h){Some(p)=>match p.decoder.lock().map_err(|_|"Decoder lock poisoned".to_string()).and_then(|mut s|s.seek(seconds.max(0) as f64/1000.0)){Ok(())=>{p.audio.ring.request_flush();p.ended.store(false,Ordering::Release);0},Err(e)=>{fail(&mut env,&e);-1}},None=>{fail(&mut env,"Unknown player handle");-1}}
+    match map.get(&h){Some(p)=>match p.decoder.lock().map_err(|_|"Decoder lock poisoned".to_string()).and_then(|mut s|s.seek(seconds.max(0) as f64/1000.0)){Ok(())=>{p.audio.ring.request_flush();p.audio.count.store((seconds.max(0) as u64).saturating_mul(p.rate as u64)/1000,Ordering::Release);p.ended.store(false,Ordering::Release);0},Err(e)=>{fail(&mut env,&e);-1}},None=>{fail(&mut env,"Unknown player handle");-1}}
 }
 
 #[no_mangle]
@@ -115,7 +115,7 @@ pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativePosi
 #[no_mangle]
 pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeIsEnded(mut env: JNIEnv,_:JClass,h:jlong)->jboolean {
     let map=match players().lock(){Ok(v)=>v,Err(_)=>{fail(&mut env,"Player registry unavailable");return 0;}};
-    match map.get(&h){Some(p)=>if p.ended.load(Ordering::Acquire){1}else{0},None=>{fail(&mut env,"Unknown player handle");0}}
+    match map.get(&h){Some(p)=>if p.ended.load(Ordering::Acquire) && p.audio.ring.len() == 0 {1}else{0},None=>{fail(&mut env,"Unknown player handle");0}}
 }
 #[no_mangle]
 pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeClose(mut env: JNIEnv,_:JClass,h:jlong)->jint {
