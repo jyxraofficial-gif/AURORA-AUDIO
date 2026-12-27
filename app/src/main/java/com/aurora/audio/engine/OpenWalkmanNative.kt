@@ -49,8 +49,8 @@ class OpenWalkmanNative private constructor(private var handle: Long) : Closeabl
             }
         }
 
-        external fun nativeAbiVersion(): Int
-        external fun nativeBackendName(): String
+        @JvmStatic external fun nativeAbiVersion(): Int
+        @JvmStatic external fun nativeBackendName(): String
         @JvmStatic private external fun nativeOpen(fd: Int, length: Long): Long
         @JvmStatic private external fun nativePlay(handle: Long): Int
         @JvmStatic private external fun nativePause(handle: Long): Int
