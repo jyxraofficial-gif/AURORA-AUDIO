@@ -26,6 +26,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -36,6 +38,30 @@ import androidx.compose.ui.unit.sp
  * Adapted as a native Compose component for Velora; visual hierarchy follows OpenWalkman's
  * restrained, information-first interface.
  */
+private fun highlightedLibraryText(
+    value: String,
+    query: String,
+    accent: Color
+): androidx.compose.ui.text.AnnotatedString {
+    return buildAnnotatedString {
+        append(value)
+        val needle = query.trim()
+        if (needle.isEmpty()) return@buildAnnotatedString
+
+        var cursor = 0
+        while (cursor < value.length) {
+            val start = value.indexOf(needle, cursor, ignoreCase = true)
+            if (start < 0) break
+            addStyle(
+                SpanStyle(color = accent, fontWeight = FontWeight.Bold),
+                start,
+                start + needle.length
+            )
+            cursor = start + needle.length
+        }
+    }
+}
+
 @Composable
 internal fun WalkmanSectionHeader(
     eyebrow: String,
@@ -88,6 +114,7 @@ internal fun WalkmanTrackRow(
     modifier: Modifier = Modifier,
     current: Boolean = false,
     indexLabel: String? = null,
+    highlightQuery: String = "",
     onClick: () -> Unit,
     trailing: @Composable RowScope.() -> Unit = {}
 ) {
@@ -125,7 +152,7 @@ internal fun WalkmanTrackRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                title,
+                text = highlightedLibraryText(title, highlightQuery, accent),
                 color = if (current) Color.White else Color(0xFFE7E8EA),
                 fontSize = 14.sp,
                 fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
@@ -133,14 +160,14 @@ internal fun WalkmanTrackRow(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                artist,
+                text = highlightedLibraryText(artist, highlightQuery, accent),
                 color = Color(0xFFA0A3A8),
                 fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                album,
+                text = highlightedLibraryText(album, highlightQuery, accent),
                 color = Color(0xFF777B82),
                 fontSize = 10.sp,
                 maxLines = 1,

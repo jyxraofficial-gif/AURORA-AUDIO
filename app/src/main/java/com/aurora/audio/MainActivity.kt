@@ -2082,9 +2082,46 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                         OutlinedTextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text("Search songs, artists, albums") },
-                            singleLine = true
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(58.dp),
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                color = Color.White
+                            ),
+                            placeholder = {
+                                Text(
+                                    "Search songs, artists, albums",
+                                    color = Muted.copy(alpha = 0.95f)
+                                )
+                            },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Text(
+                                            "×",
+                                            color = activePalette.accent,
+                                            style = MaterialTheme.typography.titleLarge
+                                        )
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(6.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                cursorColor = activePalette.accent,
+                                focusedBorderColor = activePalette.accent,
+                                unfocusedBorderColor = Color.White.copy(alpha = 0.28f),
+                                focusedContainerColor = Panel,
+                                unfocusedContainerColor = Panel,
+                                focusedPlaceholderColor = Muted,
+                                unfocusedPlaceholderColor = Muted.copy(alpha = 0.9f),
+                                selectionColors = androidx.compose.foundation.text.selection.TextSelectionColors(
+                                    handleColor = activePalette.accent,
+                                    backgroundColor = activePalette.accent.copy(alpha = 0.32f)
+                                )
+                            )
                         )
 
                         Spacer(Modifier.height(12.dp))
@@ -2121,11 +2158,15 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
 
                         val libraryGroups = when (libraryTab) {
                             "Albums" -> filteredSongs.map { it.value.album }
-                                .filter { it.isNotBlank() }.distinct().sorted()
+                                .filter { it.isNotBlank() }
+                                .distinct()
+                                .sortedWith(String.CASE_INSENSITIVE_ORDER)
                             "Artists" -> filteredSongs.map { it.value.artist }
-                                .filter { it.isNotBlank() }.distinct().sorted()
+                                .filter { it.isNotBlank() }
+                                .distinct()
+                                .sortedWith(String.CASE_INSENSITIVE_ORDER)
                             "Genres" -> filteredSongs.map { LibraryCollections.genreKey(it.value.genre) }
-                                .distinct().sorted()
+                                .distinct().sortedWith(String.CASE_INSENSITIVE_ORDER)
                             else -> emptyList()
                         }
 
@@ -2136,7 +2177,12 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             songs.firstOrNull { it.uri == uri }
                         } ?: emptyList()
 
-                        LazyColumn {
+                        LazyColumn(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            contentPadding = PaddingValues(bottom = 12.dp)
+                        ) {
                             item {
                                 Row(
                                     Modifier.fillMaxWidth(),
@@ -2345,6 +2391,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                         artwork = songArtwork,
                                         accent = activePalette.accent,
                                         current = song.uri == currentSong?.uri,
+                                        highlightQuery = searchQuery,
                                         onClick = { playSong(index) },
                                         trailing = {
                                             TextButton(
