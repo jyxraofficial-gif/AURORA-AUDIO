@@ -22,18 +22,19 @@ internal data class PlaybackQueueSnapshot(
 
 internal object PlaybackQueueSnapshotCodec {
     private const val MAX_TRACKS = 10_000
+    private const val MAX_TEXT = 2_048
 
     fun encode(snapshot: PlaybackQueueSnapshot): String {
         val tracks = JSONArray()
         snapshot.tracks.take(MAX_TRACKS).forEach { track ->
             tracks.put(
                 JSONObject()
-                    .put("mediaId", track.mediaId)
-                    .put("uri", track.uri)
-                    .put("title", track.title)
-                    .put("artist", track.artist)
-                    .put("album", track.album)
-                    .put("artworkUri", track.artworkUri)
+                    .put("mediaId", track.mediaId.take(MAX_TEXT))
+                    .put("uri", track.uri.take(MAX_TEXT))
+                    .put("title", track.title.take(512))
+                    .put("artist", track.artist.take(512))
+                    .put("album", track.album.take(512))
+                    .put("artworkUri", track.artworkUri?.take(MAX_TEXT))
             )
         }
         return JSONObject()
@@ -42,12 +43,12 @@ internal object PlaybackQueueSnapshotCodec {
             .put("currentIndex", snapshot.currentIndex.coerceIn(-1, (tracks.length() - 1).coerceAtLeast(-1)))
             .put("positionMs", snapshot.positionMs.coerceAtLeast(0L))
             .put("shuffleEnabled", snapshot.shuffleEnabled)
-            .put("repeatMode", snapshot.repeatMode)
+            .put("repeatMode", snapshot.repeatMode.coerceIn(0, 2))
             .toString()
     }
 
     fun decode(json: String?): PlaybackQueueSnapshot? {
-        if (json.isNullOrBlank()) return null
+        if (json.isNullOrBlank() || json.length > 8_000_000) return null
         return runCatching {
             val root = JSONObject(json)
             if (root.optInt("version", -1) != 1) return null
@@ -55,15 +56,15 @@ internal object PlaybackQueueSnapshotCodec {
             if (array.length() > MAX_TRACKS) return null
             val tracks = (0 until array.length()).map { index ->
                 val item = array.getJSONObject(index)
-                val uri = item.optString("uri").takeIf { it.isNotBlank() }
+                val uri = item.optString("uri").take(MAX_TEXT).takeIf { it.isNotBlank() }
                     ?: return null
                 PersistedTrack(
-                    mediaId = item.optString("mediaId", uri).ifBlank { uri },
+                    mediaId = item.optString("mediaId", uri).take(MAX_TEXT).ifBlank { uri },
                     uri = uri,
-                    title = item.optString("title", "Unknown title"),
-                    artist = item.optString("artist", "Unknown artist"),
-                    album = item.optString("album", "Unknown album"),
-                    artworkUri = item.optString("artworkUri").takeIf { it.isNotBlank() && it != "null" }
+                    title = item.optString("title", "Unknown title").take(512),
+                    artist = item.optString("artist", "Unknown artist").take(512),
+                    album = item.optString("album", "Unknown album").take(512),
+                    artworkUri = item.optString("artworkUri").takeIf { it.isNotBlank() && it != "null" }?.take(MAX_TEXT)
                 )
             }
             val rawIndex = root.optInt("currentIndex", -1)
@@ -72,7 +73,7 @@ internal object PlaybackQueueSnapshotCodec {
                 currentIndex = if (tracks.isEmpty()) -1 else rawIndex.coerceIn(0, tracks.lastIndex),
                 positionMs = root.optLong("positionMs", 0L).coerceAtLeast(0L),
                 shuffleEnabled = root.optBoolean("shuffleEnabled", false),
-                repeatMode = root.optInt("repeatMode", 0)
+                repeatMode = root.optInt("repeatMode", 0).coerceIn(0, 2)
             )
         }.getOrNull()
     }
