@@ -888,16 +888,6 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                 runCatching {
                     context.contentResolver.openInputStream(sidecarUri)?.bufferedReader()?.use { it.readText() }
                 }.getOrNull()
-            } else if (Build.VERSION.SDK_INT >= 29) {
-                val retriever = MediaMetadataRetriever()
-                try {
-                    retriever.setDataSource(context, Uri.parse(source))
-                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LYRICS)
-                } catch (_: Exception) {
-                    null
-                } finally {
-                    runCatching { retriever.release() }
-                }
             } else null
         }?.take(2 * 1024 * 1024) ?: return@LaunchedEffect
         val parsed = if (raw.trimStart().startsWith("<")) {

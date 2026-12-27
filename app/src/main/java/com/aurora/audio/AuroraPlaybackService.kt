@@ -122,7 +122,7 @@ class AuroraPlaybackService : MediaSessionService() {
             when (val entry = metadata[index]) {
                 is VorbisComment -> tags[entry.key] = entry.value
                 is TextInformationFrame -> if (entry.id.equals("TXXX", ignoreCase = true)) {
-                    tags[entry.description] = entry.value
+                    entry.description?.let { description -> tags[description] = entry.value }
                 }
             }
         }
