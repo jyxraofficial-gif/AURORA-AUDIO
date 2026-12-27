@@ -55,7 +55,7 @@ class PlaybackQueueSnapshotCodecTest {
         )
         assertEquals(2, PlaybackQueueSnapshotCodec.decode(encoded)?.repeatMode)
         val decoded = PlaybackQueueSnapshotCodec.decode(
-            """{"version":1,"tracks":[{"uri":"content://music/1"}],"repeatMode":-9}"""
+            """{"version":1,"tracks":[{"uri":"content://music/1"}],"currentIndex":0,"positionMs":0,"repeatMode":-9}"""
         )
         assertEquals(0, decoded?.repeatMode)
     }
