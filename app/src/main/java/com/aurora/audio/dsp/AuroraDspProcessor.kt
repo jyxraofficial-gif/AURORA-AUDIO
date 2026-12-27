@@ -33,6 +33,7 @@ class AuroraDspProcessor(
     private var previousEqEnabled = false
     private var previousDspEnabled = false
     private var sampleGain = 1f
+    @Volatile private var replayGainMultiplier = 1f
     private var activeFilterBands = IntArray(0)
     private var walkmanSoundAdjustments: WalkmanSoundAdjustments? = null
 
@@ -103,8 +104,11 @@ class AuroraDspProcessor(
             parametricFilters.forEach { it.forEach(BiquadFilter::reset) }
         }
         previousDspEnabled = config.enabled
-        sampleGain = if (config.enabled) 10.0.pow((config.preampDb.coerceIn(-24f, 12f) +
-            config.outputGainDb.coerceIn(0f, 6f)) / 20.0).toFloat() else 1f
+        sampleGain = if (config.enabled) {
+            (10.0.pow((config.preampDb.coerceIn(-24f, 12f) +
+                config.outputGainDb.coerceIn(0f, 6f)) / 20.0).toFloat() * replayGainMultiplier)
+                .coerceIn(0.0001f, 16f)
+        } else 1f
         val graphicEqActive = config.enabled && config.graphicEqEnabled &&
             (activeFilterBands.isNotEmpty() || config.lowShelfGainDb != 0f || config.highShelfGainDb != 0f)
         val parametricEqActive = config.enabled && config.parametricEqEnabled && config.parametricEqBands.any { it.enabled }
@@ -181,6 +185,11 @@ class AuroraDspProcessor(
         val t = ((magnitude - 0.9f) / 0.3f).coerceIn(0f, 1f)
         val limitedMagnitude = 0.9f + 0.3f * (t - t * t + t * t * t / 3f)
         return (sign(sample) * limitedMagnitude).coerceIn(-1f, 1f)
+    }
+
+    /** Track loudness multiplier; subordinate to Direct Source bypass. */
+    fun updateReplayGain(multiplier: Float) {
+        replayGainMultiplier = multiplier.takeIf { it.isFinite() }?.coerceIn(0.0001f, 16f) ?: 1f
     }
 
     fun updatePreamp(valueDb: Float) { settings.setPreamp(valueDb) }

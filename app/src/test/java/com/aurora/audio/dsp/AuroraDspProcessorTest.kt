@@ -75,6 +75,23 @@ class AuroraDspProcessorTest {
     }
 
     @Test
+    fun replayGainMultiplierIsAppliedBeforeLimiter() {
+        val processor = createProcessor()
+        processor.updateReplayGain(2f)
+        val result = processFloat(processor, 0.25f)
+        assertEquals(0.5f, result[0], 0.00001f)
+    }
+
+    @Test
+    fun directSourceBypassesReplayGainAsWellAsDsp() {
+        val processor = createProcessor()
+        processor.updateReplayGain(2f)
+        processor.settings.update { it.copy(enabled = false) }
+        val result = processFloat(processor, 0.25f)
+        assertEquals(0.25f, result[0], 0.00001f)
+    }
+
+    @Test
     fun limiterClampsPositiveFloatSamples() {
         val processor = createProcessor()
 
