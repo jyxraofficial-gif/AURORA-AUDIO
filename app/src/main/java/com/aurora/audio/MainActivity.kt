@@ -314,6 +314,11 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
     var playlistToRename by remember { mutableStateOf<String?>(null) }
     var playlistToDelete by remember { mutableStateOf<String?>(null) }
     var playbackQueue by remember { mutableStateOf<List<Song>>(emptyList()) }
+    val queueBookmarkStore = remember(context) { QueueBookmarkStore(context) }
+    var queueBookmarks by remember(context) { mutableStateOf(queueBookmarkStore.all()) }
+    var showSaveQueueDialog by remember { mutableStateOf(false) }
+    var showQueueBookmarksDialog by remember { mutableStateOf(false) }
+    var queueBookmarkName by remember { mutableStateOf("") }
     val exportM3uLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("audio/x-mpegurl")
     ) { uri ->
@@ -871,6 +876,58 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
         showPlayer = true
     }
 
+    fun saveCurrentQueueBookmark() {
+        val tracks = (0 until player.mediaItemCount).mapNotNull { index ->
+            val item = player.getMediaItemAt(index)
+            val uri = item.localConfiguration?.uri?.toString().orEmpty()
+            if (uri.isBlank()) return@mapNotNull null
+            val metadata = item.mediaMetadata
+            PersistedTrack(
+                mediaId = item.mediaId, uri = uri,
+                title = metadata.title?.toString() ?: "Unknown title",
+                artist = metadata.artist?.toString() ?: "Unknown artist",
+                album = metadata.albumTitle?.toString() ?: "Unknown album",
+                artworkUri = metadata.artworkUri?.toString()
+            )
+        }
+        if (tracks.isEmpty()) return
+        val name = queueBookmarkName.trim().take(128)
+        if (name.isEmpty()) return
+        val bookmark = QueueBookmark(
+            id = "${System.currentTimeMillis()}-${tracks.size}", name = name, tracks = tracks,
+            currentIndex = player.currentMediaItemIndex,
+            positionMs = player.currentPosition.coerceAtLeast(0L),
+            shuffleEnabled = player.shuffleModeEnabled, repeatMode = player.repeatMode,
+            savedAtEpochMs = System.currentTimeMillis()
+        )
+        if (queueBookmarkStore.save(bookmark)) {
+            queueBookmarks = queueBookmarkStore.all()
+            queueBookmarkName = ""
+            showSaveQueueDialog = false
+        }
+    }
+
+    fun restoreQueueBookmark(bookmark: QueueBookmark) {
+        val mediaItems = bookmark.tracks.map { track ->
+            MediaItem.Builder().setMediaId(track.mediaId).setUri(Uri.parse(track.uri))
+                .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title)
+                    .setArtist(track.artist).setAlbumTitle(track.album)
+                    .apply { track.artworkUri?.let { setArtworkUri(Uri.parse(it)) } }.build())
+                .build()
+        }
+        if (mediaItems.isEmpty()) return
+        val index = bookmark.currentIndex.coerceIn(0, mediaItems.lastIndex)
+        player.setMediaItems(mediaItems, index, bookmark.positionMs.coerceAtLeast(0L))
+        player.shuffleModeEnabled = bookmark.shuffleEnabled
+        player.repeatMode = bookmark.repeatMode.coerceIn(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ALL)
+        player.prepare()
+        player.play()
+        playbackQueue = bookmark.tracks.map { Song(it.title, it.artist, it.album, it.uri, it.artworkUri) }
+        currentIndex = index
+        showQueue = false
+        showPlayer = true
+    }
+
     val currentSong = playbackQueue.getOrNull(currentIndex)
     val lyricsPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -1063,9 +1120,17 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             detail = "${playbackQueue.size} TRACKS  ·  ${if (currentSong != null) "PLAYBACK ACTIVE" else "READY"}",
                             accent = activePalette.accent
                         ) {
-                            if (playbackQueue.isNotEmpty()) {
-                                TextButton(onClick = { player.play() }) {
-                                    Text("PLAY ALL", color = activePalette.accent)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = { showQueueBookmarksDialog = true }) {
+                                    Text("SAVED  ${queueBookmarks.size}", color = Color.White.copy(alpha = 0.78f))
+                                }
+                                if (playbackQueue.isNotEmpty()) {
+                                    TextButton(onClick = { queueBookmarkName = ""; showSaveQueueDialog = true }) {
+                                        Text("SAVE", color = activePalette.accent)
+                                    }
+                                    TextButton(onClick = { player.play() }) {
+                                        Text("PLAY ALL", color = activePalette.accent)
+                                    }
                                 }
                             }
                         }
@@ -1131,6 +1196,52 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                 )
                                 HorizontalDivider(color = Color.White.copy(alpha = 0.055f), modifier = Modifier.padding(start = 71.dp))
                             }
+                        }
+                        if (showSaveQueueDialog) {
+                            AlertDialog(
+                                onDismissRequest = { showSaveQueueDialog = false },
+                                title = { Text("Save queue") },
+                                text = {
+                                    OutlinedTextField(
+                                        value = queueBookmarkName,
+                                        onValueChange = { queueBookmarkName = it.take(128) },
+                                        label = { Text("Bookmark name") }, singleLine = true
+                                    )
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = ::saveCurrentQueueBookmark,
+                                        enabled = queueBookmarkName.isNotBlank() && player.mediaItemCount > 0) { Text("SAVE") }
+                                },
+                                dismissButton = { TextButton(onClick = { showSaveQueueDialog = false }) { Text("CANCEL") } }
+                            )
+                        }
+                        if (showQueueBookmarksDialog) {
+                            AlertDialog(
+                                onDismissRequest = { showQueueBookmarksDialog = false },
+                                title = { Text("Saved queues") },
+                                text = {
+                                    if (queueBookmarks.isEmpty()) Text("No saved queues yet.", color = Muted)
+                                    else Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                                        queueBookmarks.forEach { bookmark ->
+                                            Row(Modifier.fillMaxWidth().clickable {
+                                                restoreQueueBookmark(bookmark)
+                                                showQueueBookmarksDialog = false
+                                            }.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(bookmark.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    Text("${bookmark.tracks.size} TRACKS  ·  ${formatTime(bookmark.positionMs)}", color = Muted, style = MaterialTheme.typography.labelSmall)
+                                                }
+                                                TextButton(onClick = {
+                                                    queueBookmarkStore.delete(bookmark.id)
+                                                    queueBookmarks = queueBookmarkStore.all()
+                                                }) { Text("DELETE", color = Color(0xFFB87B75)) }
+                                            }
+                                            HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+                                        }
+                                    }
+                                },
+                                confirmButton = { TextButton(onClick = { showQueueBookmarksDialog = false }) { Text("CLOSE") } }
+                            )
                         }
                     } else if (showAudioStudio && showDiagnostics) {
                         Column(modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 2.dp)) {
