@@ -15,6 +15,7 @@ internal object ArtworkDiskCache {
     private const val DIRECTORY = "velora-artwork-v1"
     private const val MAX_TOTAL_BYTES = 32L * 1024L * 1024L
     private const val MAX_ENTRY_BYTES = 4L * 1024L * 1024L
+    private const val MAX_DECODE_DIMENSION = 720
     private val lock = Any()
 
     fun read(context: Context, key: String): Bitmap? = synchronized(lock) {
@@ -23,7 +24,23 @@ internal object ArtworkDiskCache {
             if (file.exists()) file.delete()
             return@synchronized null
         }
-        BitmapFactory.decodeFile(file.absolutePath)?.also {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            file.delete()
+            return@synchronized null
+        }
+        var sampleSize = 1
+        while (bounds.outWidth / sampleSize > MAX_DECODE_DIMENSION ||
+            bounds.outHeight / sampleSize > MAX_DECODE_DIMENSION
+        ) {
+            sampleSize *= 2
+        }
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        BitmapFactory.decodeFile(file.absolutePath, options)?.also {
             file.setLastModified(System.currentTimeMillis())
         }
     }
