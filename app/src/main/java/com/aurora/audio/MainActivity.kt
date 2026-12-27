@@ -362,6 +362,8 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
         }
     }
 
+    var loading by remember { mutableStateOf(false) }
+
     LaunchedEffect(pendingFolderScans) {
         val folders = pendingFolderScans
         if (folders.isEmpty()) return@LaunchedEffect
@@ -395,7 +397,6 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
         )
     }
     var selectedLibraryGroup by remember { mutableStateOf<String?>(null) }
-    var loading by remember { mutableStateOf(false) }
     var currentIndex by remember { mutableIntStateOf(-1) }
     var isPlaying by remember { mutableStateOf(false) }
     var showPlayer by remember(player) { mutableStateOf(true) }
