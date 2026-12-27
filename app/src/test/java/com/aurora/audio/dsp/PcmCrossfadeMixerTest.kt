@@ -4,14 +4,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PcmCrossfadeMixerTest {
-    @Test fun equalPowerFadeHasCorrectEndpointsAndMidpoint() {
-        val out = FloatArray(3) { 1f }
-        val incoming = FloatArray(3) { 1f }
+    @Test fun equalPowerFadeHasCorrectEndpointsAndMidpointWithoutClipping() {
+        // Keep correlated inputs below full scale so the equal-power midpoint
+        // is measurable without triggering the mixer's output safety clamp.
+        val out = FloatArray(3) { 0.5f }
+        val incoming = FloatArray(3) { 0.5f }
         val result = FloatArray(3)
         PcmCrossfadeMixer.mix(out, incoming, result, 3, 1, 0, 2)
-        assertEquals(1f, result[0], 0.00001f)
-        assertEquals(kotlin.math.sqrt(2.0).toFloat(), result[1], 0.0001f)
-        assertEquals(1f, result[2], 0.00001f)
+        assertEquals(0.5f, result[0], 0.00001f)
+        assertEquals(0.5f * kotlin.math.sqrt(2.0).toFloat(), result[1], 0.0001f)
+        assertEquals(0.5f, result[2], 0.00001f)
     }
 
     @Test fun linearFadeInterpolatesAndClampsOutsideFadeWindow() {
