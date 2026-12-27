@@ -17,7 +17,8 @@ internal data class PlaybackQueueSnapshot(
     val currentIndex: Int,
     val positionMs: Long,
     val shuffleEnabled: Boolean,
-    val repeatMode: Int
+    val repeatMode: Int,
+    val wasPlaying: Boolean = false
 )
 
 internal object PlaybackQueueSnapshotCodec {
@@ -38,12 +39,13 @@ internal object PlaybackQueueSnapshotCodec {
             )
         }
         return JSONObject()
-            .put("version", 1)
+            .put("version", 2)
             .put("tracks", tracks)
             .put("currentIndex", snapshot.currentIndex.coerceIn(-1, (tracks.length() - 1).coerceAtLeast(-1)))
             .put("positionMs", snapshot.positionMs.coerceAtLeast(0L))
             .put("shuffleEnabled", snapshot.shuffleEnabled)
             .put("repeatMode", snapshot.repeatMode.coerceIn(0, 2))
+            .put("wasPlaying", snapshot.wasPlaying)
             .toString()
     }
 
@@ -51,7 +53,8 @@ internal object PlaybackQueueSnapshotCodec {
         if (json.isNullOrBlank() || json.length > 8_000_000) return null
         return runCatching {
             val root = JSONObject(json)
-            if (root.optInt("version", -1) != 1) return null
+            val version = root.optInt("version", -1)
+            if (version !in 1..2) return null
             val array = root.getJSONArray("tracks")
             if (array.length() > MAX_TRACKS) return null
             val tracks = (0 until array.length()).map { index ->
@@ -73,7 +76,8 @@ internal object PlaybackQueueSnapshotCodec {
                 currentIndex = if (tracks.isEmpty()) -1 else rawIndex.coerceIn(0, tracks.lastIndex),
                 positionMs = root.optLong("positionMs", 0L).coerceAtLeast(0L),
                 shuffleEnabled = root.optBoolean("shuffleEnabled", false),
-                repeatMode = root.optInt("repeatMode", 0).coerceIn(0, 2)
+                repeatMode = root.optInt("repeatMode", 0).coerceIn(0, 2),
+                wasPlaying = version >= 2 && root.optBoolean("wasPlaying", false)
             )
         }.getOrNull()
     }
