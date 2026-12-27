@@ -349,6 +349,32 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
         }
     }
 
+    val lyricsPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val trackUri = currentSong?.uri
+        if (uri != null && trackUri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            preferences.edit().putString("lyrics_uri_${trackUri.hashCode()}", uri.toString()).apply()
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                val raw = runCatching {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                }.getOrNull()?.take(2 * 1024 * 1024).orEmpty()
+                val parsed = if (raw.trimStart().startsWith("<")) {
+                    TtmlLyricsParser.parse(raw, lyricOffsetMs)
+                } else {
+                    LrcLyricsParser.parse(raw, lyricOffsetMs)
+                }
+                withContext(Dispatchers.Main) {
+                    embeddedLyrics = parsed
+                    unsyncedLyrics = raw.takeIf { parsed.isEmpty() && it.isNotBlank() }?.take(16_000)
+                }
+            }
+        }
+    }
+
     LaunchedEffect(playlists) {
         savePlaylists(context, playlists)
     }
@@ -854,28 +880,31 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
         embeddedLyrics = emptyList()
         unsyncedLyrics = null
         val source = currentSong?.uri ?: return@LaunchedEffect
+        val sidecarUri = preferences.getString("lyrics_uri_${source.hashCode()}", null)?.let(Uri::parse)
         val raw = withContext(Dispatchers.IO) {
-            if (Build.VERSION.SDK_INT < 29) return@withContext null
-            val retriever = MediaMetadataRetriever()
-            try {
-                retriever.setDataSource(context, Uri.parse(source))
-                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LYRICS)
-            } catch (_: Exception) {
-                null
-            } finally {
-                runCatching { retriever.release() }
-            }
-        } ?: return@LaunchedEffect
+            if (sidecarUri != null) {
+                runCatching {
+                    context.contentResolver.openInputStream(sidecarUri)?.bufferedReader()?.use { it.readText() }
+                }.getOrNull()
+            } else if (Build.VERSION.SDK_INT >= 29) {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(context, Uri.parse(source))
+                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LYRICS)
+                } catch (_: Exception) {
+                    null
+                } finally {
+                    runCatching { retriever.release() }
+                }
+            } else null
+        }?.take(2 * 1024 * 1024) ?: return@LaunchedEffect
         val parsed = if (raw.trimStart().startsWith("<")) {
             TtmlLyricsParser.parse(raw, lyricOffsetMs)
         } else {
             LrcLyricsParser.parse(raw, lyricOffsetMs)
         }
-        if (parsed.isNotEmpty()) {
-            embeddedLyrics = parsed
-        } else {
-            unsyncedLyrics = raw.take(16_000).trim().takeIf { it.isNotEmpty() }
-        }
+        if (parsed.isNotEmpty()) embeddedLyrics = parsed
+        else unsyncedLyrics = raw.take(16_000).trim().takeIf { it.isNotEmpty() }
     }
     val albumArtwork = rememberAlbumArtwork(currentSong?.uri, currentSong?.artworkUri)
     fun openHub(destination: String) {
@@ -1447,6 +1476,10 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("LYRICS", color = activePalette.accent, style = MaterialTheme.typography.labelSmall)
                                     Spacer(Modifier.weight(1f))
+                                    TextButton(
+                                        onClick = { lyricsPicker.launch(arrayOf("text/*", "application/xml", "application/ttml+xml")) },
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                                    ) { Text("LOAD", color = activePalette.accent, style = MaterialTheme.typography.labelSmall) }
                                     TextButton(
                                         onClick = {
                                             lyricOffsetMs = (lyricOffsetMs + 250L).coerceIn(-10_000L, 10_000L)
