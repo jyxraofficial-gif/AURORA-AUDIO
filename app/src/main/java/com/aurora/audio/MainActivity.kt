@@ -1627,7 +1627,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                 album = currentSong.album,
                                 accent = activePalette.accent,
                                 isPlaying = isPlaying,
-                                modifier = Modifier.fillMaxWidth().widthIn(max = 176.dp).heightIn(max = 176.dp).aspectRatio(1f)
+                                modifier = Modifier.size((androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp - 500).coerceIn(48, 176).dp).widthIn(max = 176.dp)
                             )
                         } else {
                             AuroraPlayerArtwork(
@@ -1637,7 +1637,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                 accentColor = activePalette.accent,
                                 secondaryColor = activePalette.secondary,
                                 tertiaryColor = activePalette.tertiary,
-                                modifier = Modifier.fillMaxWidth().widthIn(max = 344.dp).aspectRatio(1f),
+                                modifier = Modifier.size((androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp - 500).coerceIn(48, 176).dp).widthIn(max = 176.dp),
                                 onSwipe = { direction ->
                                     when (direction) {
                                         "up" -> { returnToPlayerOnBack = true; showPlayer = false; showQueue = false; showAudioStudio = false }
