@@ -51,6 +51,7 @@ class TtmlLyricsParserTest {
             <tt><body><div><p>&x;</p></div></body></tt>"""
         assertTrue(TtmlLyricsParser.parse(unsafe).isEmpty())
     }
+
     @Test fun supportsFrameClockAndSubFrameTiming() {
         val xml = """<tt xmlns="http://www.w3.org/ns/ttml" frameRate="25" subFrameRate="2">
           <body><div><p begin="00:00:01:12.1">Frame timed</p></div></body>
@@ -59,8 +60,20 @@ class TtmlLyricsParserTest {
         assertEquals(1500L, line.startMs)
     }
 
+    @Test fun rejectsInvalidSubframeAndClockComponents() {
+        val xml = """<tt xmlns="http://www.w3.org/ns/ttml" frameRate="25" subFrameRate="2">
+          <body><div>
+            <p begin="00:00:01:12.2">Bad subframe</p>
+            <p begin="00:61:01">Bad minutes</p>
+            <p begin="00:00:60">Bad seconds</p>
+          </div></body>
+        </tt>"""
+        val lines = TtmlLyricsParser.parse(xml)
+        assertEquals(3, lines.size)
+        assertTrue(lines.all { it.startMs == 0L })
+    }
+
     @Test fun rejectsOversizedDocuments() {
         assertTrue(TtmlLyricsParser.parse("<tt>" + "x".repeat(2 * 1024 * 1024) + "</tt>").isEmpty())
     }
-
 }
