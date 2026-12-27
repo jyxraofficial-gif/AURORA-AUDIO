@@ -63,7 +63,30 @@ class WalkmanMedia3Player(
                 .build()
         }
         val state = State.Builder()
-            .setAvailableCommands(Player.Commands.Builder().addAllCommands().build())
+            .setAvailableCommands(
+                Player.Commands.Builder()
+                    .addAllReadOnlyCommands()
+                    .addAll(
+                        Player.COMMAND_PLAY_PAUSE,
+                        Player.COMMAND_PREPARE,
+                        Player.COMMAND_STOP,
+                        Player.COMMAND_SEEK_TO_DEFAULT_POSITION,
+                        Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+                        Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                        Player.COMMAND_SEEK_TO_PREVIOUS,
+                        Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                        Player.COMMAND_SEEK_TO_NEXT,
+                        Player.COMMAND_SEEK_TO_MEDIA_ITEM,
+                        Player.COMMAND_SEEK_BACK,
+                        Player.COMMAND_SEEK_FORWARD,
+                        Player.COMMAND_SET_REPEAT_MODE,
+                        Player.COMMAND_SET_SHUFFLE_MODE,
+                        Player.COMMAND_SET_MEDIA_ITEM,
+                        Player.COMMAND_CHANGE_MEDIA_ITEMS,
+                        Player.COMMAND_RELEASE
+                    )
+                    .build()
+            )
             .setPlaylist(data)
             .setCurrentMediaItemIndex(currentIndex)
             .setPlayWhenReady(playWhenReadyValue, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
@@ -112,11 +135,12 @@ class WalkmanMedia3Player(
     }
 
     override fun handleMoveMediaItems(fromIndex: Int, toIndex: Int, newIndex: Int): ListenableFuture<*> {
+        val currentId = currentMediaIdSnapshot()
         val moving = playlist.subList(fromIndex, toIndex).toList()
         repeat(toIndex - fromIndex) { playlist.removeAt(fromIndex) }
         val destination = newIndex.coerceIn(0, playlist.size)
         playlist.addAll(destination, moving)
-        val current = playlist.indexOfFirst { it.mediaId == currentMediaIdSnapshot() }
+        val current = playlist.indexOfFirst { it.mediaId == currentId }
         if (current >= 0) currentIndex = current
         shuffleBag.clear()
         invalidateState()
