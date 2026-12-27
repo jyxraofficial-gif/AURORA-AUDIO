@@ -44,6 +44,7 @@ private fun actionPendingIntent(context: Context, action: String, request: Int):
 
 @OptIn(markerClass = [UnstableApi::class])
 private fun render(context: Context, manager: AppWidgetManager, ids: IntArray, cassette: Boolean) {
+    if (ids.isEmpty()) return
     val layout = spec(cassette).layout
     val views = RemoteViews(context.packageName, layout)
     val open = PendingIntent.getActivity(
@@ -73,7 +74,18 @@ private fun render(context: Context, manager: AppWidgetManager, ids: IntArray, c
                 R.id.widget_artist,
                 item?.mediaMetadata?.artist?.toString()?.takeIf { it.isNotBlank() } ?: "Choose music in Velora"
             )
-            views.setTextViewText(R.id.widget_toggle, if (player.isPlaying) "Ⅱ" else "▶")
+            val playing = player.isPlaying
+            views.setTextViewText(R.id.widget_toggle, if (playing) "Ⅱ" else "▶")
+            if (cassette) {
+                // Adapted from OpenWalkman's WmCassetteWidget ViewFlipper pattern:
+                // animate original Velora reel frames only while Media3 reports active playback.
+                views.setBoolean(R.id.widget_left_reel_flipper, "setAutoStart", playing)
+                views.setBoolean(R.id.widget_right_reel_flipper, "setAutoStart", playing)
+                if (!playing) {
+                    views.setDisplayedChild(R.id.widget_left_reel_flipper, 0)
+                    views.setDisplayedChild(R.id.widget_right_reel_flipper, 0)
+                }
+            }
             val artworkUri = item?.mediaMetadata?.artworkUri
             if (artworkUri != null) {
                 views.setImageViewUri(R.id.widget_artwork, artworkUri)

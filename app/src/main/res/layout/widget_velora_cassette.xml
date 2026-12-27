@@ -13,8 +13,16 @@
         android:layout_weight="1" android:layout_marginTop="8dp" android:padding="8dp"
         android:gravity="center_vertical" android:orientation="horizontal"
         android:background="#FF30343A">
-        <TextView android:layout_width="42dp" android:layout_height="42dp"
-            android:gravity="center" android:text="◎" android:textColor="#FFE4C47D" android:textSize="31sp" />
+        <ViewFlipper android:id="@+id/widget_left_reel_flipper"
+            android:layout_width="42dp" android:layout_height="42dp"
+            android:flipInterval="140" android:autoStart="false">
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:src="@drawable/velora_reel_frame_0" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:src="@drawable/velora_reel_frame_1" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:src="@drawable/velora_reel_frame_2" />
+        </ViewFlipper>
         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
             android:layout_weight="1" android:orientation="vertical" android:gravity="center">
             <ImageView android:id="@+id/widget_artwork" android:layout_width="42dp"
@@ -28,8 +36,16 @@
                 android:text="Choose music in Velora" android:textColor="#FFBFC2C6"
                 android:textSize="10sp" android:maxLines="1" android:ellipsize="end" />
         </LinearLayout>
-        <TextView android:layout_width="42dp" android:layout_height="42dp"
-            android:gravity="center" android:text="◎" android:textColor="#FFE4C47D" android:textSize="31sp" />
+        <ViewFlipper android:id="@+id/widget_right_reel_flipper"
+            android:layout_width="42dp" android:layout_height="42dp"
+            android:flipInterval="140" android:autoStart="false">
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:src="@drawable/velora_reel_frame_0" android:scaleX="-1" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:src="@drawable/velora_reel_frame_1" android:scaleX="-1" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:src="@drawable/velora_reel_frame_2" android:scaleX="-1" />
+        </ViewFlipper>
     </LinearLayout>
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="4dp" android:gravity="center" android:orientation="horizontal">
