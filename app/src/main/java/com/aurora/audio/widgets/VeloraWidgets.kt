@@ -10,14 +10,12 @@ import android.content.Intent
 import android.widget.RemoteViews
 import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
-import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.aurora.audio.AuroraPlaybackService
 import com.aurora.audio.MainActivity
 import com.aurora.audio.R
-import java.util.concurrent.Executor
 
 private const val ACTION_PREVIOUS = "com.aurora.audio.widget.PREVIOUS"
 private const val ACTION_TOGGLE = "com.aurora.audio.widget.TOGGLE"
@@ -125,6 +123,6 @@ class VeloraWidgetActionReceiver : BroadcastReceiver() {
                 render(context, manager, standard, false)
                 render(context, manager, cassette, true)
             }
-        }, context.mainExecutor)
+        }, ContextCompat.getMainExecutor(context))
     }
 }
