@@ -832,6 +832,26 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
         showPlayer = true
     }
 
+    fun queueSongNext(song: Song) {
+        val oldCount = player.mediaItemCount
+        val oldQueue = if (playbackQueue.size == oldCount) {
+            playbackQueue
+        } else {
+            (0 until oldCount).map { player.getMediaItemAt(it).toSong() }
+        }
+        val activeIndex = player.currentMediaItemIndex.takeIf { it in 0 until oldCount } ?: 0
+        val insertAt = if (oldCount == 0) 0 else (activeIndex + 1).coerceIn(0, oldCount)
+        if (oldCount == 0) {
+            player.setMediaItem(song.toMediaItem())
+            player.prepare()
+            player.play()
+        } else {
+            player.addMediaItem(insertAt, song.toMediaItem())
+        }
+        playbackQueue = oldQueue.toMutableList().apply { add(insertAt, song) }
+        if (oldCount == 0) currentIndex = 0
+    }
+
     fun playPlaylist(playlist: Playlist, startIndex: Int = 0) {
         val tracks = playlist.songUris.mapNotNull { uri ->
             songs.firstOrNull { it.uri == uri }
@@ -2118,6 +2138,10 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                         current = song.uri == currentSong?.uri,
                                         onClick = { playSong(index) },
                                         trailing = {
+                                            TextButton(
+                                                onClick = { queueSongNext(song) },
+                                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                                            ) { Text("NEXT", color = activePalette.accent, fontSize = 9.sp) }
                                             TextButton(
                                                 onClick = { songToAddToPlaylist = song },
                                                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)

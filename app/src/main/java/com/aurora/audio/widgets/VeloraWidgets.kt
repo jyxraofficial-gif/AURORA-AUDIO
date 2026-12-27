@@ -28,6 +28,7 @@ private fun spec(cassette: Boolean) = if (cassette)
     WidgetSpec(R.layout.widget_velora_cassette, true)
 else WidgetSpec(R.layout.widget_velora_standard, false)
 
+@OptIn(markerClass = [UnstableApi::class])
 private fun controller(context: Context) = MediaController.Builder(
     context.applicationContext,
     SessionToken(context.applicationContext, ComponentName(context, AuroraPlaybackService::class.java))
@@ -73,6 +74,13 @@ private fun render(context: Context, manager: AppWidgetManager, ids: IntArray, c
                 item?.mediaMetadata?.artist?.toString()?.takeIf { it.isNotBlank() } ?: "Choose music in Velora"
             )
             views.setTextViewText(R.id.widget_toggle, if (player.isPlaying) "Ⅱ" else "▶")
+            val artworkUri = item?.mediaMetadata?.artworkUri
+            if (artworkUri != null) {
+                views.setImageViewUri(R.id.widget_artwork, artworkUri)
+                views.setViewVisibility(R.id.widget_artwork, android.view.View.VISIBLE)
+            } else {
+                views.setViewVisibility(R.id.widget_artwork, android.view.View.GONE)
+            }
             ids.forEach { manager.updateAppWidget(it, views) }
             MediaController.releaseFuture(future)
         } catch (_: Exception) {
