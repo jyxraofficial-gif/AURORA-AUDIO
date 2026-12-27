@@ -1992,6 +1992,16 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             ) && (
                                 libraryTab != "Favourites" ||
                                 song.uri in favouriteSongs
+                            ) && (
+                                libraryTab != "Lossless" ||
+                                    LibraryCollections.collection(song.uri) == AudioCollection.LOSSLESS ||
+                                    LibraryCollections.collection(song.uri) == AudioCollection.HI_RES
+                            ) && (
+                                libraryTab != "DSD" ||
+                                    LibraryCollections.collection(song.uri) == AudioCollection.DSD
+                            ) && (
+                                libraryTab != "Compressed" ||
+                                    LibraryCollections.collection(song.uri) == AudioCollection.COMPRESSED
                             )
                         }
 
@@ -2010,7 +2020,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                         Spacer(Modifier.height(12.dp))
 
                         WalkmanCategorySelector(
-                            categories = listOf("Songs", "Albums", "Artists", "Favourites", "Playlists"),
+                            categories = listOf("Songs", "Albums", "Artists", "Favourites", "Playlists", "Lossless", "DSD", "Compressed"),
                             selected = libraryTab,
                             accent = activePalette.accent,
                             onSelect = { tab ->
