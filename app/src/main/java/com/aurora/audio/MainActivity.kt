@@ -2648,18 +2648,23 @@ fun rememberAlbumArtwork(uri: String?, artworkUri: String? = null): Bitmap? {
         if (uri != null) {
             val cacheKey = "$uri|${artworkUri.orEmpty()}"
             artwork = artworkBitmapCache.get(cacheKey) ?: withContext(Dispatchers.IO) {
-                val fromStore = runCatching {
-                    artworkUri?.let { decodeArtworkStream(context, it) }
-                }.getOrNull()
-                val decoded = fromStore ?: run {
-                    val retriever = MediaMetadataRetriever()
-                    try {
-                        retriever.setDataSource(context, Uri.parse(uri))
-                        retriever.embeddedPicture?.let(::decodeArtworkBytes)
-                    } catch (_: Exception) { null }
-                    finally { runCatching { retriever.release() } }
+                val cached = ArtworkDiskCache.read(context, cacheKey)
+                val squareArtwork = cached ?: run {
+                    val fromStore = runCatching {
+                        artworkUri?.let { decodeArtworkStream(context, it) }
+                    }.getOrNull()
+                    val decoded = fromStore ?: run {
+                        val retriever = MediaMetadataRetriever()
+                        try {
+                            retriever.setDataSource(context, Uri.parse(uri))
+                            retriever.embeddedPicture?.let(::decodeArtworkBytes)
+                        } catch (_: Exception) { null }
+                        finally { runCatching { retriever.release() } }
+                    }
+                    decoded?.let(::cropSquareArtwork)?.also {
+                        ArtworkDiskCache.write(context, cacheKey, it)
+                    }
                 }
-                val squareArtwork = decoded?.let(::cropSquareArtwork)
                 squareArtwork?.let { artworkBitmapCache.put(cacheKey, it) }
                 squareArtwork
             }
