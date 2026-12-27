@@ -34,6 +34,15 @@ class PcmFrameRingBuffer(
     val availableToWriteFrames: Int
         get() = capacityFrames - availableToReadFrames
 
+    val isEmpty: Boolean
+        get() = availableToReadFrames == 0
+
+    val isFull: Boolean
+        get() = availableToWriteFrames == 0
+
+    val fillRatio: Float
+        get() = availableToReadFrames.toFloat() / capacityFrames
+
     /** Copies up to [frameCount] complete frames. Returns the number accepted. */
     fun write(source: FloatArray, sourceOffsetFrames: Int = 0, frameCount: Int): Int {
         require(sourceOffsetFrames >= 0 && frameCount >= 0)
