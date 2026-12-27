@@ -31,7 +31,7 @@ class LrcLyricsParserTest {
 
     @Test fun rejectsOutOfRangeSecondsButAllowsLongElapsedMinutes() {
         val lines = LrcLyricsParser.parse(
-            "[00:99.00]Invalid seconds\\n[61:02.00]Long elapsed minute"
+            "[00:99.00]Invalid seconds\n[61:02.00]Long elapsed minute"
         )
         assertEquals(1, lines.size)
         assertEquals(3_662_000L, lines.single().startMs)
