@@ -10,8 +10,21 @@ class PlaybackQueueSnapshotCodecTest {
     )
 
     @Test fun roundTripPreservesQueueAndPlaybackState() {
-        val expected = PlaybackQueueSnapshot(tracks, 1, 125_000L, true, 2)
+        val expected = PlaybackQueueSnapshot(tracks, 1, 125_000L, true, 2, wasPlaying = true)
         assertEquals(expected, PlaybackQueueSnapshotCodec.decode(PlaybackQueueSnapshotCodec.encode(expected)))
+    }
+
+    @Test fun versionOneSnapshotsRemainCompatibleAndRestorePaused() {
+        val decoded = PlaybackQueueSnapshotCodec.decode(
+            """{"version":1,"tracks":[{"uri":"content://music/1"}],"currentIndex":0,"positionMs":1234}"""
+        )
+        assertEquals(1, decoded?.tracks?.size)
+        assertFalse(decoded?.wasPlaying ?: true)
+    }
+
+    @Test fun versionTwoPersistsRequestedPlaybackState() {
+        val snapshot = PlaybackQueueSnapshot(tracks, 0, 12_000L, false, 0, wasPlaying = true)
+        assertTrue(PlaybackQueueSnapshotCodec.decode(PlaybackQueueSnapshotCodec.encode(snapshot))?.wasPlaying == true)
     }
 
     @Test fun emptyQueueHasNoCurrentIndex() {
