@@ -902,13 +902,19 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
         embeddedLyrics = emptyList()
         unsyncedLyrics = null
         val source = currentSong?.uri ?: return@LaunchedEffect
-        val sidecarUri = preferences.getString("lyrics_uri_${source.hashCode()}", null)?.let(Uri::parse)
+        val savedSidecarUri = preferences.getString("lyrics_uri_${source.hashCode()}", null)?.let(Uri::parse)
+        val sidecarUri = withContext(Dispatchers.IO) {
+            savedSidecarUri ?: LyricsSidecarResolver.find(context, Uri.parse(source))
+        }
+        if (savedSidecarUri == null && sidecarUri != null) {
+            preferences.edit().putString("lyrics_uri_${source.hashCode()}", sidecarUri.toString()).apply()
+        }
         val raw = withContext(Dispatchers.IO) {
-            if (sidecarUri != null) {
+            sidecarUri?.let { uri ->
                 runCatching {
-                    context.contentResolver.openInputStream(sidecarUri)?.bufferedReader()?.use { it.readText() }
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
                 }.getOrNull()
-            } else null
+            }
         }?.take(2 * 1024 * 1024) ?: return@LaunchedEffect
         val parsed = if (raw.trimStart().startsWith("<")) {
             TtmlLyricsParser.parse(raw, lyricOffsetMs)
