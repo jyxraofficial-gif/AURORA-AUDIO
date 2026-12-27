@@ -131,6 +131,61 @@ class AuroraDspProcessorTest {
     }
 
     @Test
+    fun directSourcePreservesPcm16BytesExactly() {
+        val processor = createProcessor(C.ENCODING_PCM_16BIT)
+        processor.updateReplayGain(2f)
+        processor.settings.update {
+            it.copy(
+                enabled = false,
+                preampDb = 12f,
+                outputGainDb = 6f,
+                graphicEqEnabled = true,
+                bandGainsDb = List(31) { 12f },
+                limiterEnabled = true
+            )
+        }
+
+        val sourceBytes = byteArrayOf(
+            0x01, 0x00, 0x00, 0x80.toByte(),
+            0xFF.toByte(), 0x7F, 0x34, 0x12
+        )
+        val input = ByteBuffer.allocateDirect(sourceBytes.size).order(ByteOrder.nativeOrder())
+        input.put(sourceBytes)
+        input.flip()
+
+        processor.queueInput(input)
+        val output = processor.output
+        val actual = ByteArray(output.remaining())
+        output.get(actual)
+
+        assertArrayEquals("Direct Source must preserve PCM16 sample bytes", sourceBytes, actual)
+    }
+
+    @Test
+    fun directSourcePreservesFloatPcmBitsExactly() {
+        val processor = createProcessor(C.ENCODING_PCM_FLOAT)
+        processor.updateReplayGain(3f)
+        processor.settings.update {
+            it.copy(enabled = false, preampDb = 12f, limiterEnabled = true)
+        }
+
+        val sourceBytes = byteArrayOf(
+            0x00, 0x00, 0x80.toByte(), 0x3F,
+            0x00, 0x00, 0xC0.toByte(), 0x7F
+        )
+        val input = ByteBuffer.allocateDirect(sourceBytes.size).order(ByteOrder.nativeOrder())
+        input.put(sourceBytes)
+        input.flip()
+
+        processor.queueInput(input)
+        val output = processor.output
+        val actual = ByteArray(output.remaining())
+        output.get(actual)
+
+        assertArrayEquals("Direct Source must preserve float PCM bytes", sourceBytes, actual)
+    }
+
+    @Test
     fun directSourceBypassesEveryVeloraDspStage() {
         val processor = createProcessor()
         processor.settings.update { current ->
