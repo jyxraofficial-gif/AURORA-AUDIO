@@ -38,15 +38,31 @@ object PcmCrossfadeMixer {
             sampleCount <= output.size) { "PCM buffers are smaller than frameCount * channels" }
 
         for (frame in 0 until frameCount) {
-            val position = fadePositionFrames + frame.toLong()
+            // Saturate rather than overflow when a caller supplies a near-Long.MAX_VALUE
+            // starting position. Keep the hot loop allocation-free: no Pair per PCM frame.
+            val frameOffset = frame.toLong()
+            val position = if (fadePositionFrames > Long.MAX_VALUE - frameOffset) {
+                Long.MAX_VALUE
+            } else {
+                fadePositionFrames + frameOffset
+            }
             val t = when {
                 position <= 0L -> 0.0
                 position >= fadeDurationFrames -> 1.0
                 else -> position.toDouble() / fadeDurationFrames.toDouble()
             }
-            val (outGain, inGain) = when (curve) {
-                Curve.LINEAR -> 1.0 - t to t
-                Curve.EQUAL_POWER -> cos(t * PI / 2.0) to sin(t * PI / 2.0)
+            val outGain: Double
+            val inGain: Double
+            when (curve) {
+                Curve.LINEAR -> {
+                    outGain = 1.0 - t
+                    inGain = t
+                }
+                Curve.EQUAL_POWER -> {
+                    val angle = t * PI / 2.0
+                    outGain = cos(angle)
+                    inGain = sin(angle)
+                }
             }
             val offset = frame * channels
             for (channel in 0 until channels) {
