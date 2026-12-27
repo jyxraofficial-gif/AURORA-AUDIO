@@ -13,7 +13,9 @@ Vendored Android output components are sourced from OpenWalkman commit
 The decoder crate remains at `../wm-player` and is the upstream Symphonia/DSD
 implementation. Upstream MIT terms are in `../../licenses/OpenWalkman-MIT.txt`.
 
-**Migration status:** this crate currently establishes the Android-native
-compilation boundary and ABI probe only. The decoder worker, AAudio lifecycle,
-JNI transport controls, Gradle NDK packaging, and Kotlin MediaSession player
-adapter are not yet connected. It is not yet the active playback engine.
+**Integration status:** the crate now owns the decoder worker, AAudio output,
+JNI open/play/pause/seek/close and playback position/end-of-stream telemetry.
+The Gradle preBuild task packages Android ABIs, and the Kotlin
+`WalkmanMedia3Player` exposes the backend to the Media3 session service.
+Build and physical-device verification are still outstanding; do not treat
+this integration as release-ready until CI and device playback pass.
