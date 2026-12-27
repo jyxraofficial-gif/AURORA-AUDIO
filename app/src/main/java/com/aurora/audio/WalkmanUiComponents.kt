@@ -299,11 +299,11 @@ internal fun WalkmanCollectionRow(
             .clip(RoundedCornerShape(3.dp))
             .background(Color(0xFF111316))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .padding(horizontal = 9.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
-            Modifier.size(76.dp)
+            Modifier.size(56.dp)
                 .clip(if (circularArtwork) RoundedCornerShape(50) else RoundedCornerShape(2.dp))
                 .background(Color(0xFF202328))
                 .border(1.dp, Color.White.copy(alpha = 0.07f),
@@ -321,9 +321,9 @@ internal fun WalkmanCollectionRow(
                 Text(glyph, color = accent, fontSize = 27.sp, fontWeight = FontWeight.Light)
             }
         }
-        Spacer(Modifier.width(13.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(title, color = Color(0xFFF2F2F0), fontSize = 15.sp,
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, color = Color(0xFFF2F2F0), fontSize = 14.sp,
                 fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle, color = Color(0xFF92969D), fontSize = 9.sp,
                 letterSpacing = 0.8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
