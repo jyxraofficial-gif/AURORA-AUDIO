@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.MediaStore
+import java.util.Locale
 
 /**
  * Finds adjacent offline lyric files for a selected audio document.
@@ -13,6 +14,7 @@ import android.provider.MediaStore
  * outside the user's persisted tree grant or performs network access.
  */
 internal object LyricsSidecarResolver {
+    private const val MAX_DIRECTORY_ENTRIES = 20_000
     private val extensions = listOf("lrc", "ttml", "xml", "txt")
 
     fun find(context: Context, audioUri: Uri): Uri? {
@@ -33,10 +35,13 @@ internal object LyricsSidecarResolver {
                     val nameColumn = cursor.getColumnIndex(Document.COLUMN_DISPLAY_NAME)
                     if (idColumn < 0 || nameColumn < 0) return@use emptyMap<String, String>()
                     buildMap {
-                        while (cursor.moveToNext()) {
+                        var scanned = 0
+                        while (scanned < MAX_DIRECTORY_ENTRIES && cursor.moveToNext()) {
+                            scanned++
                             val id = cursor.getString(idColumn) ?: continue
                             val name = cursor.getString(nameColumn) ?: continue
-                            if (name.lowercase() in expected) put(name.lowercase(), id)
+                            val normalizedName = name.lowercase(Locale.ROOT)
+                            if (normalizedName in expected) put(normalizedName, id)
                         }
                     }
                 }
@@ -91,6 +96,6 @@ internal object LyricsSidecarResolver {
     private fun candidates(displayName: String): List<String> {
         val stem = displayName.substringBeforeLast('.', displayName).trim()
         if (stem.isEmpty()) return emptyList()
-        return extensions.map { "${stem}.$it".lowercase() }
+        return extensions.map { "${stem}.$it".lowercase(Locale.ROOT) }
     }
 }
