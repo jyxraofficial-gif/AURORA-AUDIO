@@ -55,6 +55,9 @@ internal object PlaybackQueueSnapshotCodec {
             val root = JSONObject(json)
             val version = root.optInt("version", -1)
             if (version !in 1..2) return null
+            // A snapshot must include its queue cursor and playback position.
+            // Empty queues are valid, but incomplete objects are not restorable.
+            if (!root.has("currentIndex") || !root.has("positionMs")) return null
             val array = root.getJSONArray("tracks")
             if (array.length() > MAX_TRACKS) return null
             val tracks = (0 until array.length()).map { index ->
