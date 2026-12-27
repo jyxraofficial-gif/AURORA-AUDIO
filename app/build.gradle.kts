@@ -34,6 +34,7 @@ dependencies {
     androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
     implementation("androidx.media3:media3-exoplayer:1.11.2")
     implementation("androidx.media3:media3-session:1.11.2")
+    implementation("androidx.media3:media3-extractor:1.11.2")
 
     implementation("androidx.activity:activity-compose:1.12.2")
     implementation("androidx.compose.material3:material3:1.4.0")

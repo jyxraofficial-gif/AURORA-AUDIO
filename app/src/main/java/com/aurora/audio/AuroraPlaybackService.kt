@@ -6,6 +6,11 @@ import androidx.media3.common.Player
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Metadata
+import androidx.media3.extractor.metadata.id3.TextInformationFrame
+import androidx.media3.extractor.metadata.vorbis.VorbisComment
+import com.aurora.audio.metadata.ReplayGainMetadata
+import com.aurora.audio.metadata.ReplayGainMode
 import android.net.Uri
 import androidx.media3.common.util.UnstableApi
 import android.content.Intent
@@ -99,6 +104,31 @@ class AuroraPlaybackService : MediaSessionService() {
     // Bound consecutive source/decoder failures; reset after successful playback.
     private var consecutivePlaybackErrors = 0
     private var recoveryPending = false
+    private var currentReplayGain = ReplayGainMetadata()
+
+    private fun selectedReplayGainMode(): ReplayGainMode = runCatching {
+        ReplayGainMode.valueOf(playbackPreferences.getString(PREF_REPLAY_GAIN_MODE, "OFF") ?: "OFF")
+    }.getOrDefault(ReplayGainMode.OFF)
+
+    private fun applyReplayGain() {
+        AuroraDspRuntime.processor.updateReplayGain(
+            currentReplayGain.linearGain(selectedReplayGainMode(), peakProtection = true)
+        )
+    }
+
+    private fun readReplayGain(metadata: Metadata) {
+        val tags = LinkedHashMap<String, String>()
+        for (index in 0 until metadata.length()) {
+            when (val entry = metadata[index]) {
+                is VorbisComment -> tags[entry.key] = entry.value
+                is TextInformationFrame -> if (entry.id.equals("TXXX", ignoreCase = true)) {
+                    tags[entry.description] = entry.value
+                }
+            }
+        }
+        currentReplayGain = ReplayGainMetadata.parse(tags)
+        applyReplayGain()
+    }
     private val queueSaveRunnable = object : Runnable {
         override fun run() {
             persistPlaybackQueue()
@@ -253,6 +283,11 @@ class AuroraPlaybackService : MediaSessionService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_SET_SLEEP_TIMER) {
             scheduleSleepTimer(intent.getIntExtra(EXTRA_SLEEP_MINUTES, 0))
+        } else if (intent?.action == ACTION_SET_REPLAY_GAIN) {
+            val requested = intent.getStringExtra(EXTRA_REPLAY_GAIN_MODE).orEmpty()
+            val mode = runCatching { ReplayGainMode.valueOf(requested) }.getOrDefault(ReplayGainMode.OFF)
+            playbackPreferences.edit().putString(PREF_REPLAY_GAIN_MODE, mode.name).apply()
+            applyReplayGain()
         }
         return super.onStartCommand(intent, flags, startId)
     }
@@ -284,7 +319,13 @@ class AuroraPlaybackService : MediaSessionService() {
                 }
 
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    currentReplayGain = ReplayGainMetadata()
+                    applyReplayGain()
                     persistPlaybackQueue()
+                }
+
+                override fun onMetadata(metadata: Metadata) {
+                    readReplayGain(metadata)
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
@@ -318,6 +359,8 @@ class AuroraPlaybackService : MediaSessionService() {
         }
 
         player = exoPlayer
+        currentReplayGain = ReplayGainMetadata()
+        applyReplayGain()
         restorePlaybackQueue(exoPlayer)
         val sessionActivity = PendingIntent.getActivity(
             this,
@@ -355,9 +398,12 @@ class AuroraPlaybackService : MediaSessionService() {
 
     companion object {
         const val ACTION_SET_SLEEP_TIMER = "com.aurora.audio.action.SET_SLEEP_TIMER"
+        const val ACTION_SET_REPLAY_GAIN = "com.aurora.audio.action.SET_REPLAY_GAIN"
+        const val EXTRA_REPLAY_GAIN_MODE = "replay_gain_mode"
         const val ACTION_STOP_AND_CLOSE = "com.aurora.audio.action.STOP_AND_CLOSE"
         const val EXTRA_SLEEP_MINUTES = "sleep_minutes"
         private const val PREF_SLEEP_DEADLINE = "sleep_timer_deadline_ms"
+        private const val PREF_REPLAY_GAIN_MODE = "replay_gain_mode"
         private const val PREF_PLAYBACK_QUEUE = "playback_queue_snapshot_v1"
         private const val QUEUE_SAVE_INTERVAL_MS = 5_000L
     }

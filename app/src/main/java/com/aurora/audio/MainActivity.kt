@@ -60,6 +60,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.common.Player
 import com.aurora.audio.dsp.AuroraDspRuntime
+import com.aurora.audio.metadata.ReplayGainMode
 import com.aurora.audio.dsp.Aurora31BandEqPanel
 import com.aurora.audio.dsp.AudioDiagnosticsPanel
 import com.aurora.audio.bluetooth.BluetoothAudioRoutePanel
@@ -291,6 +292,11 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
 
     val preferences = remember {
         context.getSharedPreferences("aurora_audio", Context.MODE_PRIVATE)
+    }
+    var replayGainMode by remember {
+        mutableStateOf(runCatching {
+            ReplayGainMode.valueOf(preferences.getString("replay_gain_mode", "OFF") ?: "OFF")
+        }.getOrDefault(ReplayGainMode.OFF))
     }
 
     var songs by remember { mutableStateOf<List<Song>>(emptyList()) }
@@ -1275,6 +1281,33 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             Text("RESET EQUALIZER", color = activePalette.accent)
                         }
 
+                        HorizontalDivider(color = activePalette.panel)
+                        Text("REPLAYGAIN NORMALIZATION", color = activePalette.accent)
+                        Text(
+                            "Match track or album loudness with peak protection. Direct Source bypasses all Velora processing.",
+                            color = Muted,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ReplayGainMode.values().forEach { mode ->
+                                FilterChip(
+                                    selected = replayGainMode == mode,
+                                    onClick = {
+                                        replayGainMode = mode
+                                        preferences.edit().putString("replay_gain_mode", mode.name).apply()
+                                        context.startService(
+                                            Intent(context, AuroraPlaybackService::class.java)
+                                                .setAction(AuroraPlaybackService.ACTION_SET_REPLAY_GAIN)
+                                                .putExtra(AuroraPlaybackService.EXTRA_REPLAY_GAIN_MODE, mode.name)
+                                        )
+                                    },
+                                    label = { Text(mode.name) }
+                                )
+                            }
+                        }
                         HorizontalDivider(color = activePalette.panel)
                         Text("WALKMAN DECK SOUNDS", color = activePalette.accent)
                         Row(
