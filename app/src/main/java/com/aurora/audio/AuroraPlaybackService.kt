@@ -24,11 +24,10 @@ import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionError
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
-import androidx.media3.exoplayer.ExoPlayer
+import com.aurora.audio.engine.WalkmanMedia3Player
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.aurora.audio.dsp.AuroraDspRuntime
-import com.aurora.audio.dsp.AuroraRenderersFactory
 import com.aurora.audio.widgets.ACTION_REFRESH_WIDGETS
 import com.aurora.audio.widgets.VeloraWidgetActionReceiver
 
@@ -98,7 +97,7 @@ class AuroraPlaybackService : MediaSessionService() {
         }
     }
 
-    private var player: ExoPlayer? = null
+    private var player: WalkmanMedia3Player? = null
     private val timerHandler = Handler(Looper.getMainLooper())
     private var sleepDeadlineMs: Long = 0L
     private val playbackPreferences by lazy { getSharedPreferences("aurora_audio", MODE_PRIVATE) }
@@ -262,7 +261,7 @@ class AuroraPlaybackService : MediaSessionService() {
         }
     }
 
-    private fun restorePlaybackQueue(activePlayer: ExoPlayer) {
+    private fun restorePlaybackQueue(activePlayer: WalkmanMedia3Player) {
         val snapshot = PlaybackQueueSnapshotCodec.decode(
             playbackPreferences.getString(PREF_PLAYBACK_QUEUE, null)
         ) ?: return
@@ -307,93 +306,39 @@ class AuroraPlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
 
-        val exoPlayer = ExoPlayer.Builder(
-            this,
-            AuroraRenderersFactory(this, AuroraDspRuntime.processor)
-        ).build().apply {
-            // Declare this as music/media playback explicitly so Android's
-            // audio policy, Bluetooth routes and external media controls treat
-            // Velora as a normal music player. Media3 owns audio-focus handling.
-            setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .build(),
-                true
-            )
-            // Pause when headphones/wired output are disconnected. Bluetooth
-            // route changes themselves remain managed by Android's audio policy.
-            setHandleAudioBecomingNoisy(true)
-            setWakeMode(C.WAKE_MODE_LOCAL)
+        val walkmanPlayer = WalkmanMedia3Player(contentResolver).apply {
             addListener(object : Player.Listener {
-                override fun onAudioSessionIdChanged(audioSessionId: Int) {
-                    AuroraDspRuntime.audioSessionId = audioSessionId
-                }
-
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                     currentReplayGain = ReplayGainMetadata()
                     applyReplayGain()
                     persistPlaybackQueue()
                     refreshHomeScreenWidgets()
                 }
-
-                override fun onMetadata(metadata: Metadata) {
-                    readReplayGain(metadata)
-                }
-
-                override fun onPlayerError(error: PlaybackException) {
-                    queueSaveHandler.removeCallbacks(stablePlaybackRunnable)
-                    recoverFromPlaybackError()
-                }
-
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     queueSaveHandler.removeCallbacks(stablePlaybackRunnable)
-                    if (isPlaying) {
-                        queueSaveHandler.postDelayed(
-                            stablePlaybackRunnable,
-                            STABLE_PLAYBACK_RESET_MS
-                        )
-                    }
+                    if (isPlaying) queueSaveHandler.postDelayed(stablePlaybackRunnable, STABLE_PLAYBACK_RESET_MS)
                     persistPlaybackQueue()
                     refreshHomeScreenWidgets()
                 }
-
-                override fun onPositionDiscontinuity(
-                    oldPosition: Player.PositionInfo,
-                    newPosition: Player.PositionInfo,
-                    reason: Int
-                ) {
-                    // Checkpoint seeks and automatic discontinuities immediately. The
-                    // periodic save remains as a fallback for uninterrupted playback.
+                override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                     persistPlaybackQueue()
                 }
-
-                override fun onTimelineChanged(
-                    timeline: androidx.media3.common.Timeline,
-                    reason: Int
-                ) {
+                override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
                     persistPlaybackQueue()
                 }
-
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     persistPlaybackQueue()
                     refreshHomeScreenWidgets()
                 }
-
-                override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
-                    persistPlaybackQueue()
-                }
-
-                override fun onRepeatModeChanged(repeatMode: Int) {
-                    persistPlaybackQueue()
-                }
+                override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = persistPlaybackQueue()
+                override fun onRepeatModeChanged(repeatMode: Int) = persistPlaybackQueue()
             })
         }
 
-        player = exoPlayer
+        player = walkmanPlayer
         currentReplayGain = ReplayGainMetadata()
         applyReplayGain()
-        restorePlaybackQueue(exoPlayer)
+        restorePlaybackQueue(walkmanPlayer)
         val sessionActivity = PendingIntent.getActivity(
             this,
             0,
@@ -403,7 +348,7 @@ class AuroraPlaybackService : MediaSessionService() {
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        mediaSession = MediaSession.Builder(this, exoPlayer)
+        mediaSession = MediaSession.Builder(this, walkmanPlayer)
             .setSessionActivity(sessionActivity)
             .setCallback(mediaSessionCallback)
             .setMediaButtonPreferences(listOf(stopAndCloseButton))
@@ -432,6 +377,7 @@ class AuroraPlaybackService : MediaSessionService() {
         mediaSession?.release()
         mediaSession = null
         player?.release()
+        (player as? java.io.Closeable)?.close()
         player = null
         super.onDestroy()
     }
