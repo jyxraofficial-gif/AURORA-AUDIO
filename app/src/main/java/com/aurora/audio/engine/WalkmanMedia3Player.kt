@@ -135,12 +135,12 @@ class WalkmanMedia3Player(
     }
 
     override fun handleMoveMediaItems(fromIndex: Int, toIndex: Int, newIndex: Int): ListenableFuture<*> {
-        val currentId = currentMediaIdSnapshot()
+        val currentItem = playlist.getOrNull(currentIndex)
         val moving = playlist.subList(fromIndex, toIndex).toList()
         repeat(toIndex - fromIndex) { playlist.removeAt(fromIndex) }
         val destination = newIndex.coerceIn(0, playlist.size)
         playlist.addAll(destination, moving)
-        val current = playlist.indexOfFirst { it.mediaId == currentId }
+        val current = playlist.indexOfFirst { it === currentItem }
         if (current >= 0) currentIndex = current
         shuffleBag.clear()
         invalidateState()
@@ -193,7 +193,12 @@ class WalkmanMedia3Player(
         playWhenReadyValue = playWhenReady
         if (playWhenReady) {
             if (playlist.isNotEmpty() && native == null) openCurrent(basePositionMs)
-            native?.play()
+            if (playbackStateValue == Player.STATE_ENDED && native != null) {
+                native?.seekTo(0L)
+                basePositionMs = 0L
+                playbackStateValue = Player.STATE_READY
+            }
+            runCatching { native?.play() }.onFailure { fail(it) }
             if (native != null) playbackStateValue = Player.STATE_READY
             scheduleTicker()
         } else {
@@ -311,6 +316,7 @@ class WalkmanMedia3Player(
         val next = nextIndex()
         if (next == C.INDEX_UNSET) {
             playWhenReadyValue = false
+            runCatching { native?.pause() }
             playbackStateValue = Player.STATE_ENDED
             handler.removeCallbacks(ticker)
             invalidateState()

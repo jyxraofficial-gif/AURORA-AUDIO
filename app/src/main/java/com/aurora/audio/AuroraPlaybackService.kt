@@ -308,6 +308,10 @@ class AuroraPlaybackService : MediaSessionService() {
 
         val walkmanPlayer = WalkmanMedia3Player(contentResolver).apply {
             addListener(object : Player.Listener {
+                override fun onPlayerError(error: PlaybackException) {
+                    queueSaveHandler.removeCallbacks(stablePlaybackRunnable)
+                    recoverFromPlaybackError()
+                }
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                     currentReplayGain = ReplayGainMetadata()
                     applyReplayGain()

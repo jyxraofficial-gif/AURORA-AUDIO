@@ -8,9 +8,13 @@ handling, seekable stream abstraction, queue helpers, and tag handling.
 
 Upstream license: MIT (see LICENSE).
 
-This is an isolated source import, not yet the active Android playback backend.
-The upstream Android output implementation lives in OpenWalkman's separate
-`native` crate and is coupled to its NativeActivity/eframe application. It
-must be adapted behind a Velora JNI/service boundary before it can safely
-replace the current Android Media3 service. Do not remove the current backend
-until that bridge and Android lifecycle integration are in place.
+Velora now adapts this decoder through the `engine/openwalkman/native` JNI
+cdylib and the Kotlin `WalkmanMedia3Player`, which implements Media3's
+`SimpleBasePlayer` contract. `AuroraPlaybackService` supplies that player to
+Media3 `MediaSession`, retaining Android notification and controller handling.
+
+The Gradle preBuild task invokes cargo-ndk to package arm64-v8a, armeabi-v7a,
+and x86_64 libraries. This migration is still awaiting a successful Android
+build and device-level playback verification. Keep the ExoPlayer dependency
+until those checks pass; it is retained for the existing renderer source and
+rollback safety, not selected as the service player.
