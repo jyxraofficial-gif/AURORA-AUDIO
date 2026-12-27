@@ -1130,7 +1130,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(if (showQueue || showAudioStudio) Modifier else Modifier.verticalScroll(rememberScrollState()))
+                        .then(if (showQueue || showAudioStudio) Modifier else Modifier)
                         .padding(horizontal = 20.dp, vertical = 12.dp)
                         .padding(bottom = 76.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -1146,6 +1146,10 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             letterSpacing = 1.2.sp
                         )
                         Spacer(Modifier.weight(1f))
+                        TextButton(
+                            onClick = { lyricsPicker.launch(arrayOf("text/*", "application/xml", "application/ttml+xml")) },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                        ) { Text("LYRICS", color = Color.White.copy(alpha = 0.82f)) }
                         TextButton(
                             onClick = { showQueue = true; showAudioStudio = false },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
@@ -1623,7 +1627,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                 album = currentSong.album,
                                 accent = activePalette.accent,
                                 isPlaying = isPlaying,
-                                modifier = Modifier.fillMaxWidth().widthIn(max = 344.dp).aspectRatio(1f)
+                                modifier = Modifier.fillMaxWidth().widthIn(max = 176.dp).heightIn(max = 176.dp).aspectRatio(1f)
                             )
                         } else {
                             AuroraPlayerArtwork(
@@ -1645,74 +1649,18 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             )
                         }
 
-                        if (currentSong != null) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth()
-                                    .background(Color(0xFF151619), RoundedCornerShape(8.dp))
-                                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("LYRICS", color = activePalette.accent, style = MaterialTheme.typography.labelSmall)
-                                    Spacer(Modifier.weight(1f))
-                                    TextButton(
-                                        onClick = { lyricsPicker.launch(arrayOf("text/*", "application/xml", "application/ttml+xml")) },
-                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
-                                    ) { Text("LOAD", color = activePalette.accent, style = MaterialTheme.typography.labelSmall) }
-                                    TextButton(
-                                        onClick = {
-                                            lyricOffsetMs = (lyricOffsetMs + 250L).coerceIn(-10_000L, 10_000L)
-                                            preferences.edit().putLong("lyrics_offset_ms", lyricOffsetMs).apply()
-                                        },
-                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
-                                    ) { Text("+0.25s", color = Muted, style = MaterialTheme.typography.labelSmall) }
-                                    TextButton(
-                                        onClick = {
-                                            lyricOffsetMs = (lyricOffsetMs - 250L).coerceIn(-10_000L, 10_000L)
-                                            preferences.edit().putLong("lyrics_offset_ms", lyricOffsetMs).apply()
-                                        },
-                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
-                                    ) { Text("−0.25s", color = Muted, style = MaterialTheme.typography.labelSmall) }
-                                }
-                                if (embeddedLyrics.isNotEmpty()) {
-                                    Text(
-                                        text = androidx.compose.ui.text.buildAnnotatedString {
-                                            val lyric = embeddedLyrics.getOrNull(activeLyricIndex)
-                                            val words = lyric?.words.orEmpty()
-                                            if (words.isEmpty()) {
-                                                append(lyric?.text ?: "♪")
-                                            } else {
-                                                val activeWord = words.indexOfLast { it.startMs <= position }
-                                                words.forEachIndexed { index, word ->
-                                                    if (index > 0) append(" ")
-                                                    if (index == activeWord) {
-                                                        withStyle(
-                                                            androidx.compose.ui.text.SpanStyle(
-                                                                color = activePalette.accent,
-                                                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                                                            )
-                                                        ) { append(word.text) }
-                                                    } else append(word.text)
-                                                }
-                                            }
-                                        },
-                                        modifier = Modifier.clickable {
-                                            embeddedLyrics.getOrNull(activeLyricIndex)?.let { player.seekTo(it.startMs) }
-                                        },
-                                        color = Color.White,
-                                        style = MaterialTheme.typography.titleMedium
-                                    )
-                                    embeddedLyrics.getOrNull(activeLyricIndex + 1)?.let { next ->
-                                        Text(next.text, color = Muted, style = MaterialTheme.typography.bodySmall)
-                                    }
-                                } else {
-                                    Text(unsyncedLyrics.orEmpty(), color = Color.White, style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
+                        if (embeddedLyrics.isNotEmpty() || !unsyncedLyrics.isNullOrBlank()) {
+                            Text(
+                                embeddedLyrics.getOrNull(activeLyricIndex)?.text ?: unsyncedLyrics.orEmpty(),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                                color = Color.White.copy(alpha = 0.82f),
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
 
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(6.dp))
 
                         Text(
                             audioTechnicalInfo ?: "LOCAL AUDIO",
@@ -1772,7 +1720,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(6.dp))
 
                         OpenWalkmanSeekTimeline(
                             positionFraction = sliderPosition,
@@ -1792,7 +1740,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             onQueueClick = { showQueue = true; showAudioStudio = false }
                         )
 
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(6.dp))
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
