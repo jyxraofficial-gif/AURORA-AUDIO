@@ -233,6 +233,27 @@ object DopV11 {
 
     data class Frame(val left: Int, val right: Int, val marker: Int)
 
+    /**
+     * Stateful block packer. Marker alternation is maintained across calls and reset only
+     * when a new DoP stream is explicitly started. This does not itself select a USB route.
+     */
+    class StreamPacker(initialMarker: Int = MARKER_A) {
+        private var marker = initialMarker.also {
+            require(it == MARKER_A || it == MARKER_B)
+        }
+
+        fun pack(leftDsdWord: Int, rightDsdWord: Int): Frame {
+            val result = DopV11.pack(leftDsdWord, rightDsdWord, marker)
+            marker = nextMarker(marker)
+            return result
+        }
+
+        fun reset(initialMarker: Int = MARKER_A) {
+            require(initialMarker == MARKER_A || initialMarker == MARKER_B)
+            marker = initialMarker
+        }
+    }
+
     fun pack(
         leftDsdWord: Int,
         rightDsdWord: Int,

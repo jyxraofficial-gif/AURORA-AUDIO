@@ -8,15 +8,9 @@ import java.nio.file.Files
 class DsdPcmPipelineTest {
     @Test
     fun decimatorConvertsConstantDsdDensityToPositivePcm() {
-        val decimator = DsdPcmDecimator(
-            dsdRate = 2_822_400,
-            channels = 1,
-            targetRate = 352_800
-        )
+        val decimator = DsdPcmDecimator(2_822_400, 1, 352_800)
         var latest: FloatArray? = null
-        repeat(8 * 400) {
-            latest = decimator.processFrame(floatArrayOf(1f)) ?: latest
-        }
+        repeat(8 * 400) { latest = decimator.processFrame(floatArrayOf(1f)) ?: latest }
         assertNotNull(latest)
         assertTrue("All-one DSD stream should approach positive full scale", latest!![0] > 0.9f)
         assertEquals(400L, decimator.outputFrames())
@@ -24,15 +18,9 @@ class DsdPcmPipelineTest {
 
     @Test
     fun decimatorPreservesStereoChannelSeparation() {
-        val decimator = DsdPcmDecimator(
-            dsdRate = 2_822_400,
-            channels = 2,
-            targetRate = 352_800
-        )
+        val decimator = DsdPcmDecimator(2_822_400, 2, 352_800)
         var latest: FloatArray? = null
-        repeat(8 * 400) {
-            latest = decimator.processFrame(floatArrayOf(1f, -1f)) ?: latest
-        }
+        repeat(8 * 400) { latest = decimator.processFrame(floatArrayOf(1f, -1f)) ?: latest }
         assertNotNull(latest)
         assertTrue(latest!![0] > 0.9f)
         assertTrue(latest!![1] < -0.9f)
@@ -48,66 +36,88 @@ class DsdPcmPipelineTest {
     }
 
     @Test
+    fun dopStreamPackerAlternatesAcrossCallsAndCanBeReset() {
+        val packer = DopV11.StreamPacker()
+        assertEquals(DopV11.MARKER_A, packer.pack(0x1234, 0xABCD).marker)
+        assertEquals(DopV11.MARKER_B, packer.pack(0x1234, 0xABCD).marker)
+        assertEquals(DopV11.MARKER_A, packer.pack(0x1234, 0xABCD).marker)
+        packer.reset(DopV11.MARKER_B)
+        assertEquals(DopV11.MARKER_B, packer.pack(0x1234, 0xABCD).marker)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun dopStreamPackerRejectsInvalidInitialMarker() {
+        DopV11.StreamPacker(0x00)
+    }
+
+    @Test
+    fun decimatorResetRestartsFramePhaseAndClearsFilterHistory() {
+        val decimator = DsdPcmDecimator(2_822_400, 1, 352_800)
+        val output = FloatArray(1)
+        repeat(7) { assertFalse(decimator.processFrameInto(floatArrayOf(1f), output)) }
+        assertEquals(0L, decimator.outputFrames())
+        decimator.reset()
+        assertEquals(0L, decimator.inputFrames())
+        assertEquals(0L, decimator.outputFrames())
+        repeat(7) { assertFalse(decimator.processFrameInto(floatArrayOf(-1f), output)) }
+        assertTrue(decimator.processFrameInto(floatArrayOf(-1f), output))
+        assertTrue(output[0].isFinite())
+        assertEquals(8L, decimator.inputFrames())
+        assertEquals(1L, decimator.outputFrames())
+    }
+
+    @Test
+    fun decimatorRejectsUnsupportedRateAndInvalidDsdSamples() {
+        assertThrows(IllegalArgumentException::class.java) {
+            DsdPcmDecimator(3_000_000, 2, 352_800)
+        }
+        val decimator = DsdPcmDecimator(2_822_400, 1, 352_800)
+        assertThrows(IllegalArgumentException::class.java) {
+            decimator.processFrame(floatArrayOf(0f))
+        }
+    }
+
+    @Test
+    fun dopPackerRejectsOutOfRangePayloadWords() {
+        assertThrows(IllegalArgumentException::class.java) { DopV11.pack(-1, 0, DopV11.MARKER_A) }
+        assertThrows(IllegalArgumentException::class.java) { DopV11.pack(0, 0x10000, DopV11.MARKER_A) }
+    }
+
+    @Test
     fun dsfReaderUsesLsbFirstAndSupportsSeeking() {
         val path = Files.createTempFile("aurora-dsd", ".bin")
         try {
             RandomAccessFile(path.toFile(), "rw").use { file ->
                 file.write(byteArrayOf(0x01, 0x02))
-                val header = DsdFileHeader(
-                    DsdFileHeader.Container.DSF,
-                    2_822_400,
-                    1,
-                    16,
-                    0,
-                    4096,
-                    true,
-                    null
-                )
+                val header = DsdFileHeader(DsdFileHeader.Container.DSF, 2_822_400, 1, 16, 0, 4096, true, null)
                 val reader = RawDsdReader(file, header)
-                val first = reader.readFrame()!!
-                assertEquals(1f, first[0], 0f)
+                assertEquals(1f, reader.readFrame()!![0], 0f)
                 assertEquals(-1f, reader.readFrame()!![0], 0f)
                 reader.seek(8)
                 assertEquals(-1f, reader.readFrame()!![0], 0f)
                 reader.seek(9)
                 assertEquals(1f, reader.readFrame()!![0], 0f)
             }
-        } finally {
-            Files.deleteIfExists(path)
-        }
+        } finally { Files.deleteIfExists(path) }
     }
+
     @Test
     fun dsfParserAcceptsValidMinimalContainer() {
         val path = Files.createTempFile("velora-valid", ".dsf")
         try {
             RandomAccessFile(path.toFile(), "rw").use { file ->
-                writeAscii(file, "DSD ")
-                writeLongLe(file, 28L)
-                writeLongLe(file, 92L + 4096L)
-                writeLongLe(file, 0L)
-                writeAscii(file, "fmt ")
-                writeLongLe(file, 52L)
-                writeIntLe(file, 1)
-                writeIntLe(file, 0)
-                writeIntLe(file, 1)
-                writeIntLe(file, 1)
-                writeIntLe(file, 2_822_400)
-                writeIntLe(file, 1)
-                writeLongLe(file, 8L)
-                writeIntLe(file, 4096)
-                writeIntLe(file, 0)
-                writeAscii(file, "data")
-                writeLongLe(file, 12L + 4096L)
-                file.write(ByteArray(4096))
+                writeAscii(file, "DSD "); writeLongLe(file, 28L); writeLongLe(file, 92L + 4096L); writeLongLe(file, 0L)
+                writeAscii(file, "fmt "); writeLongLe(file, 52L)
+                writeIntLe(file, 1); writeIntLe(file, 0); writeIntLe(file, 1); writeIntLe(file, 1)
+                writeIntLe(file, 2_822_400); writeIntLe(file, 1); writeLongLe(file, 8L); writeIntLe(file, 4096); writeIntLe(file, 0)
+                writeAscii(file, "data"); writeLongLe(file, 12L + 4096L); file.write(ByteArray(4096))
                 val header = DsdFileHeader.parse(file)
                 assertNotNull(header)
                 assertEquals(DsdFileHeader.Container.DSF, header!!.container)
                 assertEquals(8L, header.sampleCountPerChannel)
                 assertEquals(92L, header.dataOffset)
             }
-        } finally {
-            Files.deleteIfExists(path)
-        }
+        } finally { Files.deleteIfExists(path) }
     }
 
     @Test
@@ -115,29 +125,14 @@ class DsdPcmPipelineTest {
         val path = Files.createTempFile("velora-overflow", ".dsf")
         try {
             RandomAccessFile(path.toFile(), "rw").use { file ->
-                writeAscii(file, "DSD ")
-                writeLongLe(file, 28L)
-                writeLongLe(file, 92L + 4096L)
-                writeLongLe(file, 0L)
-                writeAscii(file, "fmt ")
-                writeLongLe(file, 52L)
-                writeIntLe(file, 1)
-                writeIntLe(file, 0)
-                writeIntLe(file, 1)
-                writeIntLe(file, 1)
-                writeIntLe(file, 2_822_400)
-                writeIntLe(file, 1)
-                writeLongLe(file, Long.MAX_VALUE)
-                writeIntLe(file, 4096)
-                writeIntLe(file, 0)
-                writeAscii(file, "data")
-                writeLongLe(file, 12L + 4096L)
-                file.write(ByteArray(4096))
+                writeAscii(file, "DSD "); writeLongLe(file, 28L); writeLongLe(file, 92L + 4096L); writeLongLe(file, 0L)
+                writeAscii(file, "fmt "); writeLongLe(file, 52L)
+                writeIntLe(file, 1); writeIntLe(file, 0); writeIntLe(file, 1); writeIntLe(file, 1)
+                writeIntLe(file, 2_822_400); writeIntLe(file, 1); writeLongLe(file, Long.MAX_VALUE); writeIntLe(file, 4096); writeIntLe(file, 0)
+                writeAscii(file, "data"); writeLongLe(file, 12L + 4096L); file.write(ByteArray(4096))
                 assertNull(DsdFileHeader.parse(file))
             }
-        } finally {
-            Files.deleteIfExists(path)
-        }
+        } finally { Files.deleteIfExists(path) }
     }
 
     @Test
@@ -145,22 +140,11 @@ class DsdPcmPipelineTest {
         val path = Files.createTempFile("velora-valid", ".dff")
         try {
             RandomAccessFile(path.toFile(), "rw").use { file ->
-                writeAscii(file, "FRM8")
-                writeLongBe(file, 64L)
-                writeAscii(file, "DSD ")
-                writeAscii(file, "PROP")
-                writeLongBe(file, 34L)
-                writeAscii(file, "SND ")
-                writeAscii(file, "FS  ")
-                writeLongBe(file, 4L)
-                file.writeInt(2_822_400)
-                writeAscii(file, "CHNL")
-                writeLongBe(file, 2L)
-                file.writeShort(1)
-                writeAscii(file, "DSD ")
-                writeLongBe(file, 1L)
-                file.write(0xA5)
-                file.write(0)
+                writeAscii(file, "FRM8"); writeLongBe(file, 64L); writeAscii(file, "DSD ")
+                writeAscii(file, "PROP"); writeLongBe(file, 34L); writeAscii(file, "SND ")
+                writeAscii(file, "FS  "); writeLongBe(file, 4L); file.writeInt(2_822_400)
+                writeAscii(file, "CHNL"); writeLongBe(file, 2L); file.writeShort(1)
+                writeAscii(file, "DSD "); writeLongBe(file, 1L); file.write(0xA5); file.write(0)
                 val header = DsdFileHeader.parse(file)
                 assertNotNull(header)
                 assertEquals(DsdFileHeader.Container.DFF, header!!.container)
@@ -168,9 +152,7 @@ class DsdPcmPipelineTest {
                 assertEquals(1, header.channels)
                 assertEquals(74L, header.dataOffset)
             }
-        } finally {
-            Files.deleteIfExists(path)
-        }
+        } finally { Files.deleteIfExists(path) }
     }
 
     @Test
@@ -178,35 +160,12 @@ class DsdPcmPipelineTest {
         val path = Files.createTempFile("velora-form-boundary", ".dff")
         try {
             RandomAccessFile(path.toFile(), "rw").use { file ->
-                writeAscii(file, "FRM8")
-                writeLongBe(file, 4L)
-                writeAscii(file, "DSD ")
-                writeAscii(file, "DSD ")
-                writeLongBe(file, 1L)
-                file.write(0)
+                writeAscii(file, "FRM8"); writeLongBe(file, 4L); writeAscii(file, "DSD ")
+                writeAscii(file, "DSD "); writeLongBe(file, 1L); file.write(0)
                 assertNull(DsdFileHeader.parse(file))
             }
-        } finally {
-            Files.deleteIfExists(path)
-        }
+        } finally { Files.deleteIfExists(path) }
     }
-
-    private fun writeAscii(file: RandomAccessFile, value: String) {
-        file.write(value.toByteArray(Charsets.US_ASCII))
-    }
-
-    private fun writeLongLe(file: RandomAccessFile, value: Long) {
-        file.writeLong(java.lang.Long.reverseBytes(value))
-    }
-
-    private fun writeLongBe(file: RandomAccessFile, value: Long) {
-        file.writeLong(value)
-    }
-
-    private fun writeIntLe(file: RandomAccessFile, value: Int) {
-        file.writeInt(Integer.reverseBytes(value))
-    }
-
 
     @Test
     fun dsdReaderReadsInterleavedBlocksIntoCallerOwnedBuffer() {
@@ -214,26 +173,18 @@ class DsdPcmPipelineTest {
         try {
             RandomAccessFile(path.toFile(), "rw").use { file ->
                 file.write(byteArrayOf(0x80.toByte(), 0x40, 0x01, 0x02))
-                val header = DsdFileHeader(
-                    DsdFileHeader.Container.DFF, 2_822_400, 2, 16, 0, 4, false, null
-                )
+                val header = DsdFileHeader(DsdFileHeader.Container.DFF, 2_822_400, 2, 16, 0, 4, false, null)
                 val reader = RawDsdReader(file, header)
                 val output = FloatArray(32)
                 assertEquals(16, reader.readFramesInto(output, 16))
-                assertArrayEquals(
-                    floatArrayOf(
-                        1f, -1f, -1f, 1f, -1f, -1f, -1f, -1f,
-                        -1f, -1f, -1f, -1f, -1f, -1f, -1f, -1f,
-                        -1f, -1f, -1f, -1f, -1f, -1f, -1f, -1f,
-                        -1f, -1f, -1f, -1f, -1f, 1f, 1f, -1f
-                    ),
-                    output,
-                    0f
-                )
+                assertArrayEquals(floatArrayOf(
+                    1f, -1f, -1f, 1f, -1f, -1f, -1f, -1f,
+                    -1f, -1f, -1f, -1f, -1f, -1f, -1f, -1f,
+                    -1f, -1f, -1f, -1f, -1f, -1f, -1f, -1f,
+                    -1f, -1f, -1f, -1f, -1f, 1f, 1f, -1f
+                ), output, 0f)
             }
-        } finally {
-            Files.deleteIfExists(path)
-        }
+        } finally { Files.deleteIfExists(path) }
     }
 
     @Test
@@ -247,19 +198,15 @@ class DsdPcmPipelineTest {
         val expected = ArrayList<Float>()
         val inFrame = FloatArray(2)
         repeat(input.size / 2) { frame ->
-            inFrame[0] = input[frame * 2]
-            inFrame[1] = input[frame * 2 + 1]
+            inFrame[0] = input[frame * 2]; inFrame[1] = input[frame * 2 + 1]
             frameApi.processFrame(inFrame)?.forEach(expected::add)
         }
-
         val blockApi = DsdPcmDecimator(2_822_400, 2, 352_800)
         val output = FloatArray(expected.size + 4) { 9f }
         val produced = blockApi.processFrames(input, input.size / 2, output, 2)
         assertEquals(expected.size / 2, produced)
-        assertEquals(9f, output[0], 0f)
-        assertEquals(9f, output[1], 0f)
-        assertEquals(9f, output[2], 0f)
-        assertEquals(9f, output[3], 0f)
+        assertEquals(9f, output[0], 0f); assertEquals(9f, output[1], 0f)
+        assertEquals(9f, output[2], 0f); assertEquals(9f, output[3], 0f)
         assertArrayEquals(expected.toFloatArray(), output.copyOfRange(4, 4 + expected.size), 0f)
         assertEquals(frameApi.outputFrames(), blockApi.outputFrames())
     }
@@ -274,8 +221,12 @@ class DsdPcmPipelineTest {
         assertTrue(decimator.processFrameInto(input, output, 1))
         assertTrue(output[1].isFinite())
         repeat(399 * 8) { decimator.processFrameInto(input, output, 1) }
-        assertTrue("Steady all-one DSD should approach positive full scale", output[1] > 0.9f)
+        assertTrue(output[1] > 0.9f)
         assertEquals(7f, output[0], 0f)
     }
 
+    private fun writeAscii(file: RandomAccessFile, value: String) { file.write(value.toByteArray(Charsets.US_ASCII)) }
+    private fun writeLongLe(file: RandomAccessFile, value: Long) { file.writeLong(java.lang.Long.reverseBytes(value)) }
+    private fun writeLongBe(file: RandomAccessFile, value: Long) { file.writeLong(value) }
+    private fun writeIntLe(file: RandomAccessFile, value: Int) { file.writeInt(Integer.reverseBytes(value)) }
 }

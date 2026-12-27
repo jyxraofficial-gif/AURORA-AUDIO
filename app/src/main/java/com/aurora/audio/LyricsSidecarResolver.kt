@@ -73,7 +73,7 @@ internal object LyricsSidecarResolver {
                 resolver.query(
                     collection,
                     arrayOf(MediaStore.MediaColumns._ID),
-                    "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} = ?",
+                    "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND LOWER(${MediaStore.MediaColumns.DISPLAY_NAME}) = ?",
                     arrayOf(source.second, name),
                     null
                 )?.use { cursor ->
@@ -91,6 +91,6 @@ internal object LyricsSidecarResolver {
     private fun candidates(displayName: String): List<String> {
         val stem = displayName.substringBeforeLast('.', displayName).trim()
         if (stem.isEmpty()) return emptyList()
-        return extensions.map { "$stem.$it".lowercase() }
+        return extensions.map { "${stem}.$it".lowercase() }
     }
 }
