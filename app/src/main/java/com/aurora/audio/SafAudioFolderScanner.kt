@@ -42,7 +42,7 @@ internal object SafAudioFolderScanner {
                 resolver.query(childrenUri, projection, null, null, null)
             }.getOrNull() ?: return
 
-            runCatching {
+            try {
                 rows.use { cursor ->
                     val idColumn = cursor.getColumnIndex(Document.COLUMN_DOCUMENT_ID)
                     val nameColumn = cursor.getColumnIndex(Document.COLUMN_DISPLAY_NAME)
@@ -72,6 +72,8 @@ internal object SafAudioFolderScanner {
                         if (results.size >= MAX_TRACKS) break
                     }
                 }
+            } catch (_: Exception) {
+                // Some document providers fail mid-cursor; keep tracks already discovered.
             }
         }
 
