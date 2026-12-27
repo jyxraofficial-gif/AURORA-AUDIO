@@ -47,7 +47,7 @@ class ReplayGainMetadataTest {
             albumPeak = 0.5f
         )
         // +6 dB requests about 1.995x, but the album peak ceiling is 2x.
-        assertEquals(kotlin.math.pow(10.0, 6.0 / 20.0).toFloat(),
+        assertEquals(Math.pow(10.0, 6.0 / 20.0).toFloat(),
             metadata.linearGain(ReplayGainMode.ALBUM), 0.0001f)
     }
 
@@ -58,11 +58,11 @@ class ReplayGainMetadataTest {
 
     @Test fun peakProtectionCanBeDisabledAndNegativeGainIsPreserved() {
         val metadata = ReplayGainMetadata(trackGainDb = 12f, trackPeak = 0.25f)
-        assertEquals(10.0.pow(12.0 / 20.0).toFloat(),
+        assertEquals(Math.pow(10.0, 12.0 / 20.0).toFloat(),
             metadata.linearGain(ReplayGainMode.TRACK, peakProtection = false), 0.0001f)
 
         val attenuated = ReplayGainMetadata(trackGainDb = -12f)
-        assertEquals(10.0.pow(-12.0 / 20.0).toFloat(),
+        assertEquals(Math.pow(10.0, -12.0 / 20.0).toFloat(),
             attenuated.linearGain(ReplayGainMode.TRACK), 0.0001f)
     }
 
