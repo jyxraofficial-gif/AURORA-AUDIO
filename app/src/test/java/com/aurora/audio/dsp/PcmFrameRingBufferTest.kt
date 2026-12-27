@@ -37,10 +37,10 @@ class PcmFrameRingBufferTest {
 
     @Test fun supportsNonZeroArrayOffsets() {
         val ring = PcmFrameRingBuffer(3, 2)
-        assertEquals(2, ring.write(floatArrayOf(99f, 1f, 2f, 3f, 4f, 99f), 1, 2))
+        assertEquals(2, ring.write(floatArrayOf(99f, 99f, 2f, 3f, 4f, 5f), 1, 2))
         val output = FloatArray(6) { -1f }
         assertEquals(2, ring.read(output, 1, 2))
-        assertArrayEquals(floatArrayOf(-1f, -1f, 2f, 3f, 4f, -1f), output, 0f)
+        assertArrayEquals(floatArrayOf(-1f, -1f, 2f, 3f, 4f, 5f), output, 0f)
     }
 
     @Test fun clearResetsCapacityAndCounters() {
