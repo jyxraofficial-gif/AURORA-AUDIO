@@ -80,7 +80,9 @@ data class Song(
     val artist: String,
     val album: String,
     val uri: String,
-    val artworkUri: String? = null
+    val artworkUri: String? = null,
+    val genre: String? = null,
+    val sampleRateHz: Int? = null
 )
 
 data class Playlist(
@@ -95,8 +97,23 @@ private fun MediaItem.toSong(): Song {
         artist = metadata.artist?.toString()?.takeIf { it.isNotBlank() } ?: "Unknown artist",
         album = metadata.albumTitle?.toString()?.takeIf { it.isNotBlank() } ?: "Unknown album",
         uri = localConfiguration?.uri?.toString() ?: mediaId,
-        artworkUri = metadata.artworkUri?.toString()
+        artworkUri = metadata.artworkUri?.toString(),
+        genre = metadata.genre?.toString()?.takeIf { it.isNotBlank() }
     )
+}
+
+private fun readSourceSampleRateHz(context: Context, uri: Uri): Int? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(context, uri)
+        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)
+            ?.toIntOrNull()?.takeIf { it > 0 }
+    } catch (_: Exception) {
+        null
+    } finally {
+        runCatching { retriever.release() }
+    }
 }
 
 private fun Song.toMediaItem(): MediaItem = MediaItem.Builder()
@@ -639,6 +656,31 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
 
             songs = withContext(Dispatchers.IO) {
                 val result = mutableListOf<Song>()
+                val genreByAudioId = mutableMapOf<Long, String>()
+                val genresUri = MediaStore.Audio.Genres.getContentUri("external")
+                context.contentResolver.query(
+                    genresUri,
+                    arrayOf(MediaStore.Audio.Genres._ID, MediaStore.Audio.Genres.NAME),
+                    null, null, null
+                )?.use { genreCursor ->
+                    val genreIdColumn = genreCursor.getColumnIndexOrThrow(MediaStore.Audio.Genres._ID)
+                    val genreNameColumn = genreCursor.getColumnIndexOrThrow(MediaStore.Audio.Genres.NAME)
+                    while (genreCursor.moveToNext()) {
+                        val genreId = genreCursor.getLong(genreIdColumn)
+                        val genreName = genreCursor.getString(genreNameColumn)?.takeIf { it.isNotBlank() } ?: continue
+                        val membersUri = MediaStore.Audio.Genres.Members.getContentUri("external", genreId)
+                        context.contentResolver.query(
+                            membersUri, arrayOf(MediaStore.Audio.Genres.Members.AUDIO_ID), null, null, null
+                        )?.use { memberCursor ->
+                            val audioIdColumn = memberCursor.getColumnIndexOrThrow(MediaStore.Audio.Genres.Members.AUDIO_ID)
+                            while (memberCursor.moveToNext()) {
+                                val audioId = memberCursor.getLong(audioIdColumn)
+                                val previous = genreByAudioId[audioId]
+                                genreByAudioId[audioId] = if (previous == null) genreName else "$previous / $genreName"
+                            }
+                        }
+                    }
+                }
 
                 val projection = arrayOf(
                     MediaStore.Audio.Media.TITLE,
@@ -688,6 +730,12 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             )
                         ) continue
 
+                        val audioId = cursor.getLong(idColumn)
+                        val songUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, audioId)
+                        val songUriString = songUri.toString()
+                        val sourceSampleRate = if (LibraryCollections.collection(songUriString) == AudioCollection.LOSSLESS) {
+                            readSourceSampleRateHz(context, songUri)
+                        } else null
                         result.add(
                             Song(
                                 title = cursor.getString(titleColumn)
@@ -696,11 +744,10 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                     ?: "Unknown artist",
                                 album = cursor.getString(albumColumn)
                                     ?: "Unknown album",
-                                uri = ContentUris.withAppendedId(
-                                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                                    cursor.getLong(idColumn)
-                                ).toString(),
-                                artworkUri = "content://media/external/audio/albumart/${cursor.getLong(albumIdColumn)}"
+                                uri = songUriString,
+                                artworkUri = "content://media/external/audio/albumart/${cursor.getLong(albumIdColumn)}",
+                                genre = genreByAudioId[audioId],
+                                sampleRateHz = sourceSampleRate
                             )
                         )
                     }
@@ -2008,20 +2055,20 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                     } else {
                         val filteredSongs = songs.withIndex().filter { (_, song) ->
                             (
-                                LibrarySearch.matches(searchQuery, song.title, song.artist, song.album)
+                                LibrarySearch.matches(searchQuery, song.title, song.artist, song.album, song.genre.orEmpty())
                             ) && (
                                 libraryTab != "Favourites" ||
                                 song.uri in favouriteSongs
                             ) && (
                                 libraryTab != "Lossless" ||
-                                    LibraryCollections.collection(song.uri) == AudioCollection.LOSSLESS ||
-                                    LibraryCollections.collection(song.uri) == AudioCollection.HI_RES
+                                    LibraryCollections.collection(song.uri, song.sampleRateHz) == AudioCollection.LOSSLESS ||
+                                    LibraryCollections.collection(song.uri, song.sampleRateHz) == AudioCollection.HI_RES
                             ) && (
                                 libraryTab != "DSD" ||
-                                    LibraryCollections.collection(song.uri) == AudioCollection.DSD
+                                    LibraryCollections.collection(song.uri, song.sampleRateHz) == AudioCollection.DSD
                             ) && (
                                 libraryTab != "Compressed" ||
-                                    LibraryCollections.collection(song.uri) == AudioCollection.COMPRESSED
+                                    LibraryCollections.collection(song.uri, song.sampleRateHz) == AudioCollection.COMPRESSED
                             )
                         }
 
@@ -2040,7 +2087,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                         Spacer(Modifier.height(12.dp))
 
                         WalkmanCategorySelector(
-                            categories = listOf("Songs", "Albums", "Artists", "Favourites", "Playlists", "Lossless", "DSD", "Compressed"),
+                            categories = listOf("Songs", "Albums", "Artists", "Genres", "Favourites", "Playlists", "Lossless", "DSD", "Compressed"),
                             selected = libraryTab,
                             accent = activePalette.accent,
                             onSelect = { tab ->
@@ -2061,6 +2108,10 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                 selectedLibraryGroup == null ||
                                     it.value.artist == selectedLibraryGroup
                             }
+                            "Genres" -> filteredSongs.filter {
+                                selectedLibraryGroup == null ||
+                                    LibraryCollections.genreKey(it.value.genre) == selectedLibraryGroup
+                            }
                             "Playlists" -> emptyList()
                             else -> filteredSongs
                         }
@@ -2070,6 +2121,8 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                 .filter { it.isNotBlank() }.distinct().sorted()
                             "Artists" -> filteredSongs.map { it.value.artist }
                                 .filter { it.isNotBlank() }.distinct().sorted()
+                            "Genres" -> filteredSongs.map { LibraryCollections.genreKey(it.value.genre) }
+                                .distinct().sorted()
                             else -> emptyList()
                         }
 
@@ -2224,23 +2277,29 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                         HorizontalDivider(color = activePalette.panel.copy(alpha = 0.72f))
                                     }
                                 }
-                            } else if ((libraryTab == "Albums" || libraryTab == "Artists") && selectedLibraryGroup == null) {
+                            } else if ((libraryTab == "Albums" || libraryTab == "Artists" || libraryTab == "Genres") && selectedLibraryGroup == null) {
                                 itemsIndexed(libraryGroups) { _, group ->
                                     val groupSong = filteredSongs.firstOrNull { indexed ->
-                                        if (libraryTab == "Albums") indexed.value.album == group
-                                        else indexed.value.artist == group
+                                        when (libraryTab) {
+                                            "Albums" -> indexed.value.album == group
+                                            "Artists" -> indexed.value.artist == group
+                                            else -> LibraryCollections.genreKey(indexed.value.genre) == group
+                                        }
                                     }?.value
                                     val groupArtwork = rememberAlbumArtwork(groupSong?.uri, groupSong?.artworkUri)
                                     val trackCount = filteredSongs.count { indexed ->
-                                        if (libraryTab == "Albums") indexed.value.album == group
-                                        else indexed.value.artist == group
+                                        when (libraryTab) {
+                                            "Albums" -> indexed.value.album == group
+                                            "Artists" -> indexed.value.artist == group
+                                            else -> LibraryCollections.genreKey(indexed.value.genre) == group
+                                        }
                                     }
                                     WalkmanCollectionRow(
                                         title = group,
-                                        subtitle = "${trackCount} ${if (trackCount == 1) "TRACK" else "TRACKS"}  ·  ${if (libraryTab == "Albums") "ALBUM" else "ARTIST"}",
+                                        subtitle = "${trackCount} ${if (trackCount == 1) "TRACK" else "TRACKS"}  ·  ${when (libraryTab) { "Albums" -> "ALBUM"; "Artists" -> "ARTIST"; else -> "GENRE" }}",
                                         artwork = groupArtwork,
                                         accent = activePalette.accent,
-                                        glyph = if (libraryTab == "Albums") "♫" else group.take(1).uppercase(),
+                                        glyph = if (libraryTab == "Artists") group.take(1).uppercase() else "♫",
                                         circularArtwork = libraryTab == "Artists",
                                         onClick = { selectedLibraryGroup = group }
                                     )
