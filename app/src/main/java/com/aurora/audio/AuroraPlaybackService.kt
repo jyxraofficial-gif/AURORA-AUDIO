@@ -358,6 +358,16 @@ class AuroraPlaybackService : MediaSessionService() {
                     refreshHomeScreenWidgets()
                 }
 
+                override fun onPositionDiscontinuity(
+                    oldPosition: Player.PositionInfo,
+                    newPosition: Player.PositionInfo,
+                    reason: Int
+                ) {
+                    // Checkpoint seeks and automatic discontinuities immediately. The
+                    // periodic save remains as a fallback for uninterrupted playback.
+                    persistPlaybackQueue()
+                }
+
                 override fun onTimelineChanged(
                     timeline: androidx.media3.common.Timeline,
                     reason: Int
