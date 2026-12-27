@@ -6,6 +6,8 @@ import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.MediaStore
 import java.util.Locale
+import java.io.InputStreamReader
+import com.aurora.audio.metadata.BoundedTextReader
 
 /**
  * Finds adjacent offline lyric files for a selected audio document.
@@ -14,6 +16,17 @@ import java.util.Locale
  * outside the user's persisted tree grant or performs network access.
  */
 internal object LyricsSidecarResolver {
+    private const val MAX_LYRIC_CHARS = 2 * 1024 * 1024
+
+    /** Stream lyric text under a hard cap; oversized documents are rejected, not truncated. */
+    fun readText(context: Context, uri: Uri): String? = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            InputStreamReader(input, Charsets.UTF_8).use { reader ->
+                BoundedTextReader.read(reader, MAX_LYRIC_CHARS)
+            }
+        }
+    }.getOrNull()
+
     private const val MAX_DIRECTORY_ENTRIES = 20_000
     private val extensions = listOf("lrc", "ttml", "xml", "txt")
 

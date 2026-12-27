@@ -417,6 +417,12 @@ class AuroraPlaybackService : MediaSessionService() {
         return mediaSession
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Checkpoint the active queue before Android detaches the task from Recents.
+        persistPlaybackQueue()
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         queueSaveHandler.removeCallbacks(queueSaveRunnable)
         queueSaveHandler.removeCallbacks(stablePlaybackRunnable)
