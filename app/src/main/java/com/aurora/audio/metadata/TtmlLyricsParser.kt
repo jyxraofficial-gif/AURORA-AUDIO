@@ -18,7 +18,7 @@ object TtmlLyricsParser {
     private data class Segment(val startMs: Long?, val endMs: Long?, val text: String)
 
     private val clockTime = Regex("""^(?:(\d+):)?(\d{1,2}):(\d{1,2})(?:[.,](\d+))?$""")
-    private val frameClockTime = Regex("""^(?:(\d+):)?(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?$""")
+    private val frameClockTime = Regex("""^(\d+):(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?$""")
     private val offsetTime = Regex("""^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(h|m|s|ms|f|t)$""", RegexOption.IGNORE_CASE)
 
     fun parse(content: String, additionalOffsetMs: Long = 0L): List<TimedLyricLine> {
