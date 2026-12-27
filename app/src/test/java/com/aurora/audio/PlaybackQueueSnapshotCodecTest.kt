@@ -69,4 +69,25 @@ class PlaybackQueueSnapshotCodecTest {
     @Test fun trackWithoutUriIsRejected() {
         assertNull(PlaybackQueueSnapshotCodec.decode("""{"version":1,"tracks":[{"title":"Missing URI"}]}"""))
     }
+
+    @Test fun encodingLargeQueueStaysWithinDecodeLimitAndRemainsRestorable() {
+        val largeTracks = (0 until 10_000).map { index ->
+            PersistedTrack(
+                "id-$index",
+                "content://music/" + "u".repeat(1_900) + index,
+                "T".repeat(500),
+                "Artist",
+                "Album",
+                null
+            )
+        }
+        val encoded = PlaybackQueueSnapshotCodec.encode(
+            PlaybackQueueSnapshot(largeTracks, largeTracks.lastIndex, 9_000L, false, 0)
+        )
+        val decoded = PlaybackQueueSnapshotCodec.decode(encoded)
+        assertTrue(encoded.length <= 8_000_000)
+        assertNotNull(decoded)
+        assertTrue(decoded!!.tracks.size < largeTracks.size)
+        assertEquals(decoded.tracks.lastIndex, decoded.currentIndex)
+    }
 }
