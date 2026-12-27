@@ -59,4 +59,24 @@ class QueueBookmarkCodecTest {
         val many = (0 until 105).map { bookmark(id = "id-$it", name = "Queue $it") }
         assertEquals(100, QueueBookmarkCodec.decode(QueueBookmarkCodec.encode(many)).size)
     }
+
+    @Test fun encodingLargeBookmarkStaysWithinDecodeLimitAndKeepsNewestEntries() {
+        val largeTracks = (0 until 10_000).map { index ->
+            PersistedTrack(
+                "id-$index",
+                "content://music/" + "u".repeat(1_900) + index,
+                "T".repeat(500),
+                "Artist",
+                "Album",
+                null
+            )
+        }
+        val encoded = QueueBookmarkCodec.encode(
+            listOf(QueueBookmark("large", "Large queue", largeTracks, 9_999, 0, false, 0, 1))
+        )
+        val decoded = QueueBookmarkCodec.decode(encoded).single()
+        assertTrue(encoded.length <= 8_000_000)
+        assertTrue(decoded.tracks.size < largeTracks.size)
+        assertEquals(decoded.tracks.lastIndex, decoded.currentIndex)
+    }
 }

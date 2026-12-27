@@ -42,33 +42,35 @@ internal object SafAudioFolderScanner {
                 resolver.query(childrenUri, projection, null, null, null)
             }.getOrNull() ?: return
 
-            rows.use { cursor ->
-                val idColumn = cursor.getColumnIndex(Document.COLUMN_DOCUMENT_ID)
-                val nameColumn = cursor.getColumnIndex(Document.COLUMN_DISPLAY_NAME)
-                val mimeColumn = cursor.getColumnIndex(Document.COLUMN_MIME_TYPE)
-                if (idColumn < 0 || nameColumn < 0 || mimeColumn < 0) return@use
+            runCatching {
+                rows.use { cursor ->
+                    val idColumn = cursor.getColumnIndex(Document.COLUMN_DOCUMENT_ID)
+                    val nameColumn = cursor.getColumnIndex(Document.COLUMN_DISPLAY_NAME)
+                    val mimeColumn = cursor.getColumnIndex(Document.COLUMN_MIME_TYPE)
+                    if (idColumn < 0 || nameColumn < 0 || mimeColumn < 0) return@use
 
-                while (cursor.moveToNext()) {
-                    if (!budget.visitDocument() || results.size >= MAX_TRACKS) break
-                    val documentId = cursor.getString(idColumn) ?: continue
-                    val name = cursor.getString(nameColumn).orEmpty()
-                    val mime = cursor.getString(mimeColumn).orEmpty()
-                    if (mime == Document.MIME_TYPE_DIR) {
-                        walk(documentId, depth + 1)
-                    } else if (AudioFileEligibility.isPlayableAudio(mime, name)) {
-                        val uri = runCatching {
-                            DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
-                        }.getOrNull() ?: continue
-                        if (results.containsKey(uri.toString())) continue
-                        val metadata = readMetadata(context, uri, name)
-                        results[uri.toString()] = Song(
-                            title = metadata.first,
-                            artist = metadata.second,
-                            album = metadata.third,
-                            uri = uri.toString()
-                        )
+                    while (runCatching { cursor.moveToNext() }.getOrDefault(false)) {
+                        if (!budget.visitDocument() || results.size >= MAX_TRACKS) break
+                        val documentId = runCatching { cursor.getString(idColumn) }.getOrNull() ?: continue
+                        val name = runCatching { cursor.getString(nameColumn) }.getOrNull().orEmpty()
+                        val mime = runCatching { cursor.getString(mimeColumn) }.getOrNull().orEmpty()
+                        if (mime == Document.MIME_TYPE_DIR) {
+                            walk(documentId, depth + 1)
+                        } else if (AudioFileEligibility.isPlayableAudio(mime, name)) {
+                            val uri = runCatching {
+                                DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
+                            }.getOrNull() ?: continue
+                            if (results.containsKey(uri.toString())) continue
+                            val metadata = readMetadata(context, uri, name)
+                            results[uri.toString()] = Song(
+                                title = metadata.first,
+                                artist = metadata.second,
+                                album = metadata.third,
+                                uri = uri.toString()
+                            )
+                        }
+                        if (results.size >= MAX_TRACKS) break
                     }
-                    if (results.size >= MAX_TRACKS) break
                 }
             }
         }

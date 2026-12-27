@@ -24,19 +24,27 @@ internal data class PlaybackQueueSnapshot(
 internal object PlaybackQueueSnapshotCodec {
     private const val MAX_TRACKS = 10_000
     private const val MAX_TEXT = 2_048
+    private const val MAX_ENCODED_CHARS = 8_000_000
+    private const val JSON_OVERHEAD_RESERVE = 512
 
     fun encode(snapshot: PlaybackQueueSnapshot): String {
         val tracks = JSONArray()
+        var encodedTrackChars = 2 // JSON array brackets
         snapshot.tracks.take(MAX_TRACKS).forEach { track ->
-            tracks.put(
-                JSONObject()
-                    .put("mediaId", track.mediaId.take(MAX_TEXT))
-                    .put("uri", track.uri.take(MAX_TEXT))
-                    .put("title", track.title.take(512))
-                    .put("artist", track.artist.take(512))
-                    .put("album", track.album.take(512))
-                    .put("artworkUri", track.artworkUri?.take(MAX_TEXT))
-            )
+            val encoded = JSONObject()
+                .put("mediaId", track.mediaId.take(MAX_TEXT))
+                .put("uri", track.uri.take(MAX_TEXT))
+                .put("title", track.title.take(512))
+                .put("artist", track.artist.take(512))
+                .put("album", track.album.take(512))
+                .put("artworkUri", track.artworkUri?.take(MAX_TEXT))
+            val trackChars = encoded.toString().length
+            val commaChars = if (tracks.length() == 0) 0 else 1
+            if (encodedTrackChars + commaChars + trackChars >
+                MAX_ENCODED_CHARS - JSON_OVERHEAD_RESERVE
+            ) return@forEach
+            tracks.put(encoded)
+            encodedTrackChars += commaChars + trackChars
         }
         return JSONObject()
             .put("version", 2)
@@ -50,13 +58,11 @@ internal object PlaybackQueueSnapshotCodec {
     }
 
     fun decode(json: String?): PlaybackQueueSnapshot? {
-        if (json.isNullOrBlank() || json.length > 8_000_000) return null
+        if (json.isNullOrBlank() || json.length > MAX_ENCODED_CHARS) return null
         return runCatching {
             val root = JSONObject(json)
             val version = root.optInt("version", -1)
             if (version !in 1..2) return null
-            // A snapshot must include its queue cursor and playback position.
-            // Empty queues are valid, but incomplete objects are not restorable.
             if (!root.has("currentIndex") || !root.has("positionMs")) return null
             val array = root.getJSONArray("tracks")
             if (array.length() > MAX_TRACKS) return null

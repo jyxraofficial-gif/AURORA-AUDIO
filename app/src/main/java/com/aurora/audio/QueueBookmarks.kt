@@ -20,35 +20,54 @@ internal object QueueBookmarkCodec {
     private const val MAX_BOOKMARKS = 100
     private const val MAX_TRACKS = 10_000
     private const val MAX_TEXT = 2_048
+    private const val MAX_ENCODED_CHARS = 8_000_000
+    private const val JSON_OVERHEAD_RESERVE = 512
 
     fun encode(items: List<QueueBookmark>): String {
         val array = JSONArray()
-        items.take(MAX_BOOKMARKS).forEach { bookmark ->
+        var encodedItemChars = 2
+        for (bookmark in items.take(MAX_BOOKMARKS)) {
             val tracks = JSONArray()
-            bookmark.tracks.take(MAX_TRACKS).forEach { track ->
-                tracks.put(JSONObject()
+            var encodedTrackChars = 2
+            for (track in bookmark.tracks.take(MAX_TRACKS)) {
+                val encoded = JSONObject()
                     .put("mediaId", track.mediaId.take(MAX_TEXT))
                     .put("uri", track.uri.take(MAX_TEXT))
                     .put("title", track.title.take(512))
                     .put("artist", track.artist.take(512))
                     .put("album", track.album.take(512))
-                    .put("artworkUri", track.artworkUri?.take(MAX_TEXT)))
+                    .put("artworkUri", track.artworkUri?.take(MAX_TEXT))
+                val trackChars = encoded.toString().length
+                val commaChars = if (tracks.length() == 0) 0 else 1
+                if (encodedItemChars + encodedTrackChars + commaChars + trackChars >
+                    MAX_ENCODED_CHARS - JSON_OVERHEAD_RESERVE
+                ) break
+                tracks.put(encoded)
+                encodedTrackChars += commaChars + trackChars
             }
-            array.put(JSONObject()
+            if (tracks.length() == 0) break
+            val encodedBookmark = JSONObject()
                 .put("id", bookmark.id.take(128))
                 .put("name", bookmark.name.take(128))
                 .put("tracks", tracks)
-                .put("currentIndex", bookmark.currentIndex.coerceIn(-1, tracks.length() - 1))
+                .put("currentIndex", bookmark.currentIndex.coerceIn(0, tracks.length() - 1))
                 .put("positionMs", bookmark.positionMs.coerceAtLeast(0))
                 .put("shuffle", bookmark.shuffleEnabled)
-                .put("repeat", bookmark.repeatMode)
-                .put("savedAt", bookmark.savedAtEpochMs.coerceAtLeast(0)))
+                .put("repeat", bookmark.repeatMode.coerceIn(0, 2))
+                .put("savedAt", bookmark.savedAtEpochMs.coerceAtLeast(0))
+            val bookmarkChars = encodedBookmark.toString().length
+            val commaChars = if (array.length() == 0) 0 else 1
+            if (encodedItemChars + commaChars + bookmarkChars >
+                MAX_ENCODED_CHARS - JSON_OVERHEAD_RESERVE
+            ) break
+            array.put(encodedBookmark)
+            encodedItemChars += commaChars + bookmarkChars
         }
         return JSONObject().put("version", VERSION).put("items", array).toString()
     }
 
     fun decode(raw: String?): List<QueueBookmark> {
-        if (raw.isNullOrBlank() || raw.length > 8_000_000) return emptyList()
+        if (raw.isNullOrBlank() || raw.length > MAX_ENCODED_CHARS) return emptyList()
         return runCatching {
             val root = JSONObject(raw)
             if (root.optInt("version", -1) != VERSION) return emptyList()
