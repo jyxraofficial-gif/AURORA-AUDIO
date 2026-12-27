@@ -70,6 +70,7 @@ import com.aurora.audio.bluetooth.BluetoothAudioRoutePanel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -349,31 +350,6 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
         }
     }
 
-    val lyricsPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        val trackUri = currentSong?.uri
-        if (uri != null && trackUri != null) {
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            preferences.edit().putString("lyrics_uri_${trackUri.hashCode()}", uri.toString()).apply()
-            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-                val raw = runCatching {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                }.getOrNull()?.take(2 * 1024 * 1024).orEmpty()
-                val parsed = if (raw.trimStart().startsWith("<")) {
-                    TtmlLyricsParser.parse(raw, lyricOffsetMs)
-                } else {
-                    LrcLyricsParser.parse(raw, lyricOffsetMs)
-                }
-                withContext(Dispatchers.Main) {
-                    embeddedLyrics = parsed
-                    unsyncedLyrics = raw.takeIf { parsed.isEmpty() && it.isNotBlank() }?.take(16_000)
-                }
-            }
-        }
-    }
 
     LaunchedEffect(playlists) {
         savePlaylists(context, playlists)
@@ -876,6 +852,32 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
     }
 
     val currentSong = playbackQueue.getOrNull(currentIndex)
+    val lyricsPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val trackUri = currentSong?.uri
+        if (uri != null && trackUri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            preferences.edit().putString("lyrics_uri_${trackUri.hashCode()}", uri.toString()).apply()
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                val raw = runCatching {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                }.getOrNull()?.take(2 * 1024 * 1024).orEmpty()
+                val parsed = if (raw.trimStart().startsWith("<")) {
+                    TtmlLyricsParser.parse(raw, lyricOffsetMs)
+                } else {
+                    LrcLyricsParser.parse(raw, lyricOffsetMs)
+                }
+                withContext(Dispatchers.Main) {
+                    embeddedLyrics = parsed
+                    unsyncedLyrics = raw.takeIf { parsed.isEmpty() && it.isNotBlank() }?.take(16_000)
+                }
+            }
+        }
+    }
+
     LaunchedEffect(currentSong?.uri, lyricOffsetMs) {
         embeddedLyrics = emptyList()
         unsyncedLyrics = null
@@ -1465,7 +1467,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             )
                         }
 
-                        if (embeddedLyrics.isNotEmpty() || !unsyncedLyrics.isNullOrBlank()) {
+                        if (currentSong != null) {
                             Column(
                                 modifier = Modifier.fillMaxWidth()
                                     .background(Color(0xFF151619), RoundedCornerShape(8.dp))
@@ -1498,6 +1500,9 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                 if (embeddedLyrics.isNotEmpty()) {
                                     Text(
                                         embeddedLyrics.getOrNull(activeLyricIndex)?.text ?: "♪",
+                                        modifier = Modifier.clickable {
+                                            embeddedLyrics.getOrNull(activeLyricIndex)?.let { player.seekTo(it.startMs) }
+                                        },
                                         color = Color.White,
                                         style = MaterialTheme.typography.titleMedium
                                     )
