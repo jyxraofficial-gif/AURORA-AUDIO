@@ -28,4 +28,17 @@ class M3uPlaylistCodecTest {
         val entries = M3uPlaylistCodec.parse("#EXTM3U\n/unknown/First%20Track.mp3\n")
         assertTrue(M3uPlaylistCodec.resolve(entries, duplicate).isEmpty())
     }
+    @Test fun preservesLiteralPlusInUriPathDuringFilenameMatching() {
+        val song = songs.first().copy(uri = "content://provider/music/A+B.mp3")
+        val entry = M3uEntry(null, null, "/old/location/A+B.mp3")
+        assertEquals(listOf(song), M3uPlaylistCodec.resolve(listOf(entry), listOf(song)))
+    }
+    @Test fun skipsOverlongLinesInsteadOfTruncatingAPath() {
+        val content = "#EXTM3U\n" + "x".repeat(9_000) + "\ncontent://media/audio/1"
+        val entries = M3uPlaylistCodec.parse(content)
+        assertEquals(listOf("content://media/audio/1"), entries.map { it.location })
+    }
+    @Test fun rejectsOversizedPlaylistDocuments() {
+        assertTrue(M3uPlaylistCodec.parse("#EXTM3U\n" + "x".repeat(8 * 1024 * 1024)).isEmpty())
+    }
 }
