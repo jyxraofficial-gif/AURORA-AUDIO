@@ -103,10 +103,14 @@ class AuroraPlaybackService : MediaSessionService() {
     private var sleepDeadlineMs: Long = 0L
     private val playbackPreferences by lazy { getSharedPreferences("aurora_audio", MODE_PRIVATE) }
     private val queueSaveHandler = Handler(Looper.getMainLooper())
-    // Bound consecutive source/decoder failures; reset after successful playback.
-    private var consecutivePlaybackErrors = 0
+    // Keep rapid successive decoder/source failures bounded. A track must play
+    // continuously for the stability window before the failure streak is cleared.
+    private val playbackErrorRecovery = PlaybackErrorRecoveryState()
     private var recoveryPending = false
     private var currentReplayGain = ReplayGainMetadata()
+    private val stablePlaybackRunnable = Runnable {
+        playbackErrorRecovery.markStable()
+    }
 
     private fun selectedReplayGainMode(): ReplayGainMode = runCatching {
         ReplayGainMode.valueOf(playbackPreferences.getString(PREF_REPLAY_GAIN_MODE, "OFF") ?: "OFF")
@@ -221,14 +225,12 @@ class AuroraPlaybackService : MediaSessionService() {
             val timeline = activePlayer.currentTimeline
             val itemCount = activePlayer.mediaItemCount
             if (itemCount <= 1 || timeline.isEmpty ||
-                consecutivePlaybackErrors >= itemCount
+                playbackErrorRecovery.recordFailure(itemCount)
             ) {
                 activePlayer.pause()
                 persistPlaybackQueue()
                 return@post
             }
-
-            consecutivePlaybackErrors += 1
             val currentIndex = activePlayer.currentMediaItemIndex
             // Ignore repeat-one while recovering, otherwise a failed item can
             // be selected again indefinitely. Keep the user's repeat setting
@@ -340,11 +342,18 @@ class AuroraPlaybackService : MediaSessionService() {
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
+                    queueSaveHandler.removeCallbacks(stablePlaybackRunnable)
                     recoverFromPlaybackError()
                 }
 
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    if (isPlaying) consecutivePlaybackErrors = 0
+                    queueSaveHandler.removeCallbacks(stablePlaybackRunnable)
+                    if (isPlaying) {
+                        queueSaveHandler.postDelayed(
+                            stablePlaybackRunnable,
+                            STABLE_PLAYBACK_RESET_MS
+                        )
+                    }
                     persistPlaybackQueue()
                     refreshHomeScreenWidgets()
                 }
@@ -400,6 +409,7 @@ class AuroraPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         queueSaveHandler.removeCallbacks(queueSaveRunnable)
+        queueSaveHandler.removeCallbacks(stablePlaybackRunnable)
         persistPlaybackQueue()
         timerHandler.removeCallbacks(sleepTimerRunnable)
         AuroraDspRuntime.audioSessionId = 0
@@ -420,5 +430,6 @@ class AuroraPlaybackService : MediaSessionService() {
         private const val PREF_REPLAY_GAIN_MODE = "replay_gain_mode"
         private const val PREF_PLAYBACK_QUEUE = "playback_queue_snapshot_v1"
         private const val QUEUE_SAVE_INTERVAL_MS = 5_000L
+        private const val STABLE_PLAYBACK_RESET_MS = 30_000L
     }
 }

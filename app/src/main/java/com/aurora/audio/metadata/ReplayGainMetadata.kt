@@ -1,5 +1,6 @@
 package com.aurora.audio.metadata
 
+import java.util.Locale
 import kotlin.math.min
 import kotlin.math.pow
 
@@ -38,7 +39,7 @@ data class ReplayGainMetadata(
         private val number = Regex("""[-+]?(?:\d+(?:\.\d*)?|\.\d+)""")
 
         fun parse(tags: Map<String, String>): ReplayGainMetadata {
-            val normalized = tags.entries.associate { it.key.trim().uppercase() to it.value.trim() }
+            val normalized = tags.entries.associate { it.key.trim().uppercase(Locale.ROOT) to it.value.trim() }
             fun gain(key: String): Float? = normalized[key]?.let(::firstNumber)
             fun peak(key: String): Float? = normalized[key]?.let(::firstNumber)
                 ?.takeIf { it.isFinite() && it > 0f }
