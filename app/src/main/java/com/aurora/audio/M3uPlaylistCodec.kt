@@ -37,7 +37,8 @@ object M3uPlaylistCodec {
                 line.startsWith("#EXTINF:", true) -> {
                     val value = line.substringAfter(':')
                     val comma = value.indexOf(',')
-                    duration = (if (comma >= 0) value.substring(0, comma).trim()).toIntOrNull()?.takeIf { it >= 0 }
+                    val durationText = if (comma >= 0) value.substring(0, comma).trim() else value.trim()
+                    duration = durationText.toIntOrNull()?.takeIf { it >= 0 }
                     title = if (comma >= 0) value.substring(comma + 1).trim().take(512) else null
                 }
                 line.startsWith("#") -> Unit
