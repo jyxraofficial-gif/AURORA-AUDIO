@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
 import androidx.annotation.OptIn
+import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
@@ -78,7 +79,7 @@ private fun render(context: Context, manager: AppWidgetManager, ids: IntArray, c
         } catch (_: Exception) {
             MediaController.releaseFuture(future)
         }
-    }, context.mainExecutor)
+    }, ContextCompat.getMainExecutor(context))
 }
 
 abstract class VeloraBaseWidget : AppWidgetProvider() {
