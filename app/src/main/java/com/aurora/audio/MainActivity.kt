@@ -61,6 +61,9 @@ import androidx.media3.session.SessionToken
 import androidx.media3.common.Player
 import com.aurora.audio.dsp.AuroraDspRuntime
 import com.aurora.audio.metadata.ReplayGainMode
+import com.aurora.audio.metadata.LrcLyricsParser
+import com.aurora.audio.metadata.TtmlLyricsParser
+import com.aurora.audio.metadata.TimedLyricLine
 import com.aurora.audio.dsp.Aurora31BandEqPanel
 import com.aurora.audio.dsp.AudioDiagnosticsPanel
 import com.aurora.audio.bluetooth.BluetoothAudioRoutePanel
@@ -478,6 +481,12 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
     var duration by remember { mutableLongStateOf(0L) }
     var dragging by remember { mutableStateOf(false) }
     var sliderPosition by remember { mutableFloatStateOf(0f) }
+    var embeddedLyrics by remember { mutableStateOf<List<TimedLyricLine>>(emptyList()) }
+    var unsyncedLyrics by remember { mutableStateOf<String?>(null) }
+    var lyricOffsetMs by remember {
+        mutableLongStateOf(preferences.getLong("lyrics_offset_ms", 0L))
+    }
+    val activeLyricIndex = embeddedLyrics.indexOfLast { it.startMs <= position }
 
     LaunchedEffect(player, isPlaying, currentIndex) {
         if (currentIndex >= 0) {
@@ -841,6 +850,33 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
     }
 
     val currentSong = playbackQueue.getOrNull(currentIndex)
+    LaunchedEffect(currentSong?.uri, lyricOffsetMs) {
+        embeddedLyrics = emptyList()
+        unsyncedLyrics = null
+        val source = currentSong?.uri ?: return@LaunchedEffect
+        val raw = withContext(Dispatchers.IO) {
+            if (Build.VERSION.SDK_INT < 29) return@withContext null
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, Uri.parse(source))
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LYRICS)
+            } catch (_: Exception) {
+                null
+            } finally {
+                runCatching { retriever.release() }
+            }
+        } ?: return@LaunchedEffect
+        val parsed = if (raw.trimStart().startsWith("<")) {
+            TtmlLyricsParser.parse(raw, lyricOffsetMs)
+        } else {
+            LrcLyricsParser.parse(raw, lyricOffsetMs)
+        }
+        if (parsed.isNotEmpty()) {
+            embeddedLyrics = parsed
+        } else {
+            unsyncedLyrics = raw.take(16_000).trim().takeIf { it.isNotEmpty() }
+        }
+    }
     val albumArtwork = rememberAlbumArtwork(currentSong?.uri, currentSong?.artworkUri)
     fun openHub(destination: String) {
         when (destination) {
@@ -1398,6 +1434,47 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                     }
                                 }
                             )
+                        }
+
+                        if (embeddedLyrics.isNotEmpty() || !unsyncedLyrics.isNullOrBlank()) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth()
+                                    .background(Color(0xFF151619), RoundedCornerShape(8.dp))
+                                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("LYRICS", color = activePalette.accent, style = MaterialTheme.typography.labelSmall)
+                                    Spacer(Modifier.weight(1f))
+                                    TextButton(
+                                        onClick = {
+                                            lyricOffsetMs = (lyricOffsetMs + 250L).coerceIn(-10_000L, 10_000L)
+                                            preferences.edit().putLong("lyrics_offset_ms", lyricOffsetMs).apply()
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                                    ) { Text("+0.25s", color = Muted, style = MaterialTheme.typography.labelSmall) }
+                                    TextButton(
+                                        onClick = {
+                                            lyricOffsetMs = (lyricOffsetMs - 250L).coerceIn(-10_000L, 10_000L)
+                                            preferences.edit().putLong("lyrics_offset_ms", lyricOffsetMs).apply()
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                                    ) { Text("−0.25s", color = Muted, style = MaterialTheme.typography.labelSmall) }
+                                }
+                                if (embeddedLyrics.isNotEmpty()) {
+                                    Text(
+                                        embeddedLyrics.getOrNull(activeLyricIndex)?.text ?: "♪",
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                    embeddedLyrics.getOrNull(activeLyricIndex + 1)?.let { next ->
+                                        Text(next.text, color = Muted, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                } else {
+                                    Text(unsyncedLyrics.orEmpty(), color = Color.White, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
                         }
 
                         Spacer(Modifier.height(12.dp))
