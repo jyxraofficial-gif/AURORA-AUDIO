@@ -37,6 +37,7 @@ pub struct AndroidAudioStream {
     pub count: Arc<AtomicU64>,
     pub failed: Arc<AtomicBool>,
     pub rate: u32,
+    paused: Arc<AtomicBool>,
 }
 
 impl Drop for AndroidAudioStream {
@@ -201,16 +202,19 @@ impl AndroidAudioStream {
             count,
             failed,
             rate: actual_rate,
+            paused,
         })
     }
 
     pub fn play(&self) -> Result<(), String> {
+        self.paused.store(false, Ordering::Release);
         self.stream
             .request_start()
             .map_err(|e| format!("AAudio start error: {e:?}"))
     }
 
     pub fn pause(&self) {
+        self.paused.store(true, Ordering::Release);
         let _ = self.stream.request_pause();
     }
 }
