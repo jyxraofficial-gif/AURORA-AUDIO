@@ -50,7 +50,6 @@ class PcmFrameRingBuffer(
         val firstFrames = minOf(accepted, capacityFrames - start)
         val firstSamples = firstFrames * channelCount
         val sourceStart = sourceOffsetFrames * channelCount
-        samples.copyInto(samples, 0, 0, 0) // no allocation; documents that storage is reused
         source.copyInto(samples, start * channelCount, sourceStart, sourceStart + firstSamples)
         val remainingSamples = (accepted - firstFrames) * channelCount
         if (remainingSamples > 0) {
