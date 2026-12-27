@@ -6,6 +6,7 @@ plugins {
 android {
     namespace = "com.aurora.audio"
     compileSdk = 36
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "com.aurora.audio"
@@ -24,6 +25,27 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+}
+
+val buildOpenWalkmanNative by tasks.registering(Exec::class) {
+    group = "build"
+    description = "Build the OpenWalkman decoder and AAudio JNI libraries for Android ABIs."
+    workingDir(rootProject.projectDir)
+    commandLine(
+        "cargo", "ndk",
+        "-t", "arm64-v8a",
+        "-t", "armeabi-v7a",
+        "-t", "x86_64",
+        "-o", "${projectDir}/src/main/jniLibs",
+        "build", "--release",
+        "--manifest-path", "${rootDir}/engine/openwalkman/native/Cargo.toml"
+    )
+    inputs.files(fileTree("${rootDir}/engine/openwalkman") { include("**/*.rs", "**/Cargo.toml") })
+    outputs.dir("${projectDir}/src/main/jniLibs")
+}
+
+tasks.named("preBuild").configure {
+    dependsOn(buildOpenWalkmanNative)
 }
 
 dependencies {

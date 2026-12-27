@@ -16,6 +16,8 @@ class OpenWalkmanNative private constructor(private var handle: Long) : Closeabl
     fun play() = checkOpen { nativePlay(handle) }
     fun pause() = checkOpen { nativePause(handle) }
     fun seekTo(positionMs: Long) = checkOpen { nativeSeek(handle, positionMs.coerceAtLeast(0L)) }
+    fun positionMs(): Long { check(isOpen); return nativePositionMs(handle) }
+    fun isEnded(): Boolean { check(isOpen); return nativeIsEnded(handle) }
 
     override fun close() {
         val current = handle
@@ -42,9 +44,12 @@ class OpenWalkmanNative private constructor(private var handle: Long) : Closeabl
                 val handle = nativeOpen(detachedFd, length)
                 check(handle != 0L) { "OpenWalkman could not open this audio source" }
                 OpenWalkmanNative(handle)
+            } catch (error: UnsatisfiedLinkError) {
+                // JNI did not enter nativeOpen, so ownership of the detached fd never transferred.
+                runCatching { android.system.Os.close(detachedFd) }
+                throw error
             } catch (error: Throwable) {
-                // nativeOpen owns and closes the fd once called; if JNI itself failed
-                // before entering native code, the descriptor is still closed by nativeOpen.
+                // Once nativeOpen has entered Rust, File::from_raw_fd owns and closes the fd.
                 throw error
             }
         }
@@ -56,5 +61,7 @@ class OpenWalkmanNative private constructor(private var handle: Long) : Closeabl
         @JvmStatic private external fun nativePause(handle: Long): Int
         @JvmStatic private external fun nativeSeek(handle: Long, positionMs: Long): Int
         @JvmStatic private external fun nativeClose(handle: Long): Int
+        @JvmStatic private external fun nativePositionMs(handle: Long): Long
+        @JvmStatic private external fun nativeIsEnded(handle: Long): Boolean
     }
 }
