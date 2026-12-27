@@ -8,12 +8,14 @@ import android.os.SystemClock
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.SimpleBasePlayer
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import java.io.Closeable
 import kotlin.random.Random
 
+@UnstableApi
 /**
  * Media3 Player facade backed exclusively by OpenWalkman's Rust decoder and Android AAudio.
  * MediaSession continues to own Android notification, Bluetooth and controller integration.
