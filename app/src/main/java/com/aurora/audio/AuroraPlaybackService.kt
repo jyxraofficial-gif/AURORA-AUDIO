@@ -199,7 +199,8 @@ class AuroraPlaybackService : MediaSessionService() {
             currentIndex = if (hasPersistableTracks) activePlayer.currentMediaItemIndex else -1,
             positionMs = if (hasPersistableTracks) activePlayer.currentPosition.coerceAtLeast(0L) else 0L,
             shuffleEnabled = activePlayer.shuffleModeEnabled,
-            repeatMode = activePlayer.repeatMode
+            repeatMode = activePlayer.repeatMode,
+            wasPlaying = activePlayer.playWhenReady
         )
         playbackPreferences.edit()
             .putString(PREF_PLAYBACK_QUEUE, PlaybackQueueSnapshotCodec.encode(snapshot))
@@ -284,8 +285,9 @@ class AuroraPlaybackService : MediaSessionService() {
             it == Player.REPEAT_MODE_OFF || it == Player.REPEAT_MODE_ONE || it == Player.REPEAT_MODE_ALL
         } ?: Player.REPEAT_MODE_OFF
         activePlayer.prepare()
-        // Do not resume audio automatically after Android kills and recreates the process.
-        activePlayer.playWhenReady = false
+        // Restore the last requested playback state. A paused/stopped snapshot stays paused;
+        // an interrupted active session resumes once its restored item is prepared.
+        activePlayer.playWhenReady = snapshot.wasPlaying
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
