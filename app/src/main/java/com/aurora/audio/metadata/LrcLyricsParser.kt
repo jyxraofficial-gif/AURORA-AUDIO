@@ -39,8 +39,9 @@ object LrcLyricsParser {
                     emptySequence()
                 } else {
                     val words = parseWords(text, totalOffset)
-                    timestamps.asSequence().map { match ->
-                        val start = safeAdd(timestamp(match.groupValues), totalOffset).coerceAtLeast(0L)
+                    timestamps.asSequence().mapNotNull { match ->
+                        val parsedTimestamp = timestamp(match.groupValues) ?: return@mapNotNull null
+                        val start = safeAdd(parsedTimestamp, totalOffset).coerceAtLeast(0L)
                         TimedLyricLine(start, textWithoutWordTimestamps(text), words)
                     }
                 }
@@ -52,15 +53,16 @@ object LrcLyricsParser {
         val matches = wordTimestamp.findAll(text).toList()
         if (matches.isEmpty()) return emptyList()
         return matches.mapIndexedNotNull { index, match ->
-            val start = safeAdd(timestamp(match.groupValues), offset).coerceAtLeast(0L)
+            val parsedTimestamp = timestamp(match.groupValues) ?: return@mapIndexedNotNull null
+            val start = safeAdd(parsedTimestamp, offset).coerceAtLeast(0L)
             val from = match.range.last + 1
             val until = matches.getOrNull(index + 1)?.range?.first ?: text.length
             val word = text.substring(from, until).trim()
             if (word.isEmpty()) null else TimedLyricWord(
                 startMs = start,
                 text = word,
-                endMs = matches.getOrNull(index + 1)?.let {
-                    safeAdd(timestamp(it.groupValues), offset).coerceAtLeast(0L)
+                endMs = matches.getOrNull(index + 1)?.let { next ->
+                    timestamp(next.groupValues)?.let { safeAdd(it, offset).coerceAtLeast(0L) }
                 }
             )
         }
@@ -69,10 +71,14 @@ object LrcLyricsParser {
     private fun textWithoutWordTimestamps(text: String): String =
         wordTimestamp.replace(text, "").trim()
 
-    private fun timestamp(groups: List<String>): Long {
+    private fun timestamp(groups: List<String>): Long? {
         val hours = groups.getOrNull(1)?.toLongOrNull() ?: 0L
-        val minutes = groups.getOrNull(2)?.toLongOrNull() ?: return 0L
-        val seconds = groups.getOrNull(3)?.toLongOrNull() ?: return 0L
+        val minutes = groups.getOrNull(2)?.toLongOrNull() ?: return null
+        val seconds = groups.getOrNull(3)?.toLongOrNull() ?: return null
+        // LRC permits elapsed minutes above 59, but seconds must remain a
+        // conventional 00–59 field. Reject malformed stamps instead of
+        // interpreting values such as [00:99] as an extra minute.
+        if (seconds !in 0L..59L) return null
         val fraction = groups.getOrNull(4).orEmpty()
         val millis = when (fraction.length) {
             1 -> fraction.toLongOrNull()?.times(100L) ?: 0L
