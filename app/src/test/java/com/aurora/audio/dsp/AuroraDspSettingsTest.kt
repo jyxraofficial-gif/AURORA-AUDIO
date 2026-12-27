@@ -231,4 +231,39 @@ class AuroraDspSettingsTest {
         assertEquals(12f, settings.snapshot().lowShelfGainDb, 0f)
         assertEquals(0f, settings.snapshot().highShelfGainDb, 0f)
     }
+
+
+    @Test
+    fun parametricBandsAreClampedAndNonFiniteValuesAreNormalized() {
+        val settings = AuroraDspSettings()
+        settings.update {
+            it.copy(parametricEqEnabled = true, parametricEqBands = listOf(
+                ParametricEqBand(true, 30_000f, 20f, 10f),
+                ParametricEqBand(true, Float.NaN, Float.POSITIVE_INFINITY, Float.NaN)
+            ))
+        }
+
+        val bands = settings.snapshot().parametricEqBands
+        assertEquals(5, bands.size)
+        assertEquals(20_000f, bands[0].frequencyHz, 0f)
+        assertEquals(12f, bands[0].gainDb, 0f)
+        assertEquals(6f, bands[0].q, 0f)
+        assertEquals(1_000f, bands[1].frequencyHz, 0f)
+        assertEquals(0f, bands[1].gainDb, 0f)
+        assertEquals(1f, bands[1].q, 0f)
+    }
+
+    @Test
+    fun parametricEqEnableFlagSurvivesSubsequentSettingsChanges() {
+        val settings = AuroraDspSettings()
+        settings.update { it.copy(parametricEqEnabled = true) }
+        settings.setPreamp(3f)
+        settings.setBandGain(4, -2f)
+
+        val config = settings.snapshot()
+        assertTrue(config.parametricEqEnabled)
+        assertEquals(3f, config.preampDb, 0f)
+        assertEquals(-2f, config.bandGainsDb[4], 0f)
+    }
+
 }
