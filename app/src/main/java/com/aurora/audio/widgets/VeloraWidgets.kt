@@ -79,12 +79,22 @@ private fun render(context: Context, manager: AppWidgetManager, ids: IntArray, c
             if (cassette) {
                 // Adapted from OpenWalkman's WmCassetteWidget ViewFlipper pattern:
                 // animate original Velora reel frames only while Media3 reports active playback.
-                views.setBoolean(R.id.widget_left_reel_flipper, "setAutoStart", playing)
-                views.setBoolean(R.id.widget_right_reel_flipper, "setAutoStart", playing)
-                if (!playing) {
-                    views.setDisplayedChild(R.id.widget_left_reel_flipper, 0)
-                    views.setDisplayedChild(R.id.widget_right_reel_flipper, 0)
-                }
+                views.setViewVisibility(
+                    R.id.widget_left_reel_spin,
+                    if (playing) android.view.View.VISIBLE else android.view.View.GONE
+                )
+                views.setViewVisibility(
+                    R.id.widget_right_reel_spin,
+                    if (playing) android.view.View.VISIBLE else android.view.View.GONE
+                )
+                views.setViewVisibility(
+                    R.id.widget_left_reel_idle,
+                    if (playing) android.view.View.GONE else android.view.View.VISIBLE
+                )
+                views.setViewVisibility(
+                    R.id.widget_right_reel_idle,
+                    if (playing) android.view.View.GONE else android.view.View.VISIBLE
+                )
             }
             val artworkUri = item?.mediaMetadata?.artworkUri
             if (artworkUri != null) {
