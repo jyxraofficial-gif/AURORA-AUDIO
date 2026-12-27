@@ -28,18 +28,15 @@ object TtmlLyricsParser {
                 isNamespaceAware = true
                 isXIncludeAware = false
                 isExpandEntityReferences = false
-                // Harden parser features individually: Android XML providers differ by release.
                 runCatching { setFeature("http://javax.xml.XMLConstants/feature/secure-processing", true) }
                 runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
                 runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
                 runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
                 runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
-                // These JAXP 1.5 properties are unavailable on some Android providers.
                 runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "") }
                 runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalSchema", "") }
             }
             factory.newDocumentBuilder().apply {
-                // A deny-all resolver is the fallback when provider-specific hardening is unsupported.
                 setEntityResolver { _, _ -> InputSource(StringReader("")) }
             }.parse(InputSource(StringReader(content)))
         } catch (_: Exception) {
@@ -66,8 +63,7 @@ object TtmlLyricsParser {
                     ?.let { safeAdd(begin, it) }
             val segments = mutableListOf<Segment>()
             collectSegments(paragraph, begin, end, effectiveFrameRate, tickRate, subFrameRate, segments)
-            val text = segments.joinToString("") { it.text }
-                .replace(Regex("\\s+"), " ").trim()
+            val text = segments.joinToString("") { it.text }.replace(Regex("\\s+"), " ").trim()
             if (text.isEmpty()) continue
             val start = safeAdd(begin, additionalOffsetMs).coerceAtLeast(0L)
             val words = segments.filter { it.startMs != null }.flatMap { segment ->
@@ -141,23 +137,34 @@ object TtmlLyricsParser {
             val minutes = frameClock.groupValues[2].toLongOrNull() ?: return null
             val seconds = frameClock.groupValues[3].toLongOrNull() ?: return null
             val frames = frameClock.groupValues[4].toLongOrNull() ?: return null
-            if (frames >= frameRate.toLong().coerceAtLeast(1L)) return null
             val subframes = frameClock.groupValues[5].toLongOrNull() ?: 0L
-            val base = ((hours * 60L + minutes) * 60L + seconds) * 1000.0
-            return (base + frames * 1000.0 / frameRate + subframes * 1000.0 / (frameRate * subFrameRate))
-                .takeIf { it.isFinite() && it <= Long.MAX_VALUE }?.toLong()
+            if (minutes !in 0L..59L || seconds !in 0L..59L ||
+                frames.toDouble() >= frameRate || subframes.toDouble() >= subFrameRate
+            ) return null
+            return try {
+                val wholeSeconds = BigDecimal(hours).multiply(BigDecimal(3600))
+                    .add(BigDecimal(minutes * 60L + seconds))
+                val frameMs = BigDecimal(frames * 1000L).divide(BigDecimal.valueOf(frameRate), 9, RoundingMode.HALF_UP)
+                val subFrameMs = BigDecimal(subframes * 1000L)
+                    .divide(BigDecimal.valueOf(frameRate * subFrameRate), 9, RoundingMode.HALF_UP)
+                wholeSeconds.multiply(BigDecimal(1000)).add(frameMs).add(subFrameMs)
+                    .setScale(0, RoundingMode.HALF_UP).longValueExact()
+            } catch (_: ArithmeticException) { null }
         }
         val clock = clockTime.matchEntire(value)
         if (clock != null) {
             val hours = clock.groupValues[1].toLongOrNull() ?: 0L
             val minutes = clock.groupValues[2].toLongOrNull() ?: return null
             val seconds = clock.groupValues[3].toLongOrNull() ?: return null
-            val fraction = clock.groupValues[4].takeIf { it.isNotEmpty() }
-            val fractionalMs = fraction?.let {
-                BigDecimal("0.$it").multiply(BigDecimal(1000))
-                    .setScale(0, RoundingMode.HALF_UP).toLong()
-            } ?: 0L
-            return (((hours * 60L + minutes) * 60L + seconds) * 1000L) + fractionalMs
+            if (minutes !in 0L..59L || seconds !in 0L..59L) return null
+            return try {
+                val whole = BigDecimal(hours).multiply(BigDecimal(3600))
+                    .add(BigDecimal(minutes * 60L + seconds)).multiply(BigDecimal(1000))
+                val fraction = clock.groupValues[4]
+                val fractionalMs = if (fraction.isEmpty()) BigDecimal.ZERO else
+                    BigDecimal("0.$fraction").multiply(BigDecimal(1000))
+                whole.add(fractionalMs).setScale(0, RoundingMode.HALF_UP).longValueExact()
+            } catch (_: ArithmeticException) { null }
         }
         val offset = offsetTime.matchEntire(value) ?: return null
         val amount = offset.groupValues[1].toBigDecimalOrNull() ?: return null
@@ -167,8 +174,8 @@ object TtmlLyricsParser {
             "m" -> amount.multiply(BigDecimal(60_000))
             "s" -> amount.multiply(BigDecimal(1_000))
             "ms" -> amount
-            "f" -> amount.multiply(BigDecimal(1000)).divide(BigDecimal(frameRate), 6, RoundingMode.HALF_UP)
-            "t" -> amount.multiply(BigDecimal(1000)).divide(BigDecimal(tickRate), 6, RoundingMode.HALF_UP)
+            "f" -> amount.multiply(BigDecimal(1000)).divide(BigDecimal.valueOf(frameRate), 6, RoundingMode.HALF_UP)
+            "t" -> amount.multiply(BigDecimal(1000)).divide(BigDecimal.valueOf(tickRate), 6, RoundingMode.HALF_UP)
             else -> return null
         }
         return try { milliseconds.setScale(0, RoundingMode.HALF_UP).longValueExact() }
