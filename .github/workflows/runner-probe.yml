@@ -1,0 +1,16 @@
+name: Hosted runner diagnostic
+on:
+  push:
+    branches:
+      - work/velora-playback
+    paths:
+      - .github/workflows/runner-probe.yml
+permissions: {}
+jobs:
+  runner-probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm hosted runner allocation
+        run: |
+          echo "HOSTED_RUNNER_ALLOCATED"
+          uname -a
