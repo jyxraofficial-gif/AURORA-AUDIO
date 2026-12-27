@@ -95,6 +95,8 @@ class DsdPcmDecimator(
     private val targetRate: Int
 ) {
     private val factor: Int
+    val decimationFactor: Int get() = factor
+    val channelCount: Int get() = channels
     private val coefficients: DoubleArray
     private val history: Array<DoubleArray>
     private val writePositions = IntArray(channels)
@@ -272,5 +274,58 @@ object DopV11 {
         MARKER_A -> MARKER_B
         MARKER_B -> MARKER_A
         else -> throw IllegalArgumentException("Invalid DoP marker")
+    }
+}
+
+
+/**
+ * Allocation-reusing bridge from a validated raw DSD reader to the PCM decimator.
+ *
+ * This provides bounded block conversion for a future Media3 extractor/decoder integration;
+ * it does not register a Media3 renderer or claim native DSD/DoP playback.
+ */
+class DsdPcmStreamConverter(
+    private val reader: RawDsdReader,
+    private val decimator: DsdPcmDecimator
+) {
+    private var inputBuffer = FloatArray(0)
+
+    /**
+     * Converts up to [outputFrameCapacity] PCM frames into [outputInterleaved].
+     * The output buffer is interleaved and caller-owned. Returns the number of PCM
+     * frames actually produced, which can be smaller at end-of-stream.
+     */
+    fun readPcmFramesInto(
+        outputInterleaved: FloatArray,
+        outputFrameCapacity: Int
+    ): Int {
+        require(outputFrameCapacity >= 0) { "outputFrameCapacity must not be negative" }
+        val channels = decimator.channelCount
+        val outputSamples = outputFrameCapacity.toLong() * channels
+        require(outputSamples <= outputInterleaved.size) {
+            "PCM output buffer is smaller than outputFrameCapacity * channels"
+        }
+        val inputFramesLong = outputFrameCapacity.toLong() * decimator.decimationFactor
+        require(inputFramesLong <= Int.MAX_VALUE) { "Requested PCM block is too large" }
+        val inputFrames = inputFramesLong.toInt()
+        val inputSamples = inputFramesLong * channels
+        require(inputSamples <= Int.MAX_VALUE) { "Requested DSD block is too large" }
+        if (inputSamples > inputBuffer.size) inputBuffer = FloatArray(inputSamples.toInt())
+
+        val framesRead = reader.readFramesInto(inputBuffer, inputFrames)
+        return decimator.processFrames(
+            inputInterleaved = inputBuffer,
+            inputFrameCount = framesRead,
+            outputInterleaved = outputInterleaved,
+            outputOffsetFrames = 0
+        )
+    }
+
+    /** Seeks on a PCM-frame boundary and clears FIR history to avoid stale pre-seek audio. */
+    fun seekPcmFrame(frame: Long) {
+        require(frame >= 0L) { "PCM frame must not be negative" }
+        val dsdPosition = Math.multiplyExact(frame, decimator.decimationFactor.toLong())
+        reader.seek(dsdPosition)
+        decimator.reset()
     }
 }
