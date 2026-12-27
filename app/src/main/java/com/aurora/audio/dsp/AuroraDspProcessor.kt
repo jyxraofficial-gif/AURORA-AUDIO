@@ -89,6 +89,26 @@ class AuroraDspProcessor(
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val config = settings.snapshot()
+
+        // Direct Source is the bit-preserving DSP bypass. Copy the original PCM bytes
+        // unchanged instead of decoding to Float and re-encoding (which can alter PCM16
+        // values, NaN payloads, signed zero, or other exact sample representations).
+        // This guarantees byte preservation through this processor only; Android's
+        // AudioTrack/system mixer may still resample or otherwise transform the route.
+        if (!config.enabled) {
+            if (previousDspEnabled) {
+                filters.forEach { it.forEach(BiquadFilter::reset) }
+                lowShelfFilters.forEach(BiquadFilter::reset)
+                highShelfFilters.forEach(BiquadFilter::reset)
+                parametricFilters.forEach { it.forEach(BiquadFilter::reset) }
+            }
+            previousDspEnabled = false
+            val output = replaceOutputBuffer(inputBuffer.remaining())
+            output.put(inputBuffer)
+            output.flip()
+            return
+        }
+
         val encoding = inputAudioFormat.encoding
         val channels = inputAudioFormat.channelCount
         if (config.enabled) {
