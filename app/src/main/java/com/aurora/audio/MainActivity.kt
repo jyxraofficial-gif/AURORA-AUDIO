@@ -2677,7 +2677,8 @@ private fun cropSquareArtwork(bitmap: Bitmap): Bitmap {
     return Bitmap.createBitmap(bitmap, left, top, side, side)
 }
 
-private fun artworkSampleSize(width: Int, height: Int, maxDimension: Int = 1200): Int {
+private fun artworkSampleSize(width: Int, height: Int, maxDimension: Int = 720): Int {
+    if (width <= 0 || height <= 0) return 1
     var sample = 1
     while (width / sample > maxDimension || height / sample > maxDimension) sample *= 2
     return sample
