@@ -50,6 +50,34 @@ class PcmCrossfadeMixerTest {
         assertEquals(0f, result[1], 0.00001f)
     }
 
+
+    @Test fun mixerSupportsInPlaceOutputAndSaturatesLargeFadePositions() {
+        val outgoingAndOutput = floatArrayOf(0.25f, -0.25f)
+        val incoming = floatArrayOf(0.75f, -0.75f)
+        PcmCrossfadeMixer.mix(
+            outgoing = outgoingAndOutput,
+            incoming = incoming,
+            output = outgoingAndOutput,
+            frameCount = 2,
+            channels = 1,
+            fadePositionFrames = Long.MAX_VALUE - 1,
+            fadeDurationFrames = 100,
+            curve = PcmCrossfadeMixer.Curve.LINEAR
+        )
+        assertEquals(0.75f, outgoingAndOutput[0], 0f)
+        assertEquals(-0.75f, outgoingAndOutput[1], 0f)
+    }
+
+    @Test fun zeroFrameBlockIsAcceptedWithoutTouchingBuffers() {
+        val output = floatArrayOf(4f)
+        PcmCrossfadeMixer.mix(
+            FloatArray(0), FloatArray(0), output,
+            frameCount = 0, channels = 2,
+            fadePositionFrames = 0, fadeDurationFrames = 1
+        )
+        assertEquals(4f, output[0], 0f)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsUndersizedPcmBuffers() {
         PcmCrossfadeMixer.mix(FloatArray(1), FloatArray(2), FloatArray(2), 2, 1, 0, 1)
