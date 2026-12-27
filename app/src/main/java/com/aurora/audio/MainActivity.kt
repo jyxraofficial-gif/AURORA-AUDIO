@@ -1626,7 +1626,26 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                 }
                                 if (embeddedLyrics.isNotEmpty()) {
                                     Text(
-                                        embeddedLyrics.getOrNull(activeLyricIndex)?.text ?: "♪",
+                                        text = androidx.compose.ui.text.buildAnnotatedString {
+                                            val lyric = embeddedLyrics.getOrNull(activeLyricIndex)
+                                            val words = lyric?.words.orEmpty()
+                                            if (words.isEmpty()) {
+                                                append(lyric?.text ?: "♪")
+                                            } else {
+                                                val activeWord = words.indexOfLast { it.startMs <= position }
+                                                words.forEachIndexed { index, word ->
+                                                    if (index > 0) append(" ")
+                                                    if (index == activeWord) {
+                                                        withStyle(
+                                                            androidx.compose.ui.text.SpanStyle(
+                                                                color = activePalette.accent,
+                                                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                                                            )
+                                                        ) { append(word.text) }
+                                                    } else append(word.text)
+                                                }
+                                            }
+                                        },
                                         modifier = Modifier.clickable {
                                             embeddedLyrics.getOrNull(activeLyricIndex)?.let { player.seekTo(it.startMs) }
                                         },
