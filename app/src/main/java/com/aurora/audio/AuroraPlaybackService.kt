@@ -29,6 +29,8 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.aurora.audio.dsp.AuroraDspRuntime
 import com.aurora.audio.dsp.AuroraRenderersFactory
+import com.aurora.audio.widgets.ACTION_REFRESH_WIDGETS
+import com.aurora.audio.widgets.VeloraWidgetActionReceiver
 
 @UnstableApi
 class AuroraPlaybackService : MediaSessionService() {
@@ -114,6 +116,12 @@ class AuroraPlaybackService : MediaSessionService() {
         AuroraDspRuntime.processor.updateReplayGain(
             currentReplayGain.linearGain(selectedReplayGainMode(), peakProtection = true)
         )
+    }
+
+    private fun refreshHomeScreenWidgets() {
+        sendBroadcast(Intent(this, VeloraWidgetActionReceiver::class.java).apply {
+            action = ACTION_REFRESH_WIDGETS
+        })
     }
 
     private fun readReplayGain(metadata: Metadata) {
@@ -322,6 +330,7 @@ class AuroraPlaybackService : MediaSessionService() {
                     currentReplayGain = ReplayGainMetadata()
                     applyReplayGain()
                     persistPlaybackQueue()
+                    refreshHomeScreenWidgets()
                 }
 
                 override fun onMetadata(metadata: Metadata) {
@@ -335,6 +344,7 @@ class AuroraPlaybackService : MediaSessionService() {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     if (isPlaying) consecutivePlaybackErrors = 0
                     persistPlaybackQueue()
+                    refreshHomeScreenWidgets()
                 }
 
                 override fun onTimelineChanged(
@@ -346,6 +356,7 @@ class AuroraPlaybackService : MediaSessionService() {
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     persistPlaybackQueue()
+                    refreshHomeScreenWidgets()
                 }
 
                 override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
@@ -376,6 +387,7 @@ class AuroraPlaybackService : MediaSessionService() {
             .setCallback(mediaSessionCallback)
             .setMediaButtonPreferences(listOf(stopAndCloseButton))
             .build()
+        refreshHomeScreenWidgets()
         restoreSleepTimer()
         queueSaveHandler.postDelayed(queueSaveRunnable, QUEUE_SAVE_INTERVAL_MS)
     }

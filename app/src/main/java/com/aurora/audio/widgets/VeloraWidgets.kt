@@ -20,6 +20,7 @@ import com.aurora.audio.R
 private const val ACTION_PREVIOUS = "com.aurora.audio.widget.PREVIOUS"
 private const val ACTION_TOGGLE = "com.aurora.audio.widget.TOGGLE"
 private const val ACTION_NEXT = "com.aurora.audio.widget.NEXT"
+const val ACTION_REFRESH_WIDGETS = "com.aurora.audio.widget.REFRESH"
 
 private data class WidgetSpec(val layout: Int, val cassette: Boolean)
 
@@ -101,6 +102,14 @@ class VeloraCassetteWidget : VeloraBaseWidget() {
 class VeloraWidgetActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
+        val manager = AppWidgetManager.getInstance(context)
+        if (action == ACTION_REFRESH_WIDGETS) {
+            val standard = manager.getAppWidgetIds(ComponentName(context, VeloraStandardWidget::class.java))
+            val cassette = manager.getAppWidgetIds(ComponentName(context, VeloraCassetteWidget::class.java))
+            render(context, manager, standard, false)
+            render(context, manager, cassette, true)
+            return
+        }
         if (action != ACTION_PREVIOUS && action != ACTION_TOGGLE && action != ACTION_NEXT) return
         val pending = goAsync()
         val future = controller(context)
@@ -117,7 +126,6 @@ class VeloraWidgetActionReceiver : BroadcastReceiver() {
             } finally {
                 MediaController.releaseFuture(future)
                 pending.finish()
-                val manager = AppWidgetManager.getInstance(context)
                 val standard = manager.getAppWidgetIds(ComponentName(context, VeloraStandardWidget::class.java))
                 val cassette = manager.getAppWidgetIds(ComponentName(context, VeloraCassetteWidget::class.java))
                 render(context, manager, standard, false)
