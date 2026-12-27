@@ -1131,12 +1131,12 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                     modifier = Modifier
                         .fillMaxSize()
                         .then(if (showQueue || showAudioStudio) Modifier else Modifier)
-                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
                         .padding(bottom = 76.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                        modifier = Modifier.fillMaxWidth().height(34.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
@@ -1595,7 +1595,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                         }
                         }
                     } else {
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(4.dp))
 
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
@@ -1627,7 +1627,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                 album = currentSong.album,
                                 accent = activePalette.accent,
                                 isPlaying = isPlaying,
-                                modifier = Modifier.size((androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp - 500).coerceIn(48, 176).dp).widthIn(max = 176.dp)
+                                modifier = Modifier.size((androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp - 620).coerceIn(112, 148).dp).widthIn(max = 148.dp)
                             )
                         } else {
                             AuroraPlayerArtwork(
@@ -1649,17 +1649,6 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             )
                         }
 
-                        if (embeddedLyrics.isNotEmpty() || !unsyncedLyrics.isNullOrBlank()) {
-                            Text(
-                                embeddedLyrics.getOrNull(activeLyricIndex)?.text ?: unsyncedLyrics.orEmpty(),
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                                color = Color.White.copy(alpha = 0.82f),
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
                         Spacer(Modifier.height(6.dp))
 
                         Text(
@@ -1670,7 +1659,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(Modifier.height(7.dp))
+                        Spacer(Modifier.height(3.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
@@ -1720,7 +1709,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(3.dp))
 
                         OpenWalkmanSeekTimeline(
                             positionFraction = sliderPosition,
@@ -1778,7 +1767,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                     if (player.isPlaying) player.pause()
                                     else player.play()
                                 },
-                                modifier = Modifier.size(68.dp),
+                                modifier = Modifier.size(60.dp),
                                 shape = RoundedCornerShape(50.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = activePalette.accent),
                                 contentPadding = PaddingValues(0.dp)
@@ -1869,7 +1858,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             }
                         }
 
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(3.dp))
                     }
                 }
             } else {
