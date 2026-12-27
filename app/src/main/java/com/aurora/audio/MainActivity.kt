@@ -988,9 +988,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
             }
             preferences.edit().putString("lyrics_uri_${trackUri.hashCode()}", uri.toString()).apply()
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-                val raw = runCatching {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                }.getOrNull()?.take(2 * 1024 * 1024).orEmpty()
+                val raw = LyricsSidecarResolver.readText(context, uri).orEmpty()
                 val parsed = if (raw.trimStart().startsWith("<")) {
                     TtmlLyricsParser.parse(raw, lyricOffsetMs)
                 } else {
@@ -1016,12 +1014,8 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
             preferences.edit().putString("lyrics_uri_${source.hashCode()}", sidecarUri.toString()).apply()
         }
         val raw = withContext(Dispatchers.IO) {
-            sidecarUri?.let { uri ->
-                runCatching {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                }.getOrNull()
-            }
-        }?.take(2 * 1024 * 1024) ?: return@LaunchedEffect
+            sidecarUri?.let { uri -> LyricsSidecarResolver.readText(context, uri) }
+        } ?: return@LaunchedEffect
         val parsed = if (raw.trimStart().startsWith("<")) {
             TtmlLyricsParser.parse(raw, lyricOffsetMs)
         } else {

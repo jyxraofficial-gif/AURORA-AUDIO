@@ -1,5 +1,7 @@
 package com.aurora.audio
 
+import java.util.Locale
+
 /** Source-file facets only; these never claim to describe the negotiated output device. */
 internal enum class AudioCollection { LOSSLESS, HI_RES, DSD, COMPRESSED, UNKNOWN }
 
@@ -10,7 +12,7 @@ internal object LibraryCollections {
 
     fun extension(uriOrName: String): String {
         val clean = uriOrName.substringBefore('?').substringBefore('#')
-        return clean.substringAfterLast('.', "").lowercase()
+        return clean.substringAfterLast('.', "").lowercase(Locale.ROOT)
     }
 
     fun collection(uriOrName: String, sampleRateHz: Int? = null): AudioCollection {
