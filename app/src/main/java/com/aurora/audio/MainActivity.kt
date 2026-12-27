@@ -66,6 +66,7 @@ import com.aurora.audio.metadata.LrcLyricsParser
 import com.aurora.audio.metadata.TtmlLyricsParser
 import com.aurora.audio.metadata.TimedLyricLine
 import com.aurora.audio.dsp.Aurora31BandEqPanel
+import com.aurora.audio.dsp.ParametricEqPanel
 import com.aurora.audio.dsp.AudioDiagnosticsPanel
 import com.aurora.audio.bluetooth.BluetoothAudioRoutePanel
 import kotlinx.coroutines.Dispatchers
@@ -1363,6 +1364,14 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                 preferences.edit().putBoolean("direct_source_enabled", enabled)
                                     .putBoolean("dsp_enabled", !enabled).apply()
                             }
+                        )
+
+                        Spacer(Modifier.height(12.dp))
+
+                        ParametricEqPanel(
+                            settings = AuroraDspRuntime.settings,
+                            preferences = preferences,
+                            accentColor = activePalette.accent
                         )
 
                         Spacer(Modifier.height(16.dp))
