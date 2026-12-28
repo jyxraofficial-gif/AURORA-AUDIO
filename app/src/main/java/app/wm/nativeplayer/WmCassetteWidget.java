@@ -1,5 +1,7 @@
 package app.wm.nativeplayer;
 
+import com.aurora.audio.R;
+
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
