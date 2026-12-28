@@ -1,3 +1,4 @@
+# Java source header normalization guard
 name: OpenWalkman migration and ARM64 build
 # Import runs before SDK/NDK provisioning so source lands independently of toolchain setup.
 
