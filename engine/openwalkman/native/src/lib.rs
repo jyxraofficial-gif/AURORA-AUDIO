@@ -105,11 +105,22 @@ pub fn run() {
         .unwrap_or_else(std::env::temp_dir);
     let log_dir = folder.clone();
     std::panic::set_hook(Box::new(move |info| {
-        let _ = std::fs::create_dir_all(&log_dir);
-        let _ = std::fs::write(
-            log_dir.join("crash.log"),
-            format!("{info}\n{:?}\n", std::backtrace::Backtrace::force_capture()),
+        let report = format!(
+            "Velora/OpenWalkman Rust panic\nthread: {:?}\n{info}\n{:?}\n",
+            std::thread::current().name(),
+            std::backtrace::Backtrace::force_capture()
         );
+        // Keep panic details visible to Android logcat as well as the private crash log.
+        eprintln!("{report}");
+        let _ = std::fs::create_dir_all(&log_dir);
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log_dir.join("crash.log"))
+        {
+            use std::io::Write as _;
+            let _ = file.write_all(report.as_bytes());
+        }
     }));
     let base = std::env::current_exe()
         .ok()

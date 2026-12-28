@@ -358,7 +358,10 @@ impl Player {
                 #[cfg(target_os = "android")]
                 crate::android_audio::boost_audio_thread();
                 if let Err(msg) = run(source, at, bits, opts, &s, &tl, &pf, &ts, &m, &d, &cmd_rx) {
-                    m.lock().unwrap().error = Some(friendly_audio_error(msg));
+                    eprintln!("wm-audio-decode returned an error: {msg}");
+                    if let Ok(mut meter) = m.lock() {
+                        meter.error = Some(friendly_audio_error(msg));
+                    }
                 }
             })
             .expect("spawn audio decoder thread");
@@ -2202,15 +2205,17 @@ fn run_single(
     };
     let mut fx = crate::dsp::Chain::new(rate, initial_cfg);
     let mut resampled = convert.is_some();
-    meter.lock().unwrap().path = format_route_path(
-        route,
-        output_rate,
-        cur_bits,
-        cur_dsd_mult,
-        resampled,
-        is_exclusive_out,
-        initial_cfg,
-    );
+    if let Ok(mut meter_state) = meter.lock() {
+        meter_state.path = format_route_path(
+            route,
+            output_rate,
+            cur_bits,
+            cur_dsd_mult,
+            resampled,
+            is_exclusive_out,
+            initial_cfg,
+        );
+    }
     let mut sent = 0u64;
     let mut eof = false;
     let mut pending = [VecDeque::new(), VecDeque::new()];
@@ -2559,7 +2564,9 @@ fn run_single(
                 let (_, next_track) = pending_switches.pop_front().unwrap();
                 if is_tail.load(Ordering::Acquire) {
                     // Dying crossfade tail reached the end of its own track: stop cleanly!
-                    meter.lock().unwrap().ended = true;
+                    if let Ok(mut meter_state) = meter.lock() {
+                        meter_state.ended = true;
+                    }
                     return Ok(None);
                 }
                 *live_track = next_track;
@@ -2575,15 +2582,19 @@ fn run_single(
                 break;
             }
         }
-        meter.lock().unwrap().seconds =
-            track_start_sec + played.saturating_sub(track_play_base) as f64 / output_rate as f64;
+        if let Ok(mut meter_state) = meter.lock() {
+            meter_state.seconds =
+                track_start_sec + played.saturating_sub(track_play_base) as f64 / output_rate as f64;
+        }
         if eof && played >= sent {
             if !is_tail.load(Ordering::Acquire) {
                 if let Some(next) = deferred_next.take() {
                     return Ok(Some((next, 0.0)));
                 }
             }
-            meter.lock().unwrap().ended = true;
+            if let Ok(mut meter_state) = meter.lock() {
+                meter_state.ended = true;
+            }
             break;
         }
         // Adaptive software cushion: 0.60 s foreground (snappy live EQ/DSP response) expanding
@@ -2630,15 +2641,17 @@ fn run_single(
                 last_rev = rev;
                 let snap = live_dsp.snapshot();
                 fx.reconfigure(snap);
-                meter.lock().unwrap().path = format_route_path(
-                    route,
-                    output_rate,
-                    cur_bits,
-                    cur_dsd_mult,
-                    resampled,
-                    false,
-                    snap,
-                );
+                if let Ok(mut meter_state) = meter.lock() {
+                    meter_state.path = format_route_path(
+                        route,
+                        output_rate,
+                        cur_bits,
+                        cur_dsd_mult,
+                        resampled,
+                        false,
+                        snap,
+                    );
+                }
             }
             fx.process(&mut samples_buf);
         }

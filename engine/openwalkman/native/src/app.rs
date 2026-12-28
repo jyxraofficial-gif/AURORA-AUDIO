@@ -2794,7 +2794,8 @@ impl App {
             self.save();
         }
         if let Some((old, duration)) = &self.shell.tail {
-            if self.position >= *duration || old.meter.lock().unwrap().ended {
+            let tail_ended = old.meter.lock().map(|meter| meter.ended).unwrap_or(false);
+            if self.position >= *duration || tail_ended {
                 self.shell.tail = None;
             }
             if self.route.contains("Direct") {
