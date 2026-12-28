@@ -2729,17 +2729,22 @@ impl App {
                     bands: self.opts.bands,
                     fx: self.opts.fx,
                 });
-                let mut m = player.meter.lock().unwrap();
-                self.position = m.seconds;
-                self.route = m.path.clone();
-                if self.volume() != 120
-                    && !self.opts.exclusive
-                    && !self.route.starts_with("Native DSD")
-                {
-                    self.route = self.route.replace("Direct", "Volume");
+                // A panic on the audio worker can poison the meter mutex. The UI
+                // must not turn that secondary failure into an app-wide panic.
+                // Skip this frame's telemetry and let the playback error/recovery path
+                // report the original worker failure instead.
+                if let Ok(mut m) = player.meter.lock() {
+                    self.position = m.seconds;
+                    self.route = m.path.clone();
+                    if self.volume() != 120
+                        && !self.opts.exclusive
+                        && !self.route.starts_with("Native DSD")
+                    {
+                        self.route = self.route.replace("Direct", "Volume");
+                    }
+                    ended = m.ended;
+                    error = m.error.take();
                 }
-                ended = m.ended;
-                error = m.error.take();
             }
         }
         if let Some(err) = error {
