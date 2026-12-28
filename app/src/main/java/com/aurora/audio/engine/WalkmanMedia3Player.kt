@@ -12,6 +12,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.SimpleBasePlayer
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.aurora.audio.dsp.AuroraDspRuntime
+import com.aurora.audio.dsp.AuroraDspSettings
+import com.aurora.audio.dsp.DspConfig
 import java.io.Closeable
 import kotlin.random.Random
 
@@ -22,7 +25,8 @@ import kotlin.random.Random
  */
 class WalkmanMedia3Player(
     private val resolver: ContentResolver,
-    looper: Looper = Looper.getMainLooper()
+    looper: Looper = Looper.getMainLooper(),
+    private val dspSettings: AuroraDspSettings = AuroraDspRuntime.settings
 ) : SimpleBasePlayer(looper), Closeable {
 
     private val handler = Handler(looper)
@@ -38,6 +42,16 @@ class WalkmanMedia3Player(
     private var lastError: androidx.media3.common.PlaybackException? = null
     private var shuffleBag = mutableListOf<Int>()
     private var replayGainMultiplier = 1f
+    private var lastNativeDspConfig: DspConfig? = null
+
+    private fun syncNativeDsp() {
+        val active = native ?: return
+        val config = dspSettings.snapshot()
+        if (config != lastNativeDspConfig) {
+            active.setDspConfig(config)
+            lastNativeDspConfig = config
+        }
+    }
 
     fun setReplayGainMultiplier(multiplier: Float) {
         replayGainMultiplier = if (multiplier.isFinite()) multiplier.coerceIn(0f, 16f) else 1f
@@ -51,6 +65,7 @@ class WalkmanMedia3Player(
             if (released) return
             val active = native
             if (active != null) {
+                runCatching { syncNativeDsp() }.onFailure { fail(it) }
                 runCatching { basePositionMs = active.positionMs() }
                     .onFailure { fail(it) }
                 if (runCatching { active.isEnded() }.getOrDefault(false)) {
@@ -202,6 +217,7 @@ class WalkmanMedia3Player(
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         playWhenReadyValue = playWhenReady
         if (playWhenReady) {
+            runCatching { syncNativeDsp() }.onFailure { fail(it) }
             if (playlist.isNotEmpty() && native == null) openCurrent(basePositionMs)
             if (playbackStateValue == Player.STATE_ENDED && native != null) {
                 native?.seekTo(0L)
@@ -291,7 +307,9 @@ class WalkmanMedia3Player(
         playbackStateValue = Player.STATE_BUFFERING
         try {
             native = OpenWalkmanNative.open(resolver, uri)
+            lastNativeDspConfig = null
             native?.setGain(replayGainMultiplier)
+            syncNativeDsp()
             if (positionMs > 0L) native?.seekTo(positionMs)
             basePositionMs = positionMs.coerceAtLeast(0L)
             playbackStateValue = Player.STATE_READY
@@ -363,6 +381,7 @@ class WalkmanMedia3Player(
         handler.removeCallbacks(ticker)
         runCatching { native?.close() }
         native = null
+        lastNativeDspConfig = null
     }
 
     private fun releaseNativePlayer() {
