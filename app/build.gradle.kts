@@ -40,7 +40,7 @@ val buildOpenWalkmanNative by tasks.registering(Exec::class) {
         "cargo", "ndk",
         "-t", "arm64-v8a",
         "-o", "${projectDir}/src/main/jniLibs",
-        "build", "--release"
+        "build"
     )
     inputs.files(fileTree("${rootDir}/engine/openwalkman") { include("**/*.rs", "**/Cargo.toml") })
     outputs.dir("${projectDir}/src/main/jniLibs")
