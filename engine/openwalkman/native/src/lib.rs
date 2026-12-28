@@ -2,6 +2,7 @@
 mod android_audio;
 mod audio_ring;
 mod dsp;
+mod resampler;
 
 use android_audio::AndroidAudioStream;
 use dsp::DspShared;
@@ -67,10 +68,11 @@ pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeOpen
     let volume = Arc::new(std::sync::atomic::AtomicU8::new(120));
     let mix = Arc::new(AtomicU32::new(1.0f32.to_bits()));
     let dsp = Arc::new(DspShared::new());
-    let audio = match AndroidAudioStream::open(rate,true,volume,Some(mix.clone()),None,paused.clone(),dsp.clone()) {
+    let audio = match AndroidAudioStream::open(rate,false,volume,Some(mix.clone()),None,paused.clone(),dsp.clone()) {
         Ok(v)=>v, Err(e)=>{fail(&mut env,&e);return 0;}
     };
     if channels == 0 || channels > 2 { fail(&mut env,"Unsupported channel layout"); return 0; }
+    let output_rate = audio.rate;
     let ring = audio.ring.clone();
     let decoder_thread = decoder.clone();
     let stop_thread = stop.clone();
@@ -78,6 +80,8 @@ pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeOpen
     let worker = thread::Builder::new().name("Velora-Walkman-Decode".into()).spawn(move || {
         super_boost_audio_thread();
         let mut decoded = Vec::<f32>::with_capacity(8192);
+        let mut converted = Vec::<f32>::with_capacity(8192);
+        let mut resampler = resampler::PcmResampler::new(rate, output_rate, channels).expect("validated PCM resampler rates");
         while !stop_thread.load(Ordering::Acquire) {
             if ended_thread.load(Ordering::Acquire) || ring.available_write() < 4096 { thread::sleep(Duration::from_millis(4)); continue; }
             decoded.clear();
@@ -88,19 +92,23 @@ pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeOpen
                 thread::sleep(Duration::from_millis(8));
                 continue;
             }
+            converted.clear();
+            resampler.process(&decoded, &mut converted);
             if channels == 1 {
-                for sample in decoded.iter().copied() {
+                for sample in converted.iter().copied() {
                     let pair=[sample,sample];
+                    if ring.available_write() < 2 { break; }
                     let _=ring.push_slice(&pair);
                 }
             } else {
-                let _=ring.push_slice(&decoded);
+                let writable = ring.available_write().min(converted.len()) & !1usize;
+                if writable > 0 { let _=ring.push_slice(&converted[..writable]); }
             }
         }
     }).map_err(|e|e.to_string());
     let worker = match worker { Ok(v)=>v, Err(e)=>{fail(&mut env,&e);return 0;} };
     let handle = NEXT.fetch_add(1,Ordering::Relaxed) as jlong;
-    let player=Player{decoder,audio,stop,worker:Some(worker),ended,rate,mix,metadata_json,dsp};
+    let player=Player{decoder,audio,stop,worker:Some(worker),ended,rate:output_rate,mix,metadata_json,dsp};
     if let Ok(mut map)=players().lock(){map.insert(handle,player);} else {fail(&mut env,"Player registry unavailable");return 0;}
     handle
 }
