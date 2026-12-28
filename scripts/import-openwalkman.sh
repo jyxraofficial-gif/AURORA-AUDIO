@@ -2,12 +2,27 @@
 set -euo pipefail
 
 UPSTREAM_URL="https://github.com/ExelecAKL/OpenWalkman.git"
-UPSTREAM_REF="${OPENWALKMAN_REF:-main}"
-WORK_DIR="${RUNNER_TEMP:-/tmp}/openwalkman-import"
+UPSTREAM_COMMIT="${OPENWALKMAN_COMMIT:?Set OPENWALKMAN_COMMIT to a pinned upstream SHA}"
+MARKER_FILE=".openwalkman-upstream-commit"
+WORK_DIR="${RUNNER_TEMP:-/tmp}/openwalkman-import-$UPSTREAM_COMMIT"
 SOURCE_DIR="$WORK_DIR/source"
 
+if [[ -f "$MARKER_FILE" ]] && [[ "$(tr -d '\\r\\n' < "$MARKER_FILE")" == "$UPSTREAM_COMMIT" ]]; then
+  echo "OpenWalkman upstream $UPSTREAM_COMMIT is already imported; skipping."
+  exit 0
+fi
+
 rm -rf "$WORK_DIR"
-git clone --depth 1 --branch "$UPSTREAM_REF" "$UPSTREAM_URL" "$SOURCE_DIR"
+mkdir -p "$SOURCE_DIR"
+git -C "$SOURCE_DIR" init -q
+git -C "$SOURCE_DIR" remote add origin "$UPSTREAM_URL"
+git -C "$SOURCE_DIR" fetch --depth 1 origin "$UPSTREAM_COMMIT"
+git -C "$SOURCE_DIR" checkout --detach FETCH_HEAD
+RESOLVED_COMMIT="$(git -C "$SOURCE_DIR" rev-parse HEAD)"
+if [[ "$RESOLVED_COMMIT" != "$UPSTREAM_COMMIT" ]]; then
+  echo "::error::Fetched OpenWalkman $RESOLVED_COMMIT, expected $UPSTREAM_COMMIT"
+  exit 1
+fi
 
 # Keep the upstream license/notice alongside imported code.
 mkdir -p licenses/openwalkman
@@ -55,23 +70,18 @@ fi
 # Replace the existing Compose launcher with the upstream NativeActivity.
 python3 - <<'PY'
 from pathlib import Path
+import re
+
 p = Path("app/src/main/AndroidManifest.xml")
 s = p.read_text()
-s = s.replace('android:name=".MainActivity"', 'android:name="app.wm.nativeplayer.WmActivity"')
-s = s.replace('android:launchMode="singleTop"', 'android:launchMode="singleTask"')
-s = s.replace('android:theme="@android:style/Theme.Material.Light.NoActionBar"',
-              'android:theme="@android:style/Theme.DeviceDefault.NoActionBar"')
-s = s.replace('        android:label="Velora"', '        android:label="Velora"')
-s = s.replace('    <application', '''    <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <application''')
-s = s.replace('        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">', '''        android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
-        android:requestLegacyExternalStorage="true">
-        <activity
+
+# Remove either launcher declaration before inserting exactly one NativeActivity.
+s = re.sub(
+    r'\\s*<activity\\s+android:name="(?:\\.MainActivity|app\\.wm\\.nativeplayer\\.WmActivity)"[\\s\\S]*?</activity>',
+    '',
+    s,
+)
+activity = """        <activity
             android:name="app.wm.nativeplayer.WmActivity"
             android:exported="true"
             android:launchMode="singleTask"
@@ -83,12 +93,27 @@ s = s.replace('        android:theme="@android:style/Theme.DeviceDefault.NoActio
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>''')
-# Remove the former Compose launcher block if the string substitution created duplicate launchers.
-start = s.find('        <activity\n            android:name=".MainActivity"')
-if start >= 0:
-    end = s.find('        </activity>', start) + len('        </activity>\n')
-    s = s[:start] + s[end:]
+        </activity>
+"""
+if 'android:name="app.wm.nativeplayer.WmActivity"' in s:
+    raise SystemExit("Unexpected WmActivity remained after launcher normalization")
+s = s.replace("</application>", activity + "    </application>")
+
+permissions = [
+    "android.permission.INTERNET",
+    "android.permission.ACCESS_WIFI_STATE",
+    "android.permission.ACCESS_NETWORK_STATE",
+    "android.permission.CHANGE_WIFI_MULTICAST_STATE",
+    "android.permission.POST_NOTIFICATIONS",
+    "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+]
+missing = [name for name in permissions if f'android:name="{name}"' not in s]
+if missing:
+    block = "".join(f'    <uses-permission android:name="{name}" />\\n' for name in missing)
+    s = s.replace("    <application", block + "    <application", 1)
+
+s = s.replace('android:theme="@android:style/Theme.Material.Light.NoActionBar"',
+              'android:theme="@android:style/Theme.DeviceDefault.NoActionBar"')
 p.write_text(s)
 PY
 
@@ -127,7 +152,8 @@ License and upstream notices are retained in ../../licenses/openwalkman/.
 Sony trademarks, third-party marks/artwork and bundled fonts are excluded from this integration.
 EOF
 
-git add engine/openwalkman licenses/openwalkman app/src/main/java/app/wm/nativeplayer app/src/main/res
+printf '%s\\n' "$UPSTREAM_COMMIT" > "$MARKER_FILE"
+git add "$MARKER_FILE" engine/openwalkman licenses/openwalkman app/src/main/java/app/wm/nativeplayer app/src/main/res
 if git diff --cached --quiet; then
   echo "No upstream source changes to commit."
   exit 0
