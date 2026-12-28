@@ -9,6 +9,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -254,10 +256,11 @@ private fun TransportRow(
 
 @Composable
 private fun MechanicalKey(label: String, primary: Boolean, onClick: () -> Unit, modifier: Modifier, active: Boolean = false) {
-    var down by remember { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+    val down by interaction.collectIsPressedAsState()
     val depth by androidx.compose.animation.core.animateFloatAsState(if (down || active) 1f else 0f, label = "key-depth")
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().height(48.dp).clickable(onClick = onClick).shadow(3.dp, RoundedCornerShape(5.dp))
+        Box(Modifier.fillMaxWidth().height(48.dp).clickable(interactionSource = interaction, indication = null, onClick = onClick).shadow(3.dp, RoundedCornerShape(5.dp))
             .clip(RoundedCornerShape(5.dp))
             .background(Brush.verticalGradient(if (primary) listOf(Color(0xFFFFD28A), Color(0xFFB85C27)) else listOf(Color(0xFFE8E9E8), Color(0xFF85898C))))
             .border(1.dp, Color.White.copy(alpha=.45f), RoundedCornerShape(5.dp))
