@@ -1026,11 +1026,14 @@ impl App {
         self.change_page(page, false);
     }
     fn load_icon_rgba(&self, name: &str) -> image::RgbaImage {
-        let bytes = std::fs::read(self.lib.root.join("ui").join(format!("{name}.png")))
-            .unwrap_or_default();
-        let mut im = image::load_from_memory(&bytes)
-            .unwrap_or_default()
-            .into_rgba8();
+        let path = self.lib.root.join("ui").join(format!("{name}.png"));
+        let im = std::fs::read(path)
+            .ok()
+            .and_then(|bytes| image::load_from_memory(&bytes).ok())
+            .map(|image| image.into_rgba8())
+            // A missing/corrupt asset must not create a zero-sized egui texture.
+            // The Gradle asset-staging task packages the complete upstream UI set.
+            .unwrap_or_else(|| image::RgbaImage::from_pixel(1, 1, image::Rgba([0, 0, 0, 0])));
         // Use Sony's monochrome silhouettes as template icons on the dark surface.
         if name == "a_asc_location_type_icon_home"
             || name == "a_mdr_setup_func_icon_nc_optimizer"

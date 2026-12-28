@@ -20,6 +20,12 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    // Package only the upstream OpenWalkman runtime assets consumed by Android.
+    // Keep desktop demo tracks, artwork and font bundles out of the APK.
+    sourceSets.getByName("main").assets.srcDir(
+        layout.buildDirectory.dir("generated/openwalkmanAssets")
+    )
 }
 
 val buildOpenWalkmanNative by tasks.registering(Exec::class) {
@@ -38,6 +44,16 @@ val buildOpenWalkmanNative by tasks.registering(Exec::class) {
     outputs.dir("${projectDir}/src/main/jniLibs")
 }
 
+val stageOpenWalkmanAssets by tasks.registering(Copy::class) {
+    group = "build"
+    description = "Stage the upstream OpenWalkman Android UI and device assets."
+    from(fileTree("${rootDir}/engine/openwalkman/native/assets") {
+        include("ui/**")
+        include("devices/**")
+    })
+    into(layout.buildDirectory.dir("generated/openwalkmanAssets"))
+}
+
 tasks.named("preBuild").configure {
-    dependsOn(buildOpenWalkmanNative)
+    dependsOn(buildOpenWalkmanNative, stageOpenWalkmanAssets)
 }
