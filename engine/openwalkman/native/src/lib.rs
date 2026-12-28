@@ -31,7 +31,7 @@ fn fail(env: &mut JNIEnv, message: &str) { let _ = env.throw_new("java/lang/Ille
 pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeAbiVersion(_: JNIEnv, _: JClass) -> jint { 2 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeBackendName(env: JNIEnv, _: JClass) -> jstring {
+pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeBackendName(mut env: JNIEnv, _: JClass) -> jstring {
     env.new_string("OpenWalkman wm-player / Android AAudio").unwrap().into_raw()
 }
 
