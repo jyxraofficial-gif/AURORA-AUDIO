@@ -1099,16 +1099,13 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
         ) {
             Box(Modifier.fillMaxSize()) {
             if (showPlayer && currentSong == null) {
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(Color(0xFF090A0C))
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
                 ) {
-                    Spacer(Modifier.weight(1f))
                     FoldmanPlayerSurface(
+                        modifier = Modifier.fillMaxSize(),
                         state = FoldmanDeckState(
                             title = if (hasPermission) "No track selected" else "Music access needed",
                             artist = "Open your library to begin",
@@ -1127,7 +1124,6 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                         onNext = {},
                         onOpenLibrary = { openHub("library") }
                     )
-                    Spacer(Modifier.weight(1f))
                 }
             } else if (showPlayer && currentSong != null) {
                 Column(
