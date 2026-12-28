@@ -6,6 +6,7 @@
 //! - Zero heap allocations or frees (`Vec::drop` never runs in the audio callback).
 //! - Zero OS syscalls on the steady-state render path.
 
+use crate::dsp::{BiquadCoeffs, BiquadState, DspShared, FILTERS};
 use std::{
     cell::UnsafeCell,
     sync::{
@@ -244,6 +245,12 @@ pub struct RenderKernel {
     pause_env: f32,
     pause_slew: f32,
     stride: usize,
+    dsp: Arc<DspShared>,
+    dsp_generation: u64,
+    dsp_flags: u32,
+    dsp_gain: f32,
+    dsp_coeffs: [BiquadCoeffs; FILTERS],
+    dsp_states: [[BiquadState; FILTERS]; 2],
 }
 
 impl RenderKernel {
@@ -256,6 +263,7 @@ impl RenderKernel {
         mix: Option<Arc<AtomicU32>>,
         fade_from: Option<(Arc<AtomicU32>, f64)>,
         paused: Arc<AtomicBool>,
+        dsp: Arc<DspShared>,
     ) -> Self {
         let rate = sample_rate.max(8_000) as f32;
         let initial_gain = volume_level(volume.load(Ordering::Relaxed))
@@ -276,16 +284,33 @@ impl RenderKernel {
             pause_env: 0.0,
             pause_slew: (1. / (0.006 * rate)).min(1.),
             stride: channels.max(1),
+            dsp,
+            dsp_generation: u64::MAX,
+            dsp_flags: 1 | 8,
+            dsp_gain: 1.0,
+            dsp_coeffs: [BiquadCoeffs { b0: 1.0, b1: 0.0, b2: 0.0, a1: 0.0, a2: 0.0 }; FILTERS],
+            dsp_states: [[BiquadState::default(); FILTERS]; 2],
         }
     }
 
     #[inline]
     fn target_level(&self) -> f32 {
-        volume_level(self.volume.load(Ordering::Relaxed))
-            * self
-                .mix
-                .as_ref()
-                .map_or(1., |g| f32::from_bits(g.load(Ordering::Relaxed)))
+        let replay_gain = if self.dsp_flags & 1 != 0 {
+            self.mix.as_ref().map_or(1., |g| f32::from_bits(g.load(Ordering::Relaxed)))
+        } else { 1.0 };
+        volume_level(self.volume.load(Ordering::Relaxed)) * replay_gain
+    }
+
+    #[inline]
+    fn refresh_dsp(&mut self) {
+        let generation = self.dsp.generation();
+        if generation != self.dsp_generation {
+            let (flags, gain) = self.dsp.snapshot(&mut self.dsp_coeffs);
+            self.dsp_flags = flags;
+            self.dsp_gain = gain;
+            self.dsp_generation = generation;
+            self.dsp_states = [[BiquadState::default(); FILTERS]; 2];
+        }
     }
 
     /// Renders `out.len() / stride` output frames into `out` via `convert(f32) -> T`.
@@ -293,6 +318,7 @@ impl RenderKernel {
     #[inline]
     pub fn render_into<T: Copy>(&mut self, out: &mut [T], zero: T, convert: impl Fn(f32) -> T) {
         out.fill(zero);
+        self.refresh_dsp();
         let want_paused = self.paused.load(Ordering::Acquire);
         if want_paused && self.pause_env <= 0.0001 {
             self.pause_env = 0.0;
@@ -315,6 +341,10 @@ impl RenderKernel {
         let pause_slew = self.pause_slew;
         let fade = &mut self.fade;
         let elapsed = &mut self.elapsed;
+        let dsp_flags = self.dsp_flags;
+        let dsp_gain = self.dsp_gain;
+        let dsp_coeffs = &self.dsp_coeffs;
+        let dsp_states = &mut self.dsp_states;
 
         let _ = ring.drain_stereo_frames(total_frames, |l, r| {
             *pause_env += (p_target - *pause_env).clamp(-pause_slew, pause_slew);
@@ -332,10 +362,17 @@ impl RenderKernel {
             };
             let base = frame_idx * stride;
             if stride == 1 {
-                out[base] = convert((l + r) * 0.5 * eff_gain);
+                let mut sample = (l + r) * 0.5;
+                if dsp_flags & 1 != 0 { sample = process_dsp(sample, 0, dsp_flags, dsp_gain, dsp_coeffs, dsp_states); }
+                out[base] = convert(sample * eff_gain);
             } else {
-                out[base] = convert(l * eff_gain);
-                out[base + 1] = convert(r * eff_gain);
+                let mut left = l; let mut right = r;
+                if dsp_flags & 1 != 0 {
+                    left = process_dsp(left, 0, dsp_flags, dsp_gain, dsp_coeffs, dsp_states);
+                    right = process_dsp(right, 1, dsp_flags, dsp_gain, dsp_coeffs, dsp_states);
+                }
+                out[base] = convert(left * eff_gain);
+                out[base + 1] = convert(right * eff_gain);
             }
             frame_idx += 1;
             frames_played += 1;
@@ -565,4 +602,17 @@ mod tests {
         assert!(out.iter().all(|&x| x == 0.0));
         assert_eq!(count.load(Ordering::Relaxed), played_after_pause);
     }
+}
+
+#[inline]
+fn process_dsp(sample: f32, channel: usize, flags: u32, gain: f32, coeffs: &[BiquadCoeffs; FILTERS], states: &mut [[BiquadState; FILTERS]; 2]) -> f32 {
+    let mut value = sample * gain;
+    if !value.is_finite() { return 0.0; }
+    if flags & 2 != 0 { for i in 0..33 { value = states[channel][i].process(value, coeffs[i]); } }
+    if flags & 4 != 0 { for i in 33..38 { value = states[channel][i].process(value, coeffs[i]); } }
+    if flags & 8 != 0 {
+        let magnitude=value.abs();
+        if magnitude>0.9 { let t=((magnitude-0.9)/0.3).clamp(0.0,1.0); let limited=0.9+0.3*(t-t*t+t*t*t/3.0); value=value.signum()*limited.min(1.0); }
+    }
+    if value.is_finite() { value } else { 0.0 }
 }
