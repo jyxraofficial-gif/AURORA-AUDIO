@@ -70,7 +70,7 @@ from pathlib import Path
 for p in Path("app/src/main/java/app/wm/nativeplayer").glob("*.java"):
     s = p.read_text()
     if "R." in s and "import com.aurora.audio.R;" not in s:
-        s = s.replace("package app.wm.nativeplayer;", "package app.wm.nativeplayer;\\n\\nimport com.aurora.audio.R;", 1)
+        s = s.replace("package app.wm.nativeplayer;", "package app.wm.nativeplayer;\n\nimport com.aurora.audio.R;", 1)
         p.write_text(s)
 PY
 if [[ -d "$SOURCE_DIR/native/android/res" ]]; then
