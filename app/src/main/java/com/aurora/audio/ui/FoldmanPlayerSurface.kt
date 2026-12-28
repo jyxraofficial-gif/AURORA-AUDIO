@@ -84,13 +84,20 @@ fun FoldmanPlayerSurface(
     }
     var leftVu by remember { mutableFloatStateOf(0f) }
     var rightVu by remember { mutableFloatStateOf(0f) }
-    // Reel rotation is derived from the player's real media position, not wall-clock time.
-    // Pausing freezes the tape; seeking and playback-speed changes are reflected by Media3 position.
-    val reelTarget = if (hasTrack) (state.positionMs * 0.036f) % 360f else 0f
-    val reelPhase by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = reelTarget,
+    // Integrate tape travel against changing pack radius. The supply reel slows as its
+    // pack shrinks; the take-up reel slows as its pack grows. Position is sourced from Media3.
+    val tapeProgress = if (hasTrack) state.progress else 0f
+    val supplyTarget = cassetteReelAngle(tapeProgress, takeUp = false)
+    val takeUpTarget = cassetteReelAngle(tapeProgress, takeUp = true)
+    val supplyPhase by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = supplyTarget,
         animationSpec = tween(durationMillis = 240, easing = LinearEasing),
-        label = "tape-position-reels"
+        label = "supply-reel-position"
+    )
+    val takeUpPhase by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = takeUpTarget,
+        animationSpec = tween(durationMillis = 240, easing = LinearEasing),
+        label = "take-up-reel-position"
     )
     LaunchedEffect(state.isPlaying, levels) {
         while (isActive) {
@@ -126,7 +133,7 @@ fun FoldmanPlayerSurface(
             ) {
                 if (wide) {
                     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        CassetteLabel(state, artwork, Modifier.weight(1.1f).fillMaxHeight(), accent, reelPhase)
+                        CassetteLabel(state, artwork, Modifier.weight(1.1f).fillMaxHeight(), accent, supplyPhase, takeUpPhase)
                         Column(Modifier.weight(.9f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
                             CounterAndMeters(state.counter, leftVu, rightVu, Modifier.fillMaxWidth().weight(1f))
                             TransportRow(state, accent, onStop, onRewind, onPlayPause, onFastForward, onPrevious, onNext,
@@ -135,7 +142,7 @@ fun FoldmanPlayerSurface(
                     }
                 } else {
                     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        CassetteLabel(state, artwork, Modifier.fillMaxWidth().weight(1f), accent, reelPhase)
+                        CassetteLabel(state, artwork, Modifier.fillMaxWidth().weight(1f), accent, supplyPhase, takeUpPhase)
                         if (half) CounterAndMeters(state.counter, leftVu, rightVu, Modifier.fillMaxWidth().weight(.34f))
                         else CounterStrip(state.counter, state.progress)
                     }
@@ -163,7 +170,7 @@ fun FoldmanPlayerSurface(
 }
 
 @Composable
-private fun CassetteLabel(state: FoldmanDeckState, artwork: Bitmap?, modifier: Modifier, accent: Color, phase: Float) {
+private fun CassetteLabel(state: FoldmanDeckState, artwork: Bitmap?, modifier: Modifier, accent: Color, supplyPhase: Float, takeUpPhase: Float) {
     Box(modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFF17191B))
         .border(1.dp, Color(0xFF5A5D60), RoundedCornerShape(10.dp)).padding(8.dp)) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
@@ -187,9 +194,9 @@ private fun CassetteLabel(state: FoldmanDeckState, artwork: Bitmap?, modifier: M
                 .border(1.dp, Color(0xFF777A7D), RoundedCornerShape(7.dp))) {
                 Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically) {
-                    Reel(phase, Modifier.weight(1f).fillMaxHeight())
+                    Reel(supplyPhase, Modifier.weight(1f).fillMaxHeight())
                     Box(Modifier.weight(.8f).height(5.dp).background(Color(0xFFB49B70)))
-                    Reel(-phase * 1.17f, Modifier.weight(1f).fillMaxHeight())
+                    Reel(takeUpPhase, Modifier.weight(1f).fillMaxHeight())
                 }
                 Text("SIDE A  ·  VELORA", color = Color(0xFFC6C2B8), fontSize = 8.sp, letterSpacing = 1.5.sp,
                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp))
@@ -299,6 +306,26 @@ private fun MechanicalKey(label: String, primary: Boolean, onClick: () -> Unit, 
         }
         Text(if (active) "●" else " ", color = DeckOrange, fontSize = 6.sp)
     }
+}
+
+/**
+ * Approximate cassette pack geometry. Radii and tape thickness are representative dimensions,
+ * not hardware calibration. Returns accumulated spool rotation in degrees for the given
+ * fraction of tape transferred, with separate supply/take-up pack-radius curves.
+ */
+private fun cassetteReelAngle(progress: Float, takeUp: Boolean): Float {
+    val coreRadiusMm = 7f
+    val fullRadiusMm = 14f
+    val tapeThicknessMm = 0.018f
+    val fraction = progress.coerceIn(0f, 1f)
+    val radiusSquaredSpan = fullRadiusMm * fullRadiusMm - coreRadiusMm * coreRadiusMm
+    val currentRadius = if (takeUp) {
+        kotlin.math.sqrt(coreRadiusMm * coreRadiusMm + fraction * radiusSquaredSpan)
+    } else {
+        kotlin.math.sqrt(fullRadiusMm * fullRadiusMm - fraction * radiusSquaredSpan)
+    }
+    val radialTravel = if (takeUp) currentRadius - coreRadiusMm else fullRadiusMm - currentRadius
+    return 360f * radialTravel / tapeThicknessMm
 }
 
 private enum class FoldPosture { UNKNOWN, FOLDED, HALF_OPENED, UNFOLDED }
