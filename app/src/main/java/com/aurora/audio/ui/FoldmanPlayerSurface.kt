@@ -1,64 +1,51 @@
 package com.aurora.audio.ui
 
 import android.graphics.Bitmap
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.isActive
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+private val DeckBg = Color(0xFF151311)
+private val DeckMetal = Color(0xFFC8C9C7)
+private val DeckInk = Color(0xFF242321)
+private val DeckOrange = Color(0xFFE87932)
 
 /**
- * Velora's Foldman-inspired cassette player surface.
- *
- * The visual treatment is adapted for Velora's existing Media3 controller and local library.
- * It intentionally does not import Foldman's separate transport engine, service, or streaming
- * integrations. Cassette geometry and the physical-deck presentation are independently composed
- * for this app.
+ * Foldman deck presentation. Width classes model the reference's folded, half-open and unfolded
+ * compositions while retaining one set of transport and tape state.
  */
 @Composable
 fun FoldmanPlayerSurface(
-    title: String,
-    artist: String,
-    album: String,
+    state: FoldmanDeckState,
     artwork: Bitmap?,
-    isPlaying: Boolean,
     accent: Color,
+    levels: FoldmanAudioLevelSource = FoldmanAudioLevelSource.Silent,
     hasTrack: Boolean = true,
     onOpenLibrary: () -> Unit = {},
     onStop: () -> Unit,
@@ -67,286 +54,216 @@ fun FoldmanPlayerSurface(
     onFastForward: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
-    val motion = rememberInfiniteTransition(label = "cassette-reels")
-    val reelAngle by motion.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "reel-angle"
-    )
-    val angle = if (isPlaying) reelAngle else 0f
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                "VELORA  /  PORTABLE DECK",
-                color = accent,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.8.sp
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                when { !hasTrack -> "READY"; isPlaying -> "PLAY"; else -> "PAUSE" },
-                color = if (isPlaying) accent else Color(0xFF9B9B98),
-                fontSize = 9.sp,
-                letterSpacing = 1.4.sp
-            )
+    var reelPhase by remember { mutableFloatStateOf(0f) }
+    var leftVu by remember { mutableFloatStateOf(0f) }
+    var rightVu by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(state.isPlaying) {
+        var last = 0L
+        while (isActive) {
+            withFrameNanos { now ->
+                if (last != 0L && state.isPlaying) {
+                    val dt = ((now - last) / 1_000_000f).coerceAtMost(50f)
+                    reelPhase = (reelPhase + dt * 0.18f) % 360f
+                }
+                last = now
+            }
+            val (l, r) = runCatching { levels.levels() }.getOrDefault(0f to 0f)
+            leftVu += ((l.coerceIn(0f, 1f) - leftVu) * 0.32f)
+            rightVu += ((r.coerceIn(0f, 1f) - rightVu) * 0.32f)
         }
-        Spacer(Modifier.height(10.dp))
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 2.dp)
-                .then(modifier)
-                .aspectRatio(1.56f)
-                .shadow(12.dp, RoundedCornerShape(18.dp))
-                .clip(RoundedCornerShape(18.dp))
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0xFFE2E0D8), Color(0xFFAAA9A2), Color(0xFF777A7C))
-                    )
-                )
-                .border(1.dp, Color.White.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
-                .padding(10.dp)
+    }
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val wide = maxWidth >= 840.dp
+        val half = maxWidth in 600.dp..<840.dp
+        val shellRatio = when { wide -> 1.88f; half -> 1.48f; else -> 0.78f }
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                .background(DeckBg).padding(if (wide) 18.dp else 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color(0xFF292B2D), Color(0xFF101214), Color(0xFF242628))
-                        ),
-                        RoundedCornerShape(12.dp)
-                    )
-                    .border(1.dp, Color.Black.copy(alpha = 0.75f), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 12.dp, vertical = 9.dp)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("VELORA  /  FOLDMAN DECK", color = accent, fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                Spacer(Modifier.weight(1f))
+                Text(if (!hasTrack) "EJECTED" else if (state.isPlaying) "PLAY" else "PAUSE",
+                    color = if (state.isPlaying) accent else Color.LightGray, fontSize = 10.sp, letterSpacing = 1.5.sp)
+            }
+            Spacer(Modifier.height(10.dp))
+            Box(
+                Modifier.fillMaxWidth().aspectRatio(shellRatio).shadow(12.dp, RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Brush.verticalGradient(listOf(Color(0xFFE7E8E7), Color(0xFF9A9DA0), Color(0xFF66696D))))
+                    .border(2.dp, Color.White.copy(alpha=.55f), RoundedCornerShape(16.dp)).padding(10.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().weight(0.9f),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "VELORA  ·  HIGH BIAS",
-                            color = Color(0xFFD8D0B9),
-                            fontSize = 8.sp,
-                            letterSpacing = 1.5.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(Modifier.height(5.dp))
-                        Text(
-                            title,
-                            color = Color(0xFFF4F0E7),
-                            fontSize = 15.sp,
-                            lineHeight = 18.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            artist,
-                            color = Color(0xFFC0BDB4),
-                            fontSize = 10.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(Modifier.size(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(Color(0xFF343638))
-                            .border(1.dp, Color.White.copy(alpha = 0.32f), RoundedCornerShape(5.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (artwork != null) {
-                            Image(
-                                bitmap = artwork.asImageBitmap(),
-                                contentDescription = "Album artwork printed on cassette label",
-                                modifier = Modifier.size(52.dp),
-                                contentScale = ContentScale.Crop
-                            )
-                        } else {
-                            Text("V", color = accent, fontSize = 28.sp, fontWeight = FontWeight.Light)
+                if (wide) {
+                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        CassetteLabel(state, artwork, Modifier.weight(1.1f).fillMaxHeight(), accent, reelPhase)
+                        Column(Modifier.weight(.9f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
+                            CounterAndMeters(state.counter, leftVu, rightVu, Modifier.fillMaxWidth().weight(1f))
+                            TransportRow(state, accent, onStop, onRewind, onPlayPause, onFastForward, onPrevious, onNext,
+                                Modifier.fillMaxWidth().weight(1f))
                         }
                     }
-                }
-
-                Spacer(Modifier.height(7.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1.35f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color(0xFF07090A), Color(0xFF202326), Color(0xFF080A0B))
-                            )
-                        )
-                        .border(1.dp, Color(0xFF6E7275), RoundedCornerShape(8.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        CassetteReel(rotation = angle, accent = accent)
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 3.dp)
-                                .height(3.dp)
-                                .background(Color(0xFFB5A77E).copy(alpha = 0.8f))
-                        )
-                        CassetteReel(rotation = -angle, accent = accent)
+                } else {
+                    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        CassetteLabel(state, artwork, Modifier.fillMaxWidth().weight(1f), accent, reelPhase)
+                        if (half) CounterAndMeters(state.counter, leftVu, rightVu, Modifier.fillMaxWidth().weight(.34f))
+                        else CounterStrip(state.counter, state.progress)
                     }
-                    Text(
-                        if (hasTrack) "SIDE A     ·     VELORA CHROME" else "READY     ·     OPEN LIBRARY",
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp),
-                        color = Color(0xFFB9B8B1),
-                        fontSize = 7.sp,
-                        letterSpacing = 1.6.sp
-                    )
-                }
-
-                Spacer(Modifier.height(7.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth().weight(0.35f),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(if (hasTrack) "LOCAL PLAYBACK" else "VELORA PLAYER", color = Color(0xFFD2CEC2), fontSize = 7.sp)
-                    Text(if (hasTrack) "SIDE A" else "READY", color = accent, fontSize = 8.sp, fontWeight = FontWeight.Bold)
-                    Text(if (hasTrack) "TAPE DECK" else "SELECT MUSIC", color = Color(0xFFD2CEC2), fontSize = 7.sp)
                 }
             }
-            Row(
-                modifier = Modifier.align(Alignment.TopStart).padding(2.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                repeat(2) {
-                    Box(Modifier.size(3.dp).background(Color(0xFF55585A), CircleShape))
-                }
+            if (!wide) {
+                Spacer(Modifier.height(9.dp))
+                TransportRow(state, accent, onStop, onRewind, onPlayPause, onFastForward, onPrevious, onNext,
+                    Modifier.fillMaxWidth())
             }
-        }
-
-        Spacer(Modifier.height(10.dp))
-        if (hasTrack) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                DeckKey("STOP", Modifier.weight(1f), onStop)
-                DeckKey("REW", Modifier.weight(1f), onRewind)
-                DeckKey(if (isPlaying) "PAUSE" else "PLAY", Modifier.weight(1.15f), onPlayPause, accent)
-                DeckKey("F.FWD", Modifier.weight(1f), onFastForward)
-                DeckKey("AMS", Modifier.weight(1f), onNext)
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(state.title, color = Color(0xFFF4F0E8), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(state.counter, color = accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
-            Spacer(Modifier.height(5.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                TextButton(onClick = onPrevious) {
-                    Text("⏮ PREVIOUS", color = Color(0xFFB8B6B0), fontSize = 9.sp, letterSpacing = 0.8.sp)
-                }
-                Text(
-                    album,
-                    modifier = Modifier.align(Alignment.CenterVertically).weight(1f),
-                    color = Color(0xFF92938F),
-                    fontSize = 9.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                TextButton(onClick = onNext) {
-                    Text("NEXT ⏭", color = Color(0xFFB8B6B0), fontSize = 9.sp, letterSpacing = 0.8.sp)
-                }
-            }
-        } else {
-            TextButton(
-                onClick = onOpenLibrary,
-                modifier = Modifier.fillMaxWidth().height(46.dp)
-                    .background(accent, RoundedCornerShape(4.dp)),
-                shape = RoundedCornerShape(4.dp)
-            ) {
-                Text(
-                    "OPEN MUSIC LIBRARY",
-                    color = Color(0xFF101113),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.1.sp
-                )
+            Text(state.artist + "  ·  " + state.album, color = Color(0xFFAAA69E), fontSize = 10.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!hasTrack) {
+                Spacer(Modifier.height(8.dp))
+                MechanicalKey("LOAD TAPE", true, onOpenLibrary, Modifier.fillMaxWidth())
             }
         }
     }
 }
 
 @Composable
-private fun CassetteReel(rotation: Float, accent: Color) {
-    Canvas(Modifier.size(64.dp)) {
-        val radius = size.minDimension * 0.47f
-        drawCircle(Color(0xFFBFC1BE), radius)
-        drawCircle(Color(0xFF45494A), radius * 0.84f)
-        drawCircle(Color(0xFF171A1B), radius * 0.67f)
-        rotate(rotation, center) {
-            repeat(3) { index ->
-                rotate(index * 120f, center) {
-                    drawLine(
-                        color = Color(0xFFD8D8D0),
-                        start = Offset(center.x, center.y - radius * 0.12f),
-                        end = Offset(center.x, center.y - radius * 0.60f),
-                        strokeWidth = radius * 0.12f
-                    )
+private fun CassetteLabel(state: FoldmanDeckState, artwork: Bitmap?, modifier: Modifier, accent: Color, phase: Float) {
+    Box(modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFF17191B))
+        .border(1.dp, Color(0xFF5A5D60), RoundedCornerShape(10.dp)).padding(8.dp)) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("VELORA  ·  CHROME", color = Color(0xFFE9DCC0), fontSize = 9.sp,
+                        letterSpacing = 1.4.sp, fontWeight = FontWeight.Black)
+                    Text(state.title, color = Color.White, fontSize = 12.sp, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis)
+                    Text(state.artist, color = Color(0xFFB8B4AC), fontSize = 9.sp, maxLines = 1)
+                }
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xFF343638))
+                    .border(1.dp, Color.White.copy(alpha=.4f), RoundedCornerShape(5.dp))) {
+                    if (artwork != null) Image(artwork.asImageBitmap(), "Artwork printed on cassette label",
+                        Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    else Text("V", color = accent, fontSize = 30.sp, modifier = Modifier.align(Alignment.Center))
                 }
             }
+            Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 5.dp)
+                .clip(RoundedCornerShape(7.dp)).background(Brush.verticalGradient(listOf(Color(0xFF08090A), Color(0xFF303235), Color(0xFF090A0B))))
+                .border(1.dp, Color(0xFF777A7D), RoundedCornerShape(7.dp))) {
+                Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Reel(phase, Modifier.weight(1f).fillMaxHeight())
+                    Box(Modifier.weight(.8f).height(5.dp).background(Color(0xFFB49B70)))
+                    Reel(-phase * 1.17f, Modifier.weight(1f).fillMaxHeight())
+                }
+                Text("SIDE A  ·  VELORA", color = Color(0xFFC6C2B8), fontSize = 8.sp, letterSpacing = 1.5.sp,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("TYPE II  ·  CrO₂", color = Color(0xFFBDB9B0), fontSize = 7.sp)
+                Text("PLAY  •  RECORD", color = accent, fontSize = 7.sp, fontWeight = FontWeight.Bold)
+            }
         }
-        drawCircle(Color(0xFFBFC1BE), radius * 0.20f)
-        drawCircle(accent.copy(alpha = 0.85f), radius * 0.09f)
-        drawCircle(Color.White.copy(alpha = 0.45f), radius, style = Stroke(width = 1.dp.toPx()))
     }
 }
 
 @Composable
-private fun DeckKey(
-    label: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-    accent: Color = Color(0xFFB7B9B6)
+private fun Reel(phase: Float, modifier: Modifier) {
+    Canvas(modifier.aspectRatio(1f)) {
+        val r = size.minDimension * .46f
+        drawCircle(Color(0xFFB9BBBC), r)
+        drawCircle(Color(0xFF4B4E50), r*.84f)
+        drawCircle(Color(0xFF111315), r*.66f)
+        rotate(phase, center) {
+            repeat(3) { i ->
+                val a = i * 120f * (PI.toFloat()/180f)
+                val start = Offset(center.x + cos(a)*r*.16f, center.y + sin(a)*r*.16f)
+                val end = Offset(center.x + cos(a)*r*.58f, center.y + sin(a)*r*.58f)
+                drawLine(Color(0xFFDADBD7), start, end, r*.12f)
+            }
+        }
+        drawCircle(Color(0xFFC9CBC9), r*.19f)
+        drawCircle(Color(0xFF343638), r*.09f)
+        drawCircle(Color.White.copy(alpha=.55f), r, style=Stroke(1.dp.toPx()))
+    }
+}
+
+@Composable
+private fun CounterAndMeters(counter: String, left: Float, right: Float, modifier: Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        CounterStrip(counter, 0f, Modifier.weight(.55f))
+        VuGauge(left, "L", Modifier.weight(1f))
+        VuGauge(right, "R", Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun CounterStrip(counter: String, progress: Float, modifier: Modifier = Modifier) {
+    Column(modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF08090A)).padding(8.dp),
+        verticalArrangement = Arrangement.Center) {
+        Text("TAPE COUNTER", color = Color(0xFF8F938E), fontSize = 7.sp, letterSpacing = 1.sp)
+        Text(counter, color = Color(0xFFFFA34D), fontSize = 20.sp, fontWeight = FontWeight.Bold,
+            letterSpacing = 2.sp)
+        Box(Modifier.fillMaxWidth().height(3.dp).background(Color(0xFF363636))) {
+            Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(DeckOrange))
+        }
+    }
+}
+
+@Composable
+private fun VuGauge(level: Float, channel: String, modifier: Modifier) {
+    Canvas(modifier.aspectRatio(1.65f)) {
+        drawRoundRect(Color(0xFF08090A), cornerRadius = androidx.compose.ui.geometry.CornerRadius(5.dp.toPx()))
+        val p = level.coerceIn(0f, 1f)
+        val x = size.width*.12f
+        val y = size.height*.78f
+        drawArc(Color(0xFFE7D5A8), 180f, 180f, false, Offset(x,y-size.height*.9f),
+            androidx.compose.ui.geometry.Size(size.width*.76f,size.height*1.4f), style=Stroke(2.dp.toPx()))
+        val angle = (180f - p*180f) * PI.toFloat()/180f
+        val tip = Offset(size.width*.5f + cos(angle)*size.width*.35f, y - sin(angle)*size.height*.55f)
+        drawLine(Color(0xFFFF5B3A), Offset(size.width*.5f,y), tip, 2.dp.toPx())
+        drawCircle(Color(0xFFFF5B3A), 3.dp.toPx(), Offset(size.width*.5f,y))
+        drawContext.canvas.nativeCanvas.drawText(channel, size.width*.1f, size.height*.25f,
+            android.graphics.Paint().apply { color = android.graphics.Color.LTGRAY; textSize = 10.sp.toPx() })
+    }
+}
+
+@Composable
+private fun TransportRow(
+    state: FoldmanDeckState, accent: Color, stop: () -> Unit, rewind: () -> Unit,
+    playPause: () -> Unit, fastForward: () -> Unit, previous: () -> Unit, next: () -> Unit, modifier: Modifier
 ) {
-    TextButton(
-        onClick = onClick,
-        modifier = modifier
-            .height(38.dp)
-            .shadow(3.dp, RoundedCornerShape(5.dp))
-            .background(
-                Brush.verticalGradient(listOf(Color(0xFFE0E0DA), Color(0xFF9B9D9A))),
-                RoundedCornerShape(5.dp)
-            )
-            .border(1.dp, Color.White.copy(alpha = 0.48f), RoundedCornerShape(5.dp)),
-        shape = RoundedCornerShape(5.dp)
-    ) {
-        Text(
-            label,
-            color = Color(0xFF17191A),
-            fontSize = 8.sp,
-            fontWeight = FontWeight.Black,
-            letterSpacing = 0.4.sp,
-            maxLines = 1
-        )
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+        MechanicalKey("STOP", false, stop, Modifier.weight(1f))
+        MechanicalKey("REW", false, rewind, Modifier.weight(1f), active = false)
+        MechanicalKey(if (state.isPlaying) "PAUSE" else "PLAY", true, playPause, Modifier.weight(1.2f), active = state.isPlaying)
+        MechanicalKey("FF", false, fastForward, Modifier.weight(1f), active = false)
+        MechanicalKey("AMS", false, next, Modifier.weight(1f))
+    }
+    @Suppress("UNUSED_VARIABLE") val navigation = previous
+}
+
+@Composable
+private fun MechanicalKey(label: String, primary: Boolean, onClick: () -> Unit, modifier: Modifier, active: Boolean = false) {
+    var down by remember { mutableStateOf(false) }
+    val depth by androidx.compose.animation.core.animateFloatAsState(if (down || active) 1f else 0f, label = "key-depth")
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.fillMaxWidth().height(48.dp).shadow(3.dp, RoundedCornerShape(5.dp))
+            .clip(RoundedCornerShape(5.dp))
+            .background(Brush.verticalGradient(if (primary) listOf(Color(0xFFFFD28A), Color(0xFFB85C27)) else listOf(Color(0xFFE8E9E8), Color(0xFF85898C))))
+            .border(1.dp, Color.White.copy(alpha=.45f), RoundedCornerShape(5.dp))
+            .padding(top = (3.dp * (1f-depth))), contentAlignment = Alignment.Center) {
+            Text(label, color = Color(0xFF191A1B), fontSize = 8.sp, fontWeight = FontWeight.Black, letterSpacing = .4.sp)
+        }
+        androidx.compose.foundation.clickable(enabled = true, onClick = { down = true; onClick(); down = false })
+        Text(if (active) "●" else " ", color = DeckOrange, fontSize = 6.sp)
     }
 }
