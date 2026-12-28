@@ -54,15 +54,45 @@ impl LiveDsp {
     }
     pub fn update(&self, cfg: crate::dsp::LiveConfig) {
         if let Ok(mut guard) = self.cfg.lock() {
-            *guard = cfg;
+            if *guard != cfg {
+                *guard = cfg;
+                self.rev.fetch_add(1, Ordering::Release);
+            }
         }
-        self.rev.fetch_add(1, Ordering::Release);
     }
     fn rev(&self) -> u64 {
         self.rev.load(Ordering::Acquire)
     }
     fn snapshot(&self) -> crate::dsp::LiveConfig {
         self.cfg.lock().map(|g| *g).unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod live_dsp_tests {
+    use super::LiveDsp;
+    use crate::dsp::LiveConfig;
+
+    #[test]
+    fn live_update_publishes_only_changed_sound_adjustment() {
+        let initial = LiveConfig::default();
+        let live = LiveDsp::new(initial);
+        let initial_revision = live.rev();
+
+        live.update(initial);
+        assert_eq!(live.rev(), initial_revision);
+        assert_eq!(live.snapshot(), initial);
+
+        let changed = LiveConfig {
+            direct: false,
+            ..initial
+        };
+        live.update(changed);
+        assert_eq!(live.rev(), initial_revision + 1);
+        assert_eq!(live.snapshot(), changed);
+
+        live.update(changed);
+        assert_eq!(live.rev(), initial_revision + 1);
     }
 }
 

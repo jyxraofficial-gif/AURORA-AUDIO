@@ -2722,6 +2722,13 @@ impl App {
         let mut error = None;
         if let Ok(guard) = self.player.lock() {
             if let Some(player) = guard.as_ref() {
+                // Apply Walkman Sound Adjustment changes to the active stream without
+                // restarting playback. LiveDsp publishes only changed snapshots.
+                player.update_dsp(crate::dsp::LiveConfig {
+                    direct: !self.opts.equalize || self.opts.exclusive,
+                    bands: self.opts.bands,
+                    fx: self.opts.fx,
+                });
                 let mut m = player.meter.lock().unwrap();
                 self.position = m.seconds;
                 self.route = m.path.clone();

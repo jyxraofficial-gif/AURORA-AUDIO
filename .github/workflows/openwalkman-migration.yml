@@ -13,7 +13,7 @@ permissions:
 concurrency:
   # One stable group prevents redundant migration builds consuming ARM64 runners.
   group: openwalkman-migration
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   import-and-build:
