@@ -30,6 +30,19 @@ if [[ "$CURRENT_BRANCH" != "$BRANCH" ]]; then
   exit 2
 fi
 
+# Refuse to build stale or divergent local code. In particular, do not let a
+# failed "git pull" silently continue into a build against an older Gradle file.
+if ! git fetch --quiet origin "$BRANCH"; then
+  echo "FAIL: could not fetch origin/$BRANCH; refusing to build unverified source."
+  exit 2
+fi
+REMOTE_HEAD="$(git rev-parse FETCH_HEAD 2>/dev/null || true)"
+if [[ -z "$REMOTE_HEAD" ]] || ! git merge-base --is-ancestor "$REMOTE_HEAD" HEAD; then
+  echo "FAIL: local HEAD does not include the latest origin/$BRANCH commit."
+  echo "Preserve local work, reconcile the branch, then rerun bash run.sh."
+  exit 2
+fi
+
 if [[ ! -x ./gradlew ]]; then
   echo "FAIL: ./gradlew is missing or not executable."
   BUILD_STATUS=1
