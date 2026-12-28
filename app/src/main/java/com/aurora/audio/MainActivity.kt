@@ -1603,7 +1603,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             artwork = albumArtwork,
                             isPlaying = isPlaying,
                             accent = activePalette.accent,
-                            onStop = { soundEngine.play(WalkmanSfx.DECK_LATCH); player.stop() },
+                            onStop = { soundEngine.play(WalkmanSfx.DECK_LATCH); player.pause(); player.seekTo(0L) },
                             onRewind = { soundEngine.play(WalkmanSfx.TRANSPORT); player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L)) },
                             onPlayPause = {
                                 soundEngine.play(WalkmanSfx.DECK_LATCH)
