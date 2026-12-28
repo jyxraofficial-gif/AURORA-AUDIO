@@ -111,6 +111,66 @@ fn biquad(rate:f32, frequency:f32, gain_db:f32, q:f32, kind:u8)->BiquadCoeffs {
     BiquadCoeffs{b0:b0/a0,b1:b1/a0,b2:b2/a0,a1:a1/a0,a2:a2/a0}
 }
 
+/// Stateful port of the existing Walkman phase-linearizer and vinyl-character processor.
+/// State is owned by the render callback and never shared or allocated on that thread.
+pub struct WalkmanSound {
+    phase_state:[[f32;2];2], bass:[f32;2], slow:[f32;2], gate:[f32;2],
+    pink:[[f32;3];2], noise:[i32;2], wet_mix:f32, wet_slew:f32,
+    phase_a:f32, phase_stages:usize, vinyl_mode:u32, lowpass:f32, sub:f32,
+}
+impl WalkmanSound {
+    pub fn new(rate:u32, channels:usize)->Self {
+        Self { phase_state:[[0.0;2];2],bass:[0.0;2],slow:[0.0;2],gate:[0.0;2],
+            pink:[[0.0;3];2],noise:[0x51A7C0DEu32 as i32, (0x51A7C0DEu32 ^ 0x1F123BB5) as i32],
+            wet_mix:0.0,wet_slew:(1.0/(0.012*rate.max(8000) as f32*channels.max(1) as f32)).min(1.0),
+            phase_a:0.0,phase_stages:1,vinyl_mode:0,lowpass:0.0,sub:0.0 }
+    }
+    pub fn configure(&mut self, phase_a:f32, stages:usize, mode:u32, lowpass:f32, sub:f32) {
+        self.phase_a=phase_a; self.phase_stages=stages.clamp(1,2); self.vinyl_mode=mode.min(3);
+        self.lowpass=lowpass; self.sub=sub;
+    }
+    #[inline]
+    pub fn process(&mut self, input:f32, channel:usize, flags:u32)->f32 {
+        let ch=channel.min(1);
+        let wants=(flags & (16|32))!=0 && (flags&1)!=0;
+        if !wants && self.wet_mix<=0.0001 { self.wet_mix=0.0; return input; }
+        let mut value=input;
+        if flags&16!=0 && flags&1!=0 {
+            for stage in 0..self.phase_stages {
+                let output=self.phase_a*value+self.phase_state[stage][ch];
+                self.phase_state[stage][ch]=self.phase_a*output-value;
+                value=output;
+            }
+        }
+        if flags&32!=0 && flags&1!=0 {
+            let x=value;
+            self.bass[ch]+=self.lowpass*(x-self.bass[ch]);
+            self.slow[ch]+=self.sub*(x-self.slow[ch]);
+            let target=if x.abs()>0.0008 {1.0}else{0.0};
+            self.gate[ch]+=self.sub*(target-self.gate[ch]);
+            value=match self.vinyl_mode {
+                1=>x+0.18*self.slow[ch],
+                2=>x+0.12*(self.bass[ch]-self.slow[ch]),
+                3=>{
+                    self.noise[ch]=self.noise[ch].wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    let white=self.noise[ch] as f32 / i32::MAX as f32;
+                    self.pink[ch][0]=0.997*self.pink[ch][0]+white*0.029;
+                    self.pink[ch][1]=0.985*self.pink[ch][1]+white*0.032;
+                    self.pink[ch][2]=0.950*self.pink[ch][2]+white*0.048;
+                    let pink=self.pink[ch][0]+self.pink[ch][1]+self.pink[ch][2];
+                    0.98*x+0.04*self.bass[ch]+0.0014*pink*self.gate[ch]
+                },
+                _=>0.975*x+0.055*self.bass[ch],
+            };
+            value/=1.0+0.042*value*value;
+        }
+        let target=if wants {1.0}else{0.0};
+        self.wet_mix+=(target-self.wet_mix).clamp(-self.wet_slew,self.wet_slew);
+        let out=input*(1.0-self.wet_mix)+value*self.wet_mix;
+        if out.is_finite(){out}else{0.0}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
