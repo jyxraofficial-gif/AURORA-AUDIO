@@ -241,6 +241,7 @@ pub struct RenderKernel {
     fade: Option<(Arc<AtomicU32>, u64)>,
     elapsed: u64,
     gain: f32,
+    mix_gain: f32,
     slew: f32,
     pause_env: f32,
     pause_slew: f32,
@@ -278,7 +279,8 @@ impl RenderKernel {
             paused,
             fade: fade_from.map(|(out, sec)| (out, (sec * sample_rate as f64).max(1.) as u64)),
             elapsed: 0,
-            gain: initial_gain,
+            gain: volume_level(volume.load(Ordering::Relaxed)),
+            mix_gain: mix.as_ref().map_or(1.0, |g| f32::from_bits(g.load(Ordering::Relaxed))),
             slew: (1. / (0.008 * rate)).min(1.),
             // Start from 0.0 for a pop-free 6 ms anti-click ramp on open / route hot-swap.
             pause_env: 0.0,
@@ -295,10 +297,7 @@ impl RenderKernel {
 
     #[inline]
     fn target_level(&self) -> f32 {
-        let replay_gain = if self.dsp_flags & 1 != 0 {
-            self.mix.as_ref().map_or(1., |g| f32::from_bits(g.load(Ordering::Relaxed)))
-        } else { 1.0 };
-        volume_level(self.volume.load(Ordering::Relaxed)) * replay_gain
+        volume_level(self.volume.load(Ordering::Relaxed))
     }
 
     #[inline]
@@ -336,6 +335,8 @@ impl RenderKernel {
 
         let ring = &self.ring;
         let gain = &mut self.gain;
+        let mix_gain = &mut self.mix_gain;
+        let mix_target = if self.dsp_flags & 1 != 0 { self.mix.as_ref().map_or(1.0, |g| f32::from_bits(g.load(Ordering::Relaxed))) } else { 1.0 };
         let slew = self.slew;
         let pause_env = &mut self.pause_env;
         let pause_slew = self.pause_slew;
@@ -353,6 +354,7 @@ impl RenderKernel {
                 return false;
             }
             *gain += (target - *gain).clamp(-slew, slew);
+            *mix_gain += (mix_target - *mix_gain).clamp(-slew, slew);
             let eff_gain = if let Some((_, total)) = fade.as_ref() {
                 let factor = smooth_fade_in(*elapsed, *total);
                 *elapsed += 1;
@@ -363,13 +365,13 @@ impl RenderKernel {
             let base = frame_idx * stride;
             if stride == 1 {
                 let mut sample = (l + r) * 0.5;
-                if dsp_flags & 1 != 0 { sample = process_dsp(sample, 0, dsp_flags, dsp_gain, dsp_coeffs, dsp_states); }
+                if dsp_flags & 1 != 0 { sample = process_dsp(sample, 0, dsp_flags, dsp_gain * *mix_gain, dsp_coeffs, dsp_states); }
                 out[base] = convert(sample * eff_gain);
             } else {
                 let mut left = l; let mut right = r;
                 if dsp_flags & 1 != 0 {
-                    left = process_dsp(left, 0, dsp_flags, dsp_gain, dsp_coeffs, dsp_states);
-                    right = process_dsp(right, 1, dsp_flags, dsp_gain, dsp_coeffs, dsp_states);
+                    left = process_dsp(left, 0, dsp_flags, dsp_gain * *mix_gain, dsp_coeffs, dsp_states);
+                    right = process_dsp(right, 1, dsp_flags, dsp_gain * *mix_gain, dsp_coeffs, dsp_states);
                 }
                 out[base] = convert(left * eff_gain);
                 out[base + 1] = convert(right * eff_gain);
