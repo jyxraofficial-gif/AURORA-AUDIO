@@ -380,7 +380,6 @@ class AuroraPlaybackService : MediaSessionService() {
         queueSaveHandler.removeCallbacks(stablePlaybackRunnable)
         persistPlaybackQueue()
         timerHandler.removeCallbacks(sleepTimerRunnable)
-        AuroraDspRuntime.audioSessionId = 0
         mediaSession?.release()
         mediaSession = null
         player?.release()
