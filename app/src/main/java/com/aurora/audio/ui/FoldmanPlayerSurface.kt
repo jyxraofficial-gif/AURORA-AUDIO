@@ -1,6 +1,9 @@
 package com.aurora.audio.ui
 
 import android.graphics.Bitmap
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -15,6 +18,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.window.layout.FoldingFeature
+import androidx.window.layout.WindowInfoTracker
+import kotlinx.coroutines.flow.collect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,6 +66,22 @@ fun FoldmanPlayerSurface(
     onNext: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var foldPosture by remember { mutableStateOf(FoldPosture.UNKNOWN) }
+    val context = LocalContext.current
+    val activity = remember(context) { context.findFoldmanActivity() }
+    LaunchedEffect(activity) {
+        if (activity != null) {
+            WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity).collect { layout ->
+                val folding = layout.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull()
+                foldPosture = when {
+                    folding == null -> FoldPosture.UNKNOWN
+                    folding.state == FoldingFeature.State.HALF_OPENED -> FoldPosture.HALF_OPENED
+                    folding.state == FoldingFeature.State.FLAT -> FoldPosture.UNFOLDED
+                    else -> FoldPosture.FOLDED
+                }
+            }
+        }
+    }
     var reelPhase by remember { mutableFloatStateOf(0f) }
     var leftVu by remember { mutableFloatStateOf(0f) }
     var rightVu by remember { mutableFloatStateOf(0f) }
@@ -78,8 +101,9 @@ fun FoldmanPlayerSurface(
         }
     }
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val wide = maxWidth >= 840.dp
-        val half = maxWidth in 600.dp..<840.dp
+        val wide = foldPosture == FoldPosture.UNFOLDED || (foldPosture == FoldPosture.UNKNOWN && maxWidth >= 840.dp)
+        val half = foldPosture == FoldPosture.HALF_OPENED ||
+            (foldPosture == FoldPosture.UNKNOWN && maxWidth in 600.dp..<840.dp)
         val shellRatio = when { wide -> 1.88f; half -> 1.48f; else -> 0.78f }
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
@@ -275,4 +299,12 @@ private fun MechanicalKey(label: String, primary: Boolean, onClick: () -> Unit, 
         }
         Text(if (active) "●" else " ", color = DeckOrange, fontSize = 6.sp)
     }
+}
+
+private enum class FoldPosture { UNKNOWN, FOLDED, HALF_OPENED, UNFOLDED }
+
+private tailrec fun Context.findFoldmanActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findFoldmanActivity()
+    else -> null
 }
