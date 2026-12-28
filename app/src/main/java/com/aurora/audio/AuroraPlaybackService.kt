@@ -6,9 +6,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
-import androidx.media3.common.Metadata
-import androidx.media3.extractor.metadata.id3.TextInformationFrame
-import androidx.media3.extractor.metadata.vorbis.VorbisComment
 import com.aurora.audio.metadata.ReplayGainMetadata
 import com.aurora.audio.metadata.ReplayGainMode
 import android.net.Uri
@@ -27,9 +24,9 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.aurora.audio.engine.WalkmanMedia3Player
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
-import com.aurora.audio.dsp.AuroraDspRuntime
 import com.aurora.audio.widgets.ACTION_REFRESH_WIDGETS
 import com.aurora.audio.widgets.VeloraWidgetActionReceiver
+import org.json.JSONObject
 
 @UnstableApi
 class AuroraPlaybackService : MediaSessionService() {
@@ -116,7 +113,7 @@ class AuroraPlaybackService : MediaSessionService() {
     }.getOrDefault(ReplayGainMode.OFF)
 
     private fun applyReplayGain() {
-        AuroraDspRuntime.processor.updateReplayGain(
+        player?.setReplayGainMultiplier(
             currentReplayGain.linearGain(selectedReplayGainMode(), peakProtection = true)
         )
     }
@@ -127,15 +124,20 @@ class AuroraPlaybackService : MediaSessionService() {
         })
     }
 
-    private fun readReplayGain(metadata: Metadata) {
+    private fun readReplayGainFromNativeTrack() {
+        val metadata = runCatching {
+            player?.currentMetadataJson()?.let(::JSONObject)
+        }.getOrNull() ?: return
+        val keys = mapOf(
+            "rg_track_gain" to "REPLAYGAIN_TRACK_GAIN",
+            "rg_track_peak" to "REPLAYGAIN_TRACK_PEAK",
+            "rg_album_gain" to "REPLAYGAIN_ALBUM_GAIN",
+            "rg_album_peak" to "REPLAYGAIN_ALBUM_PEAK"
+        )
         val tags = LinkedHashMap<String, String>()
-        for (index in 0 until metadata.length()) {
-            when (val entry = metadata[index]) {
-                is VorbisComment -> tags[entry.key] = entry.value
-                is TextInformationFrame -> if (entry.id.equals("TXXX", ignoreCase = true)) {
-                    entry.description?.let { description -> tags[description] = entry.value }
-                }
-            }
+        for ((source, target) in keys) {
+            val value = metadata.optString(source).takeIf { it.isNotBlank() && it != "null" }
+            if (value != null) tags[target] = value
         }
         currentReplayGain = ReplayGainMetadata.parse(tags)
         applyReplayGain()
@@ -314,7 +316,7 @@ class AuroraPlaybackService : MediaSessionService() {
                 }
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                     currentReplayGain = ReplayGainMetadata()
-                    applyReplayGain()
+                    readReplayGainFromNativeTrack()
                     persistPlaybackQueue()
                     refreshHomeScreenWidgets()
                 }
@@ -343,6 +345,7 @@ class AuroraPlaybackService : MediaSessionService() {
         currentReplayGain = ReplayGainMetadata()
         applyReplayGain()
         restorePlaybackQueue(walkmanPlayer)
+        readReplayGainFromNativeTrack()
         val sessionActivity = PendingIntent.getActivity(
             this,
             0,
