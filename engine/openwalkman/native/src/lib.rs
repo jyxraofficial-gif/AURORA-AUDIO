@@ -3,12 +3,13 @@ mod android_audio;
 mod audio_ring;
 
 use android_audio::AndroidAudioStream;
-use jni::{objects::JClass, sys::{jboolean,jint,jlong,jstring}, JNIEnv};
+use jni::{objects::JClass, sys::{jboolean,jfloat,jint,jlong,jstring}, JNIEnv};
 use std::{
     collections::HashMap,
     fs::File,
+    io::{Seek,SeekFrom},
     os::fd::FromRawFd,
-    sync::{atomic::{AtomicBool,Ordering},Arc,Mutex,OnceLock},
+    sync::{atomic::{AtomicBool,AtomicU32,Ordering},Arc,Mutex,OnceLock},
     thread::{self,JoinHandle},
     time::Duration,
 };
@@ -21,6 +22,8 @@ struct Player {
     worker: Option<JoinHandle<()>>,
     ended: Arc<AtomicBool>,
     rate: u32,
+    mix: Arc<AtomicU32>,
+    metadata_json: String,
 }
 static PLAYERS: OnceLock<Mutex<HashMap<jlong,Player>>> = OnceLock::new();
 static NEXT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(1);
@@ -41,7 +44,15 @@ pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeOpen
     mut env: JNIEnv, _: JClass, fd: jint, length: jlong
 ) -> jlong {
     if fd < 0 { fail(&mut env,"Invalid audio file descriptor"); return 0; }
-    let file = unsafe { File::from_raw_fd(fd) };
+    let mut file = unsafe { File::from_raw_fd(fd) };
+    // Read embedded tags once at open so ReplayGain can be applied by the active native
+    // renderer. The duplicate shares the file offset, so rewind the decoder descriptor.
+    let metadata_json = file.try_clone().ok().and_then(|mut copy| {
+        let mut art = Vec::new();
+        wm_player::tags::inspect(&mut copy, &mut art)
+    }).and_then(|value| serde_json::to_string(&value).ok())
+      .unwrap_or_else(|| "{}".to_owned());
+    let _ = file.seek(SeekFrom::Start(0));
     let source = SeekableMedia::new(Box::new(file), (length >= 0).then_some(length as u64));
     let (stream, _) = match Stream::new(source,0.0) { Ok(v)=>v, Err(e)=>{fail(&mut env,&e);return 0;} };
     let rate = stream.rate();
@@ -51,7 +62,8 @@ pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeOpen
     let ended = Arc::new(AtomicBool::new(false));
     let paused = Arc::new(AtomicBool::new(true));
     let volume = Arc::new(std::sync::atomic::AtomicU8::new(120));
-    let audio = match AndroidAudioStream::open(rate,true,volume,None,None,paused.clone()) {
+    let mix = Arc::new(AtomicU32::new(1.0f32.to_bits()));
+    let audio = match AndroidAudioStream::open(rate,true,volume,Some(mix.clone()),None,paused.clone()) {
         Ok(v)=>v, Err(e)=>{fail(&mut env,&e);return 0;}
     };
     if channels == 0 || channels > 2 { fail(&mut env,"Unsupported channel layout"); return 0; }
@@ -84,7 +96,7 @@ pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeOpen
     }).map_err(|e|e.to_string());
     let worker = match worker { Ok(v)=>v, Err(e)=>{fail(&mut env,&e);return 0;} };
     let handle = NEXT.fetch_add(1,Ordering::Relaxed) as jlong;
-    let player=Player{decoder,audio,stop,worker:Some(worker),ended,rate};
+    let player=Player{decoder,audio,stop,worker:Some(worker),ended,rate,mix,metadata_json};
     if let Ok(mut map)=players().lock(){map.insert(handle,player);} else {fail(&mut env,"Player registry unavailable");return 0;}
     handle
 }
@@ -117,6 +129,35 @@ pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeIsEn
     let map=match players().lock(){Ok(v)=>v,Err(_)=>{fail(&mut env,"Player registry unavailable");return 0;}};
     match map.get(&h){Some(p)=>if p.ended.load(Ordering::Acquire) && p.audio.ring.len() == 0 {1}else{0},None=>{fail(&mut env,"Unknown player handle");0}}
 }
+#[no_mangle]
+pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeSetGain(
+    mut env: JNIEnv, _: JClass, h: jlong, gain: jfloat
+) -> jint {
+    let map=match players().lock(){Ok(v)=>v,Err(_)=>{fail(&mut env,"Player registry unavailable");return -1;}};
+    match map.get(&h) {
+        Some(p) => {
+            let safe = if gain.is_finite() { gain.clamp(0.0,16.0) } else { 1.0 };
+            p.mix.store(safe.to_bits(),Ordering::Release);
+            0
+        }
+        None => { fail(&mut env,"Unknown player handle"); -1 }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeMetadataJson(
+    mut env: JNIEnv, _: JClass, h: jlong
+) -> jstring {
+    let map=match players().lock(){Ok(v)=>v,Err(_)=>{fail(&mut env,"Player registry unavailable");return std::ptr::null_mut();}};
+    match map.get(&h) {
+        Some(p) => match env.new_string(p.metadata_json.as_str()) {
+            Ok(value) => value.into_raw(),
+            Err(_) => std::ptr::null_mut()
+        },
+        None => { fail(&mut env,"Unknown player handle"); std::ptr::null_mut() }
+    }
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeClose(mut env: JNIEnv,_:JClass,h:jlong)->jint {
     let mut map=match players().lock(){Ok(v)=>v,Err(_)=>{fail(&mut env,"Player registry unavailable");return -1;}};
