@@ -1027,7 +1027,7 @@ impl App {
     }
     fn load_icon_rgba(&self, name: &str) -> image::RgbaImage {
         let path = self.lib.root.join("ui").join(format!("{name}.png"));
-        let im = std::fs::read(path)
+        let mut im = std::fs::read(path)
             .ok()
             .and_then(|bytes| image::load_from_memory(&bytes).ok())
             .map(|image| image.into_rgba8())
