@@ -1320,7 +1320,8 @@ impl Shell {
         #[cfg(target_os = "android")]
         let connect = {
             let host = android_audio_host();
-            let mut slot = host.connect.lock().unwrap();
+            // Recover the host slot after a prior panic instead of crashing app startup/settings.
+            let mut slot = host.connect.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             if let Some(existing) = slot.as_ref() {
                 existing.set_on_wake(wake_cb);
                 existing.set_enabled(connect_enabled && !preview_mode);
@@ -1627,18 +1628,20 @@ impl Shell {
 }
 impl App {
     fn volume(&self) -> u8 {
-        self.opts.volume.as_ref().unwrap().load(Ordering::Relaxed)
+        self.opts
+            .volume
+            .as_ref()
+            .map(|volume| volume.load(Ordering::Relaxed))
+            .unwrap_or(120)
     }
     fn set_volume_local(&mut self, n: u8) {
         if self.opts.exclusive {
             self.notice("Use the amplifier volume in exclusive mode");
             return;
         }
-        self.opts
-            .volume
-            .as_ref()
-            .unwrap()
-            .store(n.min(self.shell.ceiling), Ordering::Relaxed);
+        if let Some(volume) = self.opts.volume.as_ref() {
+            volume.store(n.min(self.shell.ceiling), Ordering::Relaxed);
+        }
     }
     fn set_volume(&mut self, n: u8) {
         if self.shell.connect_active_output.is_some() {
