@@ -1604,8 +1604,9 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             accent = activePalette.accent,
                             levels = remember(player) {
                                 com.aurora.audio.ui.FoldmanDspAudioLevelSource(
-                                    AuroraDspRuntime.diagnostics
-                                ) { player.isPlaying }
+                                    diagnostics = AuroraDspRuntime.diagnostics,
+                                    isPlaying = { player.isPlaying }
+                                )
                             },
                             hasTrack = true,
                             onStop = { soundEngine.play(WalkmanSfx.DECK_LATCH); FoldmanMedia3Actions.stop(player) },
