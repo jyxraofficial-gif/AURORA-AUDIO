@@ -1608,7 +1608,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                     isPlaying = { player.isPlaying }
                                 )
                             },
-                            hasTrack = true,
+                            hasTrack = currentSong != null,
                             onStop = { soundEngine.play(WalkmanSfx.DECK_LATCH); FoldmanMedia3Actions.stop(player) },
                             onRewind = { soundEngine.play(WalkmanSfx.TRANSPORT); FoldmanMedia3Actions.rewind(player) },
                             onPlayPause = {
