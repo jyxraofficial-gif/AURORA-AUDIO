@@ -25,17 +25,17 @@ android {
 val buildOpenWalkmanNative by tasks.registering(Exec::class) {
     group = "build"
     description = "Build the OpenWalkman Rust engine and Android ARM64 native library."
-    workingDir(file("\${rootDir}/engine/openwalkman/native"))
+    workingDir(file("${rootDir}/engine/openwalkman/native"))
     environment("CARGO_NDK_PLATFORM", "26")
     environment("RUSTFLAGS", "-C link-arg=-Wl,-z,max-page-size=16384")
     commandLine(
         "cargo", "ndk",
         "-t", "arm64-v8a",
-        "-o", "\${projectDir}/src/main/jniLibs",
+        "-o", "${projectDir}/src/main/jniLibs",
         "build"
     )
-    inputs.files(fileTree("\${rootDir}/engine/openwalkman") { include("**/*.rs", "**/Cargo.toml") })
-    outputs.dir("\${projectDir}/src/main/jniLibs")
+    inputs.files(fileTree("${rootDir}/engine/openwalkman") { include("**/*.rs", "**/Cargo.toml") })
+    outputs.dir("${projectDir}/src/main/jniLibs")
 }
 
 tasks.named("preBuild").configure {

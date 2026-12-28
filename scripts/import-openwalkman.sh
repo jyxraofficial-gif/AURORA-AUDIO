@@ -2,9 +2,9 @@
 set -euo pipefail
 
 UPSTREAM_URL="https://github.com/ExelecAKL/OpenWalkman.git"
-UPSTREAM_COMMIT="\${OPENWALKMAN_COMMIT:?Set OPENWALKMAN_COMMIT to a pinned upstream SHA}"
+UPSTREAM_COMMIT="${OPENWALKMAN_COMMIT:?Set OPENWALKMAN_COMMIT to a pinned upstream SHA}"
 MARKER_FILE=".openwalkman-upstream-commit"
-WORK_DIR="\${RUNNER_TEMP:-/tmp}/openwalkman-import-$UPSTREAM_COMMIT"
+WORK_DIR="${RUNNER_TEMP:-/tmp}/openwalkman-import-$UPSTREAM_COMMIT"
 SOURCE_DIR="$WORK_DIR/source"
 
 if [[ -f "$MARKER_FILE" ]] && [[ "$(tr -d '\r\n' < "$MARKER_FILE")" == "$UPSTREAM_COMMIT" ]]; then
@@ -90,4 +90,4 @@ if git diff --cached --quiet; then
 fi
 git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
   commit -m "Import complete OpenWalkman Android widget and resource stack"
-git push origin "HEAD:\${GITHUB_REF_NAME}"
+git push origin "HEAD:${GITHUB_REF_NAME}"
