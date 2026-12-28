@@ -114,10 +114,13 @@ public class WmMediaService extends Service {
     static void onActivityStart(Context ctx) {
         if (latest == null) {
             // A saved "playing" flag is not evidence that a decoder survived.
+            // Do not start MediaSession/foreground-service infrastructure before
+            // NativeActivity has initialized the Rust engine and published a snapshot.
             clearStalePlayback(ctx);
             ctx.getSystemService(NotificationManager.class).cancel(NOTIF_ID);
+            return;
         }
-        if (instance == null) start(ctx, latest != null && (latest.playing || latest.connectKeepAlive));
+        if (instance == null) start(ctx, latest.playing || latest.connectKeepAlive);
     }
 
     private static void clearStalePlayback(Context ctx) {
