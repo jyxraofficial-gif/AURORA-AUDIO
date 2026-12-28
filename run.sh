@@ -3,7 +3,7 @@
 # Output is sanitized and retained only in /tmp; this script never commits or pushes.
 set -uo pipefail
 
-BRANCH="work/velora-walkman-engine-foldman-ui"
+BRANCH="${VELORA_BUILD_BRANCH:-main}"
 LOG="$(mktemp /tmp/velora-build.XXXXXX.log)"
 BUILD_STATUS=0
 TEST_STATUS=0
