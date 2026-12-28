@@ -82,7 +82,7 @@ fun FoldmanPlayerSurface(
     val angle = if (isPlaying) reelAngle else 0f
 
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(
@@ -110,6 +110,7 @@ fun FoldmanPlayerSurface(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 2.dp)
+                .then(modifier)
                 .aspectRatio(1.56f)
                 .shadow(12.dp, RoundedCornerShape(18.dp))
                 .clip(RoundedCornerShape(18.dp))
