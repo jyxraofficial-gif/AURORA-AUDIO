@@ -1,0 +1,30 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Equalizer glow bars -->
+    <path android:fillColor="#477BFF" android:pathData="M34,38h5v8h-5z" />
+    <path android:fillColor="#6574FF" android:pathData="M43,31h5v15h-5z" />
+    <path android:fillColor="#8B68FF" android:pathData="M52,25h5v21h-5z" />
+    <path android:fillColor="#B45CFF" android:pathData="M61,30h5v16h-5z" />
+    <path android:fillColor="#E04CBE" android:pathData="M70,37h5v9h-5z" />
+    <!-- Headphone band and ear cups -->
+    <path android:fillColor="#00000000" android:strokeColor="#B9A7FF" android:strokeWidth="4.5" android:strokeLineCap="round"
+        android:pathData="M25,57C25,35 37,20 54,20C71,20 83,35 83,57" />
+    <path android:fillColor="#367CFF" android:pathData="M20,49Q20,45 24,45H29V69H24Q20,69 20,65Z" />
+    <path android:fillColor="#A96BFF" android:pathData="M79,45h5Q88,45 88,49v16Q88,69 84,69h-5z" />
+    <!-- Cassette body -->
+    <path android:fillColor="#25243D" android:strokeColor="#D7D1FF" android:strokeWidth="2"
+        android:pathData="M29,47H79Q83,47 83,51V76Q83,80 79,80H29Q25,80 25,76V51Q25,47 29,47Z" />
+    <path android:fillColor="#111326" android:strokeColor="#7F83C8" android:strokeWidth="1.2"
+        android:pathData="M34,53H74Q77,53 77,56V67Q77,70 74,70H34Q31,70 31,67V56Q31,53 34,53Z" />
+    <!-- Tape reels -->
+    <path android:fillColor="#D9D6FF" android:pathData="M42,55a6,6 0,1 0,0.1 0Z" />
+    <path android:fillColor="#D9D6FF" android:pathData="M66,55a6,6 0,1 0,0.1 0Z" />
+    <path android:fillColor="#333052" android:pathData="M42,58a3,3 0,1 0,0.1 0Z" />
+    <path android:fillColor="#333052" android:pathData="M66,58a3,3 0,1 0,0.1 0Z" />
+    <path android:fillColor="#B85CFF" android:pathData="M49,57h14v9H49z" />
+    <path android:fillColor="#8D8DBA" android:pathData="M39,74h30v2H39z" />
+    <path android:fillColor="#0B0D1B" android:pathData="M36,74a2,2 0,1 0,0.1 0Z M72,74a2,2 0,1 0,0.1 0Z" />
+</vector>

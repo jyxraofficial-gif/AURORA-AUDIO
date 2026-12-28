@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "AuroraAudio"
+rootProject.name = "Velora"
 include(":app")

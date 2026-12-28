@@ -75,6 +75,23 @@ class AuroraDspProcessorTest {
     }
 
     @Test
+    fun replayGainMultiplierIsAppliedBeforeLimiter() {
+        val processor = createProcessor()
+        processor.updateReplayGain(2f)
+        val result = processFloat(processor, 0.25f)
+        assertEquals(0.5f, result[0], 0.00001f)
+    }
+
+    @Test
+    fun directSourceBypassesReplayGainAsWellAsDsp() {
+        val processor = createProcessor()
+        processor.updateReplayGain(2f)
+        processor.settings.update { it.copy(enabled = false) }
+        val result = processFloat(processor, 0.25f)
+        assertEquals(0.25f, result[0], 0.00001f)
+    }
+
+    @Test
     fun limiterClampsPositiveFloatSamples() {
         val processor = createProcessor()
 
@@ -111,6 +128,86 @@ class AuroraDspProcessorTest {
         val result = processFloat(processor, 0.75f)
 
         assertEquals(0.75f, result[0], 0.00001f)
+    }
+
+    @Test
+    fun directSourcePreservesPcm16BytesExactly() {
+        val processor = createProcessor(C.ENCODING_PCM_16BIT)
+        processor.updateReplayGain(2f)
+        processor.settings.update {
+            it.copy(
+                enabled = false,
+                preampDb = 12f,
+                outputGainDb = 6f,
+                graphicEqEnabled = true,
+                bandGainsDb = List(31) { 12f },
+                limiterEnabled = true
+            )
+        }
+
+        val sourceBytes = byteArrayOf(
+            0x01, 0x00, 0x00, 0x80.toByte(),
+            0xFF.toByte(), 0x7F, 0x34, 0x12
+        )
+        val input = ByteBuffer.allocateDirect(sourceBytes.size).order(ByteOrder.nativeOrder())
+        input.put(sourceBytes)
+        input.flip()
+
+        processor.queueInput(input)
+        val output = processor.output
+        val actual = ByteArray(output.remaining())
+        output.get(actual)
+
+        assertArrayEquals("Direct Source must preserve PCM16 sample bytes", sourceBytes, actual)
+    }
+
+    @Test
+    fun directSourcePreservesFloatPcmBitsExactly() {
+        val processor = createProcessor(C.ENCODING_PCM_FLOAT)
+        processor.updateReplayGain(3f)
+        processor.settings.update {
+            it.copy(enabled = false, preampDb = 12f, limiterEnabled = true)
+        }
+
+        val sourceBytes = byteArrayOf(
+            0x00, 0x00, 0x80.toByte(), 0x3F,
+            0x00, 0x00, 0xC0.toByte(), 0x7F
+        )
+        val input = ByteBuffer.allocateDirect(sourceBytes.size).order(ByteOrder.nativeOrder())
+        input.put(sourceBytes)
+        input.flip()
+
+        processor.queueInput(input)
+        val output = processor.output
+        val actual = ByteArray(output.remaining())
+        output.get(actual)
+
+        assertArrayEquals("Direct Source must preserve float PCM bytes", sourceBytes, actual)
+    }
+
+    @Test
+    fun directSourceBypassesEveryVeloraDspStage() {
+        val processor = createProcessor()
+        processor.settings.update { current ->
+            current.copy(
+                enabled = false,
+                preampDb = 12f,
+                outputGainDb = 6f,
+                graphicEqEnabled = true,
+                bandGainsDb = List(31) { 12f },
+                lowShelfGainDb = 12f,
+                highShelfGainDb = 12f,
+                parametricEqEnabled = true,
+                parametricEqBands = current.parametricEqBands.map { it.copy(enabled = true, gainDb = 12f) },
+                phaseLinearizerEnabled = true,
+                vinylCharacterEnabled = true,
+                limiterEnabled = true
+            )
+        }
+        val input = floatArrayOf(0.5f, -0.5f)
+        val result = processFloat(processor, *input)
+        assertEquals(input[0], result[0], 0f)
+        assertEquals(input[1], result[1], 0f)
     }
 
     @Test
@@ -530,4 +627,70 @@ class AuroraDspProcessorTest {
         assertEquals((-32768).toShort(), output.short)
     }
 
+    @Test
+    fun disablingAndReenablingDspResetsFilterHistory() {
+        fun configureEq(processor: AuroraDspProcessor, enabled: Boolean) {
+            processor.settings.update {
+                it.copy(
+                    enabled = enabled,
+                    graphicEqEnabled = true,
+                    bandGainsDb = List(31) { index -> if (index == 17) 6f else 0f },
+                    limiterEnabled = false
+                )
+            }
+        }
+
+        val toggled = createProcessor()
+        val fresh = createProcessor()
+        configureEq(toggled, true)
+        configureEq(fresh, true)
+
+        processFloat(toggled, *FloatArray(256) { 0.8f })
+        configureEq(toggled, false)
+        processFloat(toggled, *FloatArray(256) { 0f })
+        configureEq(toggled, true)
+
+        val toggledOutput = processFloat(toggled, 0.25f, -0.25f, 0.5f)
+        val freshOutput = processFloat(fresh, 0.25f, -0.25f, 0.5f)
+
+        assertArrayEquals(
+            "Re-enabled DSP should start with clean filter history",
+            freshOutput,
+            toggledOutput,
+            0.000001f
+        )
+    }
+
+    @Test
+    fun limiterUsesSmoothKneeBeforeSafetyCeiling() {
+        val processor = createProcessor()
+        processor.settings.update {
+            it.copy(
+                enabled = true,
+                graphicEqEnabled = false,
+                preampDb = 0f,
+                limiterEnabled = true
+            )
+        }
+
+        val output = processFloat(processor, 0.9f, 1.05f, 1.2f, 1.5f, -1.05f)
+        assertEquals(0.9f, output[0], 0.00001f)
+        assertTrue("Soft-knee output should be above threshold", output[1] > 0.9f)
+        assertTrue("Soft-knee output should remain below ceiling", output[1] < 1f)
+        assertEquals(1f, output[2], 0.00001f)
+        assertEquals(1f, output[3], 0.00001f)
+        assertEquals(-output[1], output[4], 0.00001f)
+    }
+
+
+    @Test fun lowShelfBoostIncreasesLowFrequency() {
+        val boosted = createProcessor(); boosted.settings.update { it.copy(graphicEqEnabled = true, lowShelfGainDb = 6f, limiterEnabled = false) }
+        val flat = createProcessor(); flat.settings.update { it.copy(graphicEqEnabled = true, limiterEnabled = false) }
+        assertTrue(measureProcessorRms(boosted, 60.0) > measureProcessorRms(flat, 60.0) * 1.5)
+    }
+    @Test fun highShelfBoostIncreasesHighFrequency() {
+        val boosted = createProcessor(); boosted.settings.update { it.copy(graphicEqEnabled = true, highShelfGainDb = 6f, limiterEnabled = false) }
+        val flat = createProcessor(); flat.settings.update { it.copy(graphicEqEnabled = true, limiterEnabled = false) }
+        assertTrue(measureProcessorRms(boosted, 14000.0) > measureProcessorRms(flat, 14000.0) * 1.5)
+    }
 }

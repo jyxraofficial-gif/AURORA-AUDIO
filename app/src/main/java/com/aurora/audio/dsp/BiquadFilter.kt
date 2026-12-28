@@ -40,8 +40,22 @@ class BiquadFilter {
         ) return
 
         val nyquist = sampleRate / 2.0
-        val frequencyHz = frequency.toDouble()
-            .coerceIn(10.0, nyquist * 0.95)
+        val maximumUsableFrequency = nyquist * 0.95
+
+        // A band above the usable Nyquist range cannot be represented by
+        // this stream. Bypass it instead of clamping several bands to one
+        // frequency and accidentally stacking their gain.
+        if (frequency.toDouble() >= maximumUsableFrequency) {
+            b0 = 1.0
+            b1 = 0.0
+            b2 = 0.0
+            a1 = 0.0
+            a2 = 0.0
+            reset()
+            return
+        }
+
+        val frequencyHz = frequency.toDouble().coerceAtLeast(10.0)
 
         val a = 10.0.pow(gainDb.coerceIn(-24f, 24f) / 40.0)
         val omega = 2.0 * PI * frequencyHz / sampleRate

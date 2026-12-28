@@ -1,0 +1,194 @@
+name: Android build and tests
+
+on:
+  push:
+    branches:
+      - main
+      - feature/media-session-playback
+      - work/velora-playback
+      - work/velora-walkman-engine-foldman-ui
+  pull_request:
+    branches:
+      - main
+      - feature/media-session-playback
+      - work/velora-walkman-engine-foldman-ui
+
+permissions:
+  contents: read
+
+# Keep only the newest CI run for this branch; older commits are superseded.
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platform-tools
+            ndk;28.2.13676358
+
+      - name: Install Android 36 SDK
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+      - name: Configure Android NDK
+        run: echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run unit tests, lint and debug APK build
+        run: |
+          chmod +x ./gradlew
+          ./gradlew testDebugUnitTest lintDebug assembleDebug --build-cache --no-daemon --stacktrace
+
+      - name: Publish debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: velora-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  instrumented:
+    runs-on: ubuntu-24.04
+    env:
+      # Allows the emulator to fall back to software CPU emulation only
+      # when KVM is unavailable on the GitHub-hosted runner.
+      ANDROID_I_WANT_MY_TCG: "yes"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platform-tools
+            ndk;28.2.13676358
+
+      - name: Install Android 36 SDK
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+      - name: Configure Android NDK
+        run: echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install emulator and Android 35 system image (retry corrupt downloads)
+        shell: bash
+        run: |
+          set -euo pipefail
+          packages=("emulator" "system-images;android-35;google_apis;x86_64")
+          package_ready() {
+            test -x "$ANDROID_HOME/emulator/emulator" &&
+              test -f "$ANDROID_HOME/system-images/android-35/google_apis/x86_64/system.img" &&
+              test -f "$ANDROID_HOME/system-images/android-35/google_apis/x86_64/source.properties"
+          }
+          for attempt in 1 2 3; do
+            echo "Android emulator package install attempt ${attempt}/3"
+            set +o pipefail
+            if yes | sdkmanager --install "${packages[@]}"; then
+              install_status=0
+            else
+              install_status=$?
+            fi
+            set -o pipefail
+
+            if [ "$install_status" -eq 0 ] && package_ready; then
+              echo "Android emulator and Android 35 system image are installed and verified."
+              exit 0
+            fi
+
+            echo "Install/verification did not complete (sdkmanager exit: $install_status)."
+            if [ "${attempt}" -lt 3 ]; then
+              echo "Clearing only this runner's incomplete Android 35 package/cache before retry."
+              rm -rf "$ANDROID_HOME/system-images/android-35" "$ANDROID_HOME/emulator"
+              rm -rf "$HOME/.android/cache"
+              sleep $((attempt * 10))
+            fi
+          done
+          echo "Android emulator/system image installation failed after 3 attempts."
+          exit 1
+
+      - name: Install Linux libraries required by Android Emulator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpulse0
+
+      - name: Check emulator installation and host acceleration
+        run: |
+          echo "===== ANDROID SDK ====="
+          echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          export PATH="$ANDROID_HOME/emulator:$PATH"
+          command -v emulator
+          emulator -version
+          echo "===== QEMU SHARED LIBRARY CHECK ====="
+          export LD_LIBRARY_PATH="$ANDROID_HOME/emulator/lib64:$ANDROID_HOME/emulator/lib64/qt/lib:$ANDROID_HOME/emulator/lib64/qt/plugins:$ANDROID_HOME/emulator/lib64/gles_swiftshader:$ANDROID_HOME/emulator/lib64/gles_angle:${LD_LIBRARY_PATH:-}"
+          ldd "$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64" | tee /tmp/aurora-qemu-libraries.txt
+          if grep -q "not found" /tmp/aurora-qemu-libraries.txt; then
+            echo "Android Emulator is missing one or more Linux shared libraries."
+            exit 1
+          fi
+          echo "===== INSTALLED EMULATOR PACKAGES ====="
+          sdkmanager --list_installed | grep -E 'emulator|system-images;android-35;google_apis;x86_64|platform-tools' || true
+          echo "===== KVM DEVICE ====="
+          if [ -e /dev/kvm ]; then
+            ls -l /dev/kvm
+          else
+            echo "/dev/kvm is absent; this runner cannot use hardware acceleration."
+          fi
+
+      - name: Enable KVM group permissions
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          if [ -e /dev/kvm ]; then
+            ls -l /dev/kvm
+          else
+            echo "KVM device is unavailable; emulator will use the permitted TCG fallback."
+          fi
+
+      - name: Run playback manifest tests on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -no-audio -no-boot-anim
+          script: ./gradlew connectedDebugAndroidTest --build-cache --no-daemon --stacktrace
