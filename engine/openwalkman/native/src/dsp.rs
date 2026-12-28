@@ -27,18 +27,24 @@ pub struct DspShared {
     flags: AtomicU32,
     gain: AtomicU32,
     generation: AtomicU64,
+    phase_a: AtomicU32,
+    phase_stages: AtomicU32,
+    vinyl_mode: AtomicU32,
+    lowpass: AtomicU32,
+    sub: AtomicU32,
 }
 impl DspShared {
     pub fn new()->Self {
         let identity=BiquadCoeffs{b0:1.0,..BiquadCoeffs::default()};
         let mut values=[0u32;COEFFS];
         for i in 0..FILTERS { values[i*5]=identity.b0.to_bits(); }
-        Self { coeffs:std::array::from_fn(|i|AtomicU32::new(values[i])), flags:AtomicU32::new(1|8), gain:AtomicU32::new(1.0f32.to_bits()), generation:AtomicU64::new(0) }
+        Self { coeffs:std::array::from_fn(|i|AtomicU32::new(values[i])), flags:AtomicU32::new(1|8), gain:AtomicU32::new(1.0f32.to_bits()), generation:AtomicU64::new(0), phase_a:AtomicU32::new(0.0f32.to_bits()), phase_stages:AtomicU32::new(1), vinyl_mode:AtomicU32::new(0), lowpass:AtomicU32::new(0.0f32.to_bits()), sub:AtomicU32::new(0.0f32.to_bits()) }
     }
     /// Called only from JNI/control threads. All expensive coefficient math happens here.
     #[allow(clippy::too_many_arguments)]
     pub fn publish(&self, rate:u32, enabled:bool, graphic:bool, parametric:bool, limiter:bool,
-        preamp:f32, output:f32, bands:&[f32], low:f32, high:f32, peq:&[f32]) {
+        preamp:f32, output:f32, bands:&[f32], low:f32, high:f32, peq:&[f32],
+        phase_enabled:bool, phase_type:u32, vinyl_enabled:bool, vinyl_mode:u32) {
         let sr=rate.max(8000) as f32;
         let mut all=[BiquadCoeffs::default();FILTERS];
         for i in 0..31 { all[i]=biquad(sr,FREQUENCIES[i],if graphic {bands.get(i).copied().unwrap_or(0.0)} else {0.0},4.318,0); }
@@ -60,12 +66,20 @@ impl DspShared {
         let safe_out=if output.is_finite(){output.clamp(0.0,6.0)}else{0.0};
         let gain=10.0f32.powf((safe_pre+safe_out)/20.0);
         self.gain.store(gain.to_bits(),Ordering::Relaxed);
-        let flags=(if enabled {1}else{0})|(if graphic {2}else{0})|(if parametric {4}else{0})|(if limiter {8}else{0});
+        let flags=(if enabled {1}else{0})|(if graphic {2}else{0})|(if parametric {4}else{0})|(if limiter {8}else{0})
+            |(if phase_enabled {16}else{0})|(if vinyl_enabled {32}else{0});
+        let (corner,stages)=match phase_type { 0=>(32.0,1), 1=>(64.0,1), 2=>(108.0,1), 3=>(32.0,2), 4=>(64.0,2), _=>(108.0,2) };
+        let k=(std::f32::consts::PI*corner/sr).tan();
+        self.phase_a.store(((1.0-k)/(1.0+k)).to_bits(),Ordering::Relaxed);
+        self.phase_stages.store(stages,Ordering::Relaxed);
+        self.vinyl_mode.store(vinyl_mode.min(3),Ordering::Relaxed);
+        self.lowpass.store((1.0-(-2.0*std::f32::consts::PI*130.0/sr).exp()).to_bits(),Ordering::Relaxed);
+        self.sub.store((1.0-(-2.0*std::f32::consts::PI*38.0/sr).exp()).to_bits(),Ordering::Relaxed);
         self.flags.store(flags,Ordering::Relaxed);
         self.generation.fetch_add(1,Ordering::Release);
     }
     pub fn generation(&self)->u64 { self.generation.load(Ordering::Acquire) }
-    pub fn snapshot(&self, coeffs:&mut [BiquadCoeffs;FILTERS])->(u32,f32) {
+    pub fn snapshot(&self, coeffs:&mut [BiquadCoeffs;FILTERS])->(u32,f32,f32,usize,u32,f32,f32) {
         for (i,c) in coeffs.iter_mut().enumerate() {
             let b=i*5;
             c.b0=f32::from_bits(self.coeffs[b].load(Ordering::Relaxed));
@@ -74,7 +88,7 @@ impl DspShared {
             c.a1=f32::from_bits(self.coeffs[b+3].load(Ordering::Relaxed));
             c.a2=f32::from_bits(self.coeffs[b+4].load(Ordering::Relaxed));
         }
-        (self.flags.load(Ordering::Relaxed),f32::from_bits(self.gain.load(Ordering::Relaxed)))
+        (self.flags.load(Ordering::Relaxed),f32::from_bits(self.gain.load(Ordering::Relaxed)),f32::from_bits(self.phase_a.load(Ordering::Relaxed)),self.phase_stages.load(Ordering::Relaxed) as usize,self.vinyl_mode.load(Ordering::Relaxed),f32::from_bits(self.lowpass.load(Ordering::Relaxed)),f32::from_bits(self.sub.load(Ordering::Relaxed)))
     }
 }
 impl Default for DspShared { fn default()->Self{Self::new()} }
@@ -102,7 +116,7 @@ mod tests {
     use super::*;
     #[test] fn flat_and_disabled_configs_publish_identity_and_safe_gain() {
         let dsp=DspShared::new();
-        dsp.publish(48000,true,false,false,true,0.0,0.0,&[0.0;31],0.0,0.0,&[0.0;20]);
+        dsp.publish(48000,true,false,false,true,0.0,0.0,&[0.0;31],0.0,0.0,&[0.0;20],false,1,false,0);
         let mut c=[BiquadCoeffs::default();FILTERS];
         let (flags,gain)=dsp.snapshot(&mut c);
         assert_eq!(flags,1|8); assert!((gain-1.0).abs()<1e-6);
@@ -110,7 +124,7 @@ mod tests {
     }
     #[test] fn boosted_band_produces_finite_non_identity_coefficients() {
         let dsp=DspShared::new(); let mut bands=[0.0;31]; bands[14]=6.0;
-        dsp.publish(48000,true,true,false,true,0.0,0.0,&bands,0.0,0.0,&[0.0;20]);
+        dsp.publish(48000,true,true,false,true,0.0,0.0,&bands,0.0,0.0,&[0.0;20],false,1,false,0);
         let mut c=[BiquadCoeffs::default();FILTERS]; dsp.snapshot(&mut c);
         assert!(c[14].b0.is_finite()); assert!((c[14].b0-1.0).abs()>1e-4);
     }
