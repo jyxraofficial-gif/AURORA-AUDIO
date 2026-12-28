@@ -30,15 +30,16 @@ android {
 val buildOpenWalkmanNative by tasks.registering(Exec::class) {
     group = "build"
     description = "Build the OpenWalkman decoder and AAudio JNI libraries for Android ABIs."
-    workingDir(rootProject.projectDir)
+    // cargo-ndk runs cargo metadata before forwarding Cargo arguments, so its
+    // working directory must contain the native crate's Cargo.toml.
+    workingDir(file("${rootDir}/engine/openwalkman/native"))
     commandLine(
         "cargo", "ndk",
         "-t", "arm64-v8a",
         "-t", "armeabi-v7a",
         "-t", "x86_64",
         "-o", "${projectDir}/src/main/jniLibs",
-        "build", "--release",
-        "--manifest-path", "${rootDir}/engine/openwalkman/native/Cargo.toml"
+        "build", "--release"
     )
     inputs.files(fileTree("${rootDir}/engine/openwalkman") { include("**/*.rs", "**/Cargo.toml") })
     outputs.dir("${projectDir}/src/main/jniLibs")
