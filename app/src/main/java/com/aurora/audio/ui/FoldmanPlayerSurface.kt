@@ -244,14 +244,20 @@ private fun TransportRow(
     state: FoldmanDeckState, accent: Color, stop: () -> Unit, rewind: () -> Unit,
     playPause: () -> Unit, fastForward: () -> Unit, previous: () -> Unit, next: () -> Unit, modifier: Modifier
 ) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        MechanicalKey("PREV", false, previous, Modifier.weight(1f), active = state.hasPrevious)
         MechanicalKey("STOP", false, stop, Modifier.weight(1f))
-        MechanicalKey("REW", false, rewind, Modifier.weight(1f), active = false)
-        MechanicalKey(if (state.isPlaying) "PAUSE" else "PLAY", true, playPause, Modifier.weight(1.2f), active = state.isPlaying)
-        MechanicalKey("FF", false, fastForward, Modifier.weight(1f), active = false)
-        MechanicalKey("AMS", false, next, Modifier.weight(1f))
+        MechanicalKey("REW", false, rewind, Modifier.weight(1f))
+        MechanicalKey(
+            if (state.isPlaying) "PAUSE" else "PLAY",
+            true,
+            playPause,
+            Modifier.weight(1.2f),
+            active = state.isPlaying
+        )
+        MechanicalKey("FF", false, fastForward, Modifier.weight(1f))
+        MechanicalKey("NEXT", false, next, Modifier.weight(1f), active = state.hasNext)
     }
-    @Suppress("UNUSED_VARIABLE") val navigation = previous
 }
 
 @Composable
