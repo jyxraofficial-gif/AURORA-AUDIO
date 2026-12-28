@@ -28,10 +28,14 @@ else
   exit 1
 fi
 
-if [[ -d "$SOURCE_DIR/assets" ]]; then
-  rm -rf engine/openwalkman/assets
-  cp -a "$SOURCE_DIR/assets" engine/openwalkman/assets
-fi
+# The Android native crate expects its assets adjacent to native/src (not at
+# the upstream workspace root). Preserve UI/device artwork; the build script
+# intentionally selects only Android-safe asset folders.
+test -d "$SOURCE_DIR/native/assets" || {
+  echo "::error::Upstream native/assets directory missing"; exit 1;
+}
+rm -rf engine/openwalkman/native/assets
+cp -a "$SOURCE_DIR/native/assets" engine/openwalkman/native/assets
 
 # Import the complete Android NativeActivity bridge, media service, receivers,
 # providers and widget classes (the activity references several companions).
@@ -48,6 +52,45 @@ done
 if [[ -d "$SOURCE_DIR/native/android/res" ]]; then
   cp -a "$SOURCE_DIR/native/android/res/." app/src/main/res/
 fi
+# Replace the existing Compose launcher with the upstream NativeActivity.
+python3 - <<'PY'
+from pathlib import Path
+p = Path("app/src/main/AndroidManifest.xml")
+s = p.read_text()
+s = s.replace('android:name=".MainActivity"', 'android:name="app.wm.nativeplayer.WmActivity"')
+s = s.replace('android:launchMode="singleTop"', 'android:launchMode="singleTask"')
+s = s.replace('android:theme="@android:style/Theme.Material.Light.NoActionBar"',
+              'android:theme="@android:style/Theme.DeviceDefault.NoActionBar"')
+s = s.replace('        android:label="Velora"', '        android:label="Velora"')
+s = s.replace('    <application', '''    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <application''')
+s = s.replace('        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">', '''        android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+        android:requestLegacyExternalStorage="true">
+        <activity
+            android:name="app.wm.nativeplayer.WmActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:alwaysRetainTaskState="true"
+            android:windowSoftInputMode="adjustNothing"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode|density">
+            <meta-data android:name="android.app.lib_name" android:value="wm_native" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>''')
+# Remove the former Compose launcher block if the string substitution created duplicate launchers.
+start = s.find('        <activity\n            android:name=".MainActivity"')
+if start >= 0:
+    end = s.find('        </activity>', start) + len('        </activity>\n')
+    s = s[:start] + s[end:]
+p.write_text(s)
+PY
 
 # Remove restricted third-party/Sony marks and fonts. Replace compile-time
 # proprietary font/icon references before deleting those assets.
