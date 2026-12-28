@@ -18,6 +18,10 @@ class OpenWalkmanNative private constructor(private var handle: Long) : Closeabl
     fun seekTo(positionMs: Long) = checkOpen { nativeSeek(handle, positionMs.coerceAtLeast(0L)) }
     fun positionMs(): Long { check(isOpen); return nativePositionMs(handle) }
     fun isEnded(): Boolean { check(isOpen); return nativeIsEnded(handle) }
+    fun setGain(multiplier: Float) = checkOpen {
+        nativeSetGain(handle, if (multiplier.isFinite()) multiplier.coerceIn(0f, 16f) else 1f)
+    }
+    fun metadataJson(): String { check(isOpen); return nativeMetadataJson(handle) }
 
     override fun close() {
         val current = handle
@@ -63,5 +67,7 @@ class OpenWalkmanNative private constructor(private var handle: Long) : Closeabl
         @JvmStatic private external fun nativeClose(handle: Long): Int
         @JvmStatic private external fun nativePositionMs(handle: Long): Long
         @JvmStatic private external fun nativeIsEnded(handle: Long): Boolean
+        @JvmStatic private external fun nativeSetGain(handle: Long, gain: Float): Int
+        @JvmStatic private external fun nativeMetadataJson(handle: Long): String
     }
 }
