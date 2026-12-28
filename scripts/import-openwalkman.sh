@@ -7,7 +7,7 @@ MARKER_FILE=".openwalkman-upstream-commit"
 WORK_DIR="${RUNNER_TEMP:-/tmp}/openwalkman-import-$UPSTREAM_COMMIT"
 SOURCE_DIR="$WORK_DIR/source"
 
-if [[ -f "$MARKER_FILE" ]] && [[ "$(tr -d '\\r\\n' < "$MARKER_FILE")" == "$UPSTREAM_COMMIT" ]]; then
+if [[ -f "$MARKER_FILE" ]] && [[ "$(tr -d '\r\n' < "$MARKER_FILE")" == "$UPSTREAM_COMMIT" ]]; then
   echo "OpenWalkman upstream $UPSTREAM_COMMIT is already imported; skipping."
   exit 0
 fi
@@ -77,7 +77,7 @@ s = p.read_text()
 
 # Remove either launcher declaration before inserting exactly one NativeActivity.
 s = re.sub(
-    r'\\s*<activity\\s+android:name="(?:\\.MainActivity|app\\.wm\\.nativeplayer\\.WmActivity)"[\\s\\S]*?</activity>',
+    r'\s*<activity\s+android:name="(?:\.MainActivity|app\.wm\.nativeplayer\.WmActivity)"[\s\S]*?</activity>',
     '',
     s,
 )
