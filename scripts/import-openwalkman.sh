@@ -64,6 +64,15 @@ for class in WmActivity.java WmMediaService.java; do
     echo "::error::Required upstream Android class $class was not found"; exit 1;
   }
 done
+# Resource references generated in this app use the app namespace, not the upstream package.
+python3 - <<'PY'
+from pathlib import Path
+for p in Path("app/src/main/java/app/wm/nativeplayer").glob("*.java"):
+    s = p.read_text()
+    if "R." in s and "import com.aurora.audio.R;" not in s:
+        s = s.replace("package app.wm.nativeplayer;", "package app.wm.nativeplayer;\\n\\nimport com.aurora.audio.R;", 1)
+        p.write_text(s)
+PY
 if [[ -d "$SOURCE_DIR/native/android/res" ]]; then
   cp -a "$SOURCE_DIR/native/android/res/." app/src/main/res/
 fi
@@ -105,6 +114,8 @@ permissions = [
     "android.permission.ACCESS_NETWORK_STATE",
     "android.permission.CHANGE_WIFI_MULTICAST_STATE",
     "android.permission.POST_NOTIFICATIONS",
+    "android.permission.FOREGROUND_SERVICE",
+    "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
     "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
 ]
 missing = [name for name in permissions if f'android:name="{name}"' not in s]
@@ -112,6 +123,15 @@ if missing:
     block = "".join(f'    <uses-permission android:name="{name}" />\n' for name in missing)
     s = s.replace("    <application", block + "    <application", 1)
 
+# Replace any legacy playback-service declaration with the upstream service.
+s = re.sub(r'\\s*<service\\s+android:name="(?:\\.AuroraPlaybackService|app\\.wm\\.nativeplayer\\.WmMediaService)"[\\s\\S]*?</service>', '', s)
+service = """        <service
+            android:name="app.wm.nativeplayer.WmMediaService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="mediaPlayback" />
+"""
+s = s.replace("</application>", service + "    </application>")
 s = s.replace('android:theme="@android:style/Theme.Material.Light.NoActionBar"',
               'android:theme="@android:style/Theme.DeviceDefault.NoActionBar"')
 p.write_text(s)

@@ -459,25 +459,17 @@ impl Shared {
         // deep-buffer media path + expanded active FIFO + lock-free PcmRing) when using default routing.
         #[cfg(target_os = "android")]
         if opts.device.is_empty() {
-            if let Ok(stream) = crate::android_audio::AndroidAudioStream::open(
-                rate,
-                strict,
-                volume.clone(),
-                opts.mix.clone(),
-                opts.fade_from.clone(),
-                paused.clone(),
+            match crate::android_audio::AndroidAudioStream::open(
+                rate, strict, volume.clone(), opts.mix.clone(), opts.fade_from.clone(), paused.clone(),
             ) {
-                let ring = stream.ring.clone();
-                let count = stream.count.clone();
-                let failed = stream.failed.clone();
-                let actual_rate = stream.rate;
-                return Ok(Self {
-                    backend: SharedBackend::Android(stream),
-                    ring,
-                    count,
-                    failed,
-                    rate: actual_rate,
-                });
+                Ok(stream) => {
+                    let ring = stream.ring.clone();
+                    let count = stream.count.clone();
+                    let failed = stream.failed.clone();
+                    let actual_rate = stream.rate;
+                    return Ok(Self { backend: SharedBackend::Android(stream), ring, count, failed, rate: actual_rate });
+                }
+                Err(error) => eprintln!("AAudio initialization failed; trying CPAL fallback: {error}"),
             }
         }
 

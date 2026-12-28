@@ -308,6 +308,15 @@ impl<T: 'static> EventLoop<T> {
                 },
                 MainEvent::Pause => {
                     debug!("App Paused - stopped running");
+                    if HAS_FOCUS.swap(false, Ordering::AcqRel) {
+                        callback(
+                            event::Event::WindowEvent {
+                                window_id: window::WindowId(WindowId),
+                                event: event::WindowEvent::Focused(false),
+                            },
+                            self.window_target(),
+                        );
+                    }
                     self.running = false;
                     // Keep TAPE_VOLUME_CAPTURE armed for instant resume; HAS_FOCUS guards background!
                     clear_tape_volume_queue();

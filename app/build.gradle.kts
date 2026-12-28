@@ -36,6 +36,7 @@ val buildOpenWalkmanNative by tasks.registering(Exec::class) {
     // Use cargo-ndk's documented environment setting instead of the short platform flag.
     // This avoids -P/-p ambiguity in stale local build scripts.
     environment("CARGO_NDK_PLATFORM", "26")
+    environment("RUSTFLAGS", "-C link-arg=-Wl,-z,max-page-size=16384")
     commandLine(
         "cargo", "ndk",
         "-t", "arm64-v8a",
