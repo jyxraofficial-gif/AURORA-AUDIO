@@ -33,12 +33,14 @@ val buildOpenWalkmanNative by tasks.registering(Exec::class) {
     // cargo-ndk runs cargo metadata before forwarding Cargo arguments, so its
     // working directory must contain the native crate's Cargo.toml.
     workingDir(file("${rootDir}/engine/openwalkman/native"))
+    // Use cargo-ndk's documented environment setting instead of the short platform flag.
+    // This avoids -P/-p ambiguity in stale local build scripts.
+    environment("CARGO_NDK_PLATFORM", "26")
     commandLine(
         "cargo", "ndk",
         "-t", "arm64-v8a",
         "-t", "armeabi-v7a",
         "-t", "x86_64",
-        "-P", "26",
         "-o", "${projectDir}/src/main/jniLibs",
         "build", "--release"
     )
