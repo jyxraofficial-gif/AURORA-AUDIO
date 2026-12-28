@@ -470,6 +470,7 @@ mod tests {
             Some(mix.clone()),
             None,
             paused,
+            Arc::new(DspShared::new()),
         );
 
         let input = vec![0.5f32; 2048];
@@ -581,6 +582,7 @@ mod tests {
             None,
             None,
             paused.clone(),
+            Arc::new(DspShared::new()),
         );
 
         let mut out = vec![0.0f32; 1024]; // 512 frames (~10.6 ms)
