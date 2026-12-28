@@ -114,13 +114,7 @@ jobs:
           unzip -p "$APK" lib/arm64-v8a/libwm_native.so > "$TMP_DIR/libwm_native.so"
           READELF="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           "$READELF" -lW "$TMP_DIR/libwm_native.so" > "$TMP_DIR/phdr.txt"
-          python3 - "$TMP_DIR/phdr.txt" <<'PY'
-import sys
-loads = [int(x.split()[-1], 16) for x in open(sys.argv[1]) if x.split() and x.split()[0] == "LOAD"]
-if not loads or min(loads) < 16384:
-    raise SystemExit(f"ELF LOAD alignment is not 16 KB compatible: {loads}")
-print(f"Verified ELF LOAD alignments: {loads}")
-PY
+          python3 -c 'import sys; p=sys.argv[1]; loads=[int(x.split()[-1],16) for x in open(p) if x.split() and x.split()[0]=="LOAD"]; print("Verified ELF LOAD alignments:", loads) if loads and min(loads)>=16384 else sys.exit("ELF LOAD alignment is not 16 KB compatible: "+str(loads))' "$TMP_DIR/phdr.txt"
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$APK"
       - name: Upload ARM64 debug APK
         uses: actions/upload-artifact@v4
