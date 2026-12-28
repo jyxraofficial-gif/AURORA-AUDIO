@@ -129,8 +129,131 @@ pub struct App {
     lyric_scroll: f32,
     manual_until: f64,
 }
-fn build_fonts(_include_system_fallbacks: bool) -> FontDefinitions {
-    FontDefinitions::default()
+/// Zero-panic SFNT / TrueType Collection (TTC/OTC) header check so probing OS fonts
+/// can never panic inside `epaint`/`ab_glyph` on exotic Android OEM ROMs.
+fn valid_sfnt_face(bytes: &[u8], index: u32) -> bool {
+    let valid_tag = |tag: &[u8]| {
+        matches!(
+            tag,
+            [0x00, 0x01, 0x00, 0x00] | b"OTTO" | b"true" | b"typ1"
+        )
+    };
+    if bytes.len() < 12 {
+        return false;
+    }
+    if &bytes[0..4] == b"ttcf" {
+        let num = u32::from_be_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
+        if index >= num {
+            return false;
+        }
+        let off_pos = 12 + (index as usize) * 4;
+        if off_pos + 4 > bytes.len() {
+            return false;
+        }
+        let face_off = u32::from_be_bytes([
+            bytes[off_pos],
+            bytes[off_pos + 1],
+            bytes[off_pos + 2],
+            bytes[off_pos + 3],
+        ]) as usize;
+        face_off + 4 <= bytes.len() && valid_tag(&bytes[face_off..face_off + 4])
+    } else {
+        index == 0 && valid_tag(&bytes[0..4])
+    }
+}
+
+fn build_fonts(include_system_fallbacks: bool) -> FontDefinitions {
+    let mut fonts = FontDefinitions::default();
+    fonts.font_data.insert(
+        "Roboto".into(),
+        FontData::from_static(include_bytes!("../assets/Roboto.ttf")).into(),
+    );
+    fonts
+        .families
+        .get_mut(&FontFamily::Proportional)
+        .unwrap()
+        .insert(0, "Roboto".into());
+
+    if include_system_fallbacks {
+        // Platform fallback chains: Japanese (Nihongo) first, then Korean/Chinese & global scripts.
+        let candidates: &[(&str, &str, u32)] = if cfg!(target_os = "android") {
+            &[
+                ("CJK-JP", "/system/fonts/NotoSansCJK-Regular.ttc", 0),
+                ("CJK-JP-OTF", "/system/fonts/NotoSansJP-Regular.otf", 0),
+                ("CJK-JP-ALT", "/system/fonts/NotoSansCJKjp-Regular.otf", 0),
+                ("CJK-KR", "/system/fonts/NotoSansKR-Regular.otf", 0),
+                ("CJK-SC", "/system/fonts/NotoSansSC-Regular.otf", 0),
+                ("CJK-FB", "/system/fonts/DroidSansFallback.ttf", 0),
+                ("Arabic", "/system/fonts/NotoSansArabic-Regular.ttf", 0),
+                ("Thai", "/system/fonts/NotoSansThai-Regular.ttf", 0),
+                ("Deva", "/system/fonts/NotoSansDevanagari-Regular.ttf", 0),
+                ("Hebrew", "/system/fonts/NotoSansHebrew-Regular.ttf", 0),
+                ("Sym1", "/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf", 0),
+                ("Sym2", "/system/fonts/NotoSansSymbols-Regular-Subsetted2.ttf", 0),
+            ]
+        } else if cfg!(windows) {
+            &[
+                ("CJK-JP", "C:/Windows/Fonts/meiryo.ttc", 0),
+                ("CJK-JP-YU", "C:/Windows/Fonts/YuGothR.ttc", 0),
+                ("CJK-KR", "C:/Windows/Fonts/malgun.ttf", 0),
+                ("CJK-SC", "C:/Windows/Fonts/msyh.ttc", 0),
+                ("Sym", "C:/Windows/Fonts/seguisym.ttf", 0),
+            ]
+        } else if cfg!(any(target_os = "macos", target_os = "ios")) {
+            &[
+                ("CJK-JP", "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc", 0),
+                ("CJK-JP-2", "/System/Library/Fonts/Hiragino Sans GB.ttc", 0),
+            ]
+        } else {
+            &[
+                ("CJK-JP", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 0),
+                ("CJK-JP-2", "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", 0),
+                ("CJK-JP-3", "/usr/share/fonts/opentype/noto/NotoSansJP-Regular.otf", 0),
+                ("Sym", "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf", 0),
+            ]
+        };
+
+        let mut loaded_cjk_ttc = false;
+        let prop = fonts.families.get_mut(&FontFamily::Proportional).unwrap();
+        for &(key, path, idx) in candidates {
+            if loaded_cjk_ttc && key.starts_with("CJK-") {
+                continue;
+            }
+            if let Ok(data) = std::fs::read(path) {
+                if valid_sfnt_face(&data, idx) {
+                    let mut fd = FontData::from_owned(data);
+                    fd.index = idx;
+                    fonts.font_data.insert(key.into(), fd.into());
+                    prop.push(key.into());
+                    if key == "CJK-JP" && path.ends_with("NotoSansCJK-Regular.ttc") {
+                        loaded_cjk_ttc = true;
+                    }
+                }
+            }
+        }
+    }
+
+    // Embed Sony SST weights statically so Android/iOS/desktop never miss primary typography;
+    // every weight inherits the full Proportional + CJK/Nihongo/Unicode fallback chain.
+    for (name, bytes) in [
+        ("SST", include_bytes!("../assets/fonts/SSTRg.TTF").as_slice()),
+        ("SST Light", include_bytes!("../assets/fonts/SSTLight.TTF").as_slice()),
+        ("SST Medium", include_bytes!("../assets/fonts/SSTMedium.TTF").as_slice()),
+        ("SST Bold", include_bytes!("../assets/fonts/SSTBold.TTF").as_slice()),
+    ] {
+        let mut family = fonts.families[&FontFamily::Proportional].clone();
+        fonts
+            .font_data
+            .insert(name.into(), FontData::from_static(bytes).into());
+        family.insert(0, name.into());
+        let key = if name == "SST" {
+            FontFamily::Proportional
+        } else {
+            FontFamily::Name(name.into())
+        };
+        fonts.families.insert(key, family);
+    }
+    fonts
 }
 
 /// Resolves persisted `last_played` progress from `settings.json` against the loaded library.
@@ -3585,6 +3708,24 @@ impl App {
 #[cfg(test)]
 mod polish_tests {
     use super::*;
+    #[test]
+    fn sfnt_validator_accepts_embedded_sst_and_rejects_junk() {
+        assert!(valid_sfnt_face(include_bytes!("../assets/fonts/SSTRg.TTF"), 0));
+        assert!(!valid_sfnt_face(include_bytes!("../assets/fonts/SSTRg.TTF"), 1));
+        assert!(!valid_sfnt_face(b"not a font", 0));
+        // Synthetic valid TTC header with 2 OTTO faces
+        let mut ttc = Vec::new();
+        ttc.extend_from_slice(b"ttcf");
+        ttc.extend_from_slice(&[0, 1, 0, 0]);
+        ttc.extend_from_slice(&2u32.to_be_bytes());
+        ttc.extend_from_slice(&20u32.to_be_bytes());
+        ttc.extend_from_slice(&24u32.to_be_bytes());
+        ttc.extend_from_slice(b"OTTO");
+        ttc.extend_from_slice(&[0x00, 0x01, 0x00, 0x00]);
+        assert!(valid_sfnt_face(&ttc, 0));
+        assert!(valid_sfnt_face(&ttc, 1));
+        assert!(!valid_sfnt_face(&ttc, 2));
+    }
     #[test]
     fn scroll_physics_damps_and_clamps_cleanly() {
         let ctx = Context::default();

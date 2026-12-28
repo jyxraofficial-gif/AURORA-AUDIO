@@ -125,6 +125,7 @@ pub fn run() {
 fn launch(mut opts: eframe::NativeOptions, assets: PathBuf, folder: PathBuf) {
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let _ = std::fs::create_dir_all(folder.join("Music"));
+    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).unwrap();
     opts.vsync = true;
     opts.multisampling = 0;
     opts.depth_buffer = 0;
@@ -133,7 +134,7 @@ fn launch(mut opts: eframe::NativeOptions, assets: PathBuf, folder: PathBuf) {
         .with_title("Walkman")
         .with_inner_size([1180., 760.])
         .with_min_inner_size([308., 490.])
-;
+        .with_icon(icon);
     opts.run_and_return = cfg!(target_os = "android");
     let preview = std::env::var("WM_PREVIEW").ok();
     if preview.as_deref() == Some("tablet") {
