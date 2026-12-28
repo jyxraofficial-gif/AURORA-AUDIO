@@ -6,7 +6,7 @@
 //! - Zero heap allocations or frees (`Vec::drop` never runs in the audio callback).
 //! - Zero OS syscalls on the steady-state render path.
 
-use crate::dsp::{BiquadCoeffs, BiquadState, DspShared, FILTERS};
+use crate::dsp::{BiquadCoeffs, BiquadState, DspShared, WalkmanSound, FILTERS};
 use std::{
     cell::UnsafeCell,
     sync::{
@@ -252,6 +252,7 @@ pub struct RenderKernel {
     dsp_gain: f32,
     dsp_coeffs: [BiquadCoeffs; FILTERS],
     dsp_states: [[BiquadState; FILTERS]; 2],
+    sound: WalkmanSound,
 }
 
 impl RenderKernel {
@@ -288,6 +289,7 @@ impl RenderKernel {
             dsp_gain: 1.0,
             dsp_coeffs: [BiquadCoeffs { b0: 1.0, b1: 0.0, b2: 0.0, a1: 0.0, a2: 0.0 }; FILTERS],
             dsp_states: [[BiquadState::default(); FILTERS]; 2],
+            sound: WalkmanSound::new(sample_rate, channels),
         }
     }
 
@@ -300,9 +302,10 @@ impl RenderKernel {
     fn refresh_dsp(&mut self) {
         let generation = self.dsp.generation();
         if generation != self.dsp_generation {
-            let (flags, gain) = self.dsp.snapshot(&mut self.dsp_coeffs);
+            let (flags, gain, phase_a, phase_stages, vinyl_mode, lowpass, sub) = self.dsp.snapshot(&mut self.dsp_coeffs);
             self.dsp_flags = flags;
             self.dsp_gain = gain;
+            self.sound.configure(phase_a, phase_stages, vinyl_mode, lowpass, sub);
             self.dsp_generation = generation;
             self.dsp_states = [[BiquadState::default(); FILTERS]; 2];
         }
@@ -342,6 +345,7 @@ impl RenderKernel {
         let dsp_gain = self.dsp_gain;
         let dsp_coeffs = &self.dsp_coeffs;
         let dsp_states = &mut self.dsp_states;
+        let sound = &mut self.sound;
 
         let _ = ring.drain_stereo_frames(total_frames, |l, r| {
             *pause_env += (p_target - *pause_env).clamp(-pause_slew, pause_slew);
@@ -361,13 +365,13 @@ impl RenderKernel {
             let base = frame_idx * stride;
             if stride == 1 {
                 let mut sample = (l + r) * 0.5;
-                if dsp_flags & 1 != 0 { sample = process_dsp(sample, 0, dsp_flags, dsp_gain * *mix_gain, dsp_coeffs, dsp_states); }
+                if dsp_flags & 1 != 0 { sample = process_dsp(sample, 0, dsp_flags, dsp_gain * *mix_gain, dsp_coeffs, dsp_states, sound); }
                 out[base] = convert(sample * eff_gain);
             } else {
                 let mut left = l; let mut right = r;
                 if dsp_flags & 1 != 0 {
-                    left = process_dsp(left, 0, dsp_flags, dsp_gain * *mix_gain, dsp_coeffs, dsp_states);
-                    right = process_dsp(right, 1, dsp_flags, dsp_gain * *mix_gain, dsp_coeffs, dsp_states);
+                    left = process_dsp(left, 0, dsp_flags, dsp_gain * *mix_gain, dsp_coeffs, dsp_states, sound);
+                    right = process_dsp(right, 1, dsp_flags, dsp_gain * *mix_gain, dsp_coeffs, dsp_states, sound);
                 }
                 out[base] = convert(left * eff_gain);
                 out[base + 1] = convert(right * eff_gain);
@@ -605,11 +609,12 @@ mod tests {
 }
 
 #[inline]
-fn process_dsp(sample: f32, channel: usize, flags: u32, gain: f32, coeffs: &[BiquadCoeffs; FILTERS], states: &mut [[BiquadState; FILTERS]; 2]) -> f32 {
+fn process_dsp(sample: f32, channel: usize, flags: u32, gain: f32, coeffs: &[BiquadCoeffs; FILTERS], states: &mut [[BiquadState; FILTERS]; 2], sound: &mut WalkmanSound) -> f32 {
     let mut value = sample * gain;
     if !value.is_finite() { return 0.0; }
     if flags & 2 != 0 { for i in 0..33 { value = states[channel][i].process(value, coeffs[i]); } }
     if flags & 4 != 0 { for i in 33..38 { value = states[channel][i].process(value, coeffs[i]); } }
+    value = sound.process(value, channel, flags);
     if flags & 8 != 0 {
         let magnitude=value.abs();
         if magnitude>0.9 { let t=((magnitude-0.9)/0.3).clamp(0.0,1.0); let limited=0.9+0.3*(t-t*t+t*t*t/3.0); value=value.signum()*limited.min(1.0); }
