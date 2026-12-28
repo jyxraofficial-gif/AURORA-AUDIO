@@ -68,7 +68,7 @@ else
   fi
   if command -v cargo >/dev/null 2>&1 && ! command -v cargo-ndk >/dev/null 2>&1; then
     echo "cargo-ndk missing; installing."
-    cargo install cargo-ndk || TOOLS_STATUS=1
+    cargo install cargo-ndk --version 4.1.2 --locked || TOOLS_STATUS=1
   fi
 
   if [[ -z "${ANDROID_HOME:-}" ]]; then
