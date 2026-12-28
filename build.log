@@ -1,4 +1,4 @@
-=== Velora build run: 2026-12-28T03:13:45+00:00 ===
+=== Velora build run: 2026-12-28T03:16:43+00:00 ===
 Expected branch: work/velora-walkman-engine-foldman-ui
 WARNING: The SDK Manager CLI tool (sdkmanager) is deprecated. Use Android CLI instead.
 The 'android' binary can also be found in the cmdline-tools directory, and 'android sdk' is the replacement for 'sdkmanager'.
@@ -35,248 +35,39 @@ Warning: SDK processing. This version only understands SDK XML versions up to 3 
 
 > Task :app:buildOpenWalkmanNative
     Building arm64-v8a (aarch64-linux-android)
-    Updating crates.io index
-     Locking 93 packages to highest compatible versions
-      Adding jni v0.21.1 (available: v0.22.5)
- Downloading crates ...
-  Downloaded byteorder v1.5.1
-  Downloaded bytemuck v1.25.2
-  Downloaded cfg-if v1.0.5
-  Downloaded cesu8 v1.1.0
-  Downloaded adler2 v2.0.1
-  Downloaded bitflags v1.3.2
-  Downloaded adler32furious v0.1.2
-  Downloaded arrayvec v0.7.9
-  Downloaded bitflags v2.13.2
-  Downloaded bytes v1.12.2
-  Downloaded combine v4.6.10
-  Downloaded quote v1.0.47
-  Downloaded lofty_attr v0.11.1
-  Downloaded flate2 v1.2.0
-  Downloaded jni-sys v0.3.1
-  Downloaded multiversion_no_op v1.0.0
-  Downloaded serde_core v1.0.230
-  Downloaded ogg_pager v0.7.2
-  Downloaded proc-macro2 v1.0.113
-  Downloaded simd-adler32 v0.3.10
-  Downloaded itoa v1.0.19
-  Downloaded jni-sys v0.4.1
-  Downloaded symphonia-codec-pcm v0.5.5
-  Downloaded log v0.4.35
-  Downloaded jni-sys-macros v0.4.1
-  Downloaded scopeguard v1.2.0
-  Downloaded symphonia-utils-xiph v0.5.5
-  Downloaded miniz_oxide v0.9.1
-  Downloaded rustversion v1.0.23
-  Downloaded symphonia v0.5.5
-  Downloaded symphonia-codec-alac v0.5.5
-  Downloaded core_detect v1.0.0
-  Downloaded equivalent v1.0.3
-  Downloaded symphonia-format-caf v0.5.5
-  Downloaded extended v0.1.0
-  Downloaded symphonia-codec-adpcm v0.5.5
-  Downloaded paste v1.0.15
-  Downloaded proc-macro-crate v3.5.0
-  Downloaded same-file v1.0.6
-  Downloaded symphonia-bundle-flac v0.5.5
-  Downloaded symphonia-codec-aac v0.5.5
-  Downloaded symphonia-codec-vorbis v0.5.5
-  Downloaded symphonia-format-ogg v0.5.5
-  Downloaded symphonia-format-riff v0.5.5
-  Downloaded symphonia-metadata v0.5.5
-  Downloaded data-encoding v2.11.1
-  Downloaded lazy_static v1.5.1
-  Downloaded num_enum v0.7.6
-  Downloaded num_enum_derive v0.7.6
-  Downloaded simdutf8 v0.1.5
-  Downloaded symphonia-format-isomp4 v0.5.5
-  Downloaded symphonia-format-mkv v0.5.5
-  Downloaded symphonia-bundle-mp3 v0.5.5
-  Downloaded crc32fast v1.5.6
-  Downloaded jni v0.21.1
-  Downloaded memchr v2.8.4
-  Downloaded ndk v0.9.0
-  Downloaded symphonia-core v0.5.5
-  Downloaded indexmap v2.15.0
-  Downloaded sirocco v0.4.3
-  Downloaded hashbrown v0.17.2
-  Downloaded serde_json v1.0.157
-  Downloaded lofty v0.22.4
-  Downloaded ndk-sys v0.6.0+11769913
-  Downloaded syn v2.0.119
-  Downloaded encoding_rs v0.8.44
-  Downloaded unicode-ident v1.0.27
-  Downloaded libc v0.2.192
-  Downloaded toml_datetime v1.1.3+spec-1.1.0
-  Downloaded toml_parser v1.1.7+spec-1.1.0
-  Downloaded toml_edit v0.25.22+spec-1.1.0
-  Downloaded walkdir v2.5.1
-  Downloaded zlib-rs v0.6.10
-  Downloaded winnow v1.0.5
-  Downloaded zmij v1.0.23
-   Compiling log v0.4.35
-   Compiling rustversion v1.0.23
-   Compiling proc-macro2 v1.0.113
-   Compiling cfg-if v1.0.5
-   Compiling bytemuck v1.25.2
-   Compiling arrayvec v0.7.9
-   Compiling lazy_static v1.5.1
-   Compiling bitflags v1.3.2
-   Compiling symphonia-core v0.5.5
-   Compiling quote v1.0.47
-   Compiling unicode-ident v1.0.27
-   Compiling encoding_rs v0.8.44
-   Compiling syn v2.0.119
-   Compiling scopeguard v1.2.0
-   Compiling multiversion_no_op v1.0.0
-   Compiling simdutf8 v0.1.5
-   Compiling symphonia-metadata v0.5.5
-   Compiling hashbrown v0.17.2
-   Compiling symphonia-utils-xiph v0.5.5
-   Compiling equivalent v1.0.3
-   Compiling winnow v1.0.5
-   Compiling indexmap v2.15.0
-   Compiling jni-sys-macros v0.4.1
-   Compiling toml_parser v1.1.7+spec-1.1.0
-   Compiling toml_datetime v1.1.3+spec-1.1.0
-   Compiling jni-sys v0.3.1
-   Compiling crc32fast v1.5.6
-   Compiling toml_edit v0.25.22+spec-1.1.0
-   Compiling jni-sys v0.4.1
-   Compiling serde_core v1.0.230
-   Compiling adler2 v2.0.1
-   Compiling thiserror v1.0.69
-   Compiling zmij v1.0.23
-   Compiling paste v1.0.15
-   Compiling simd-adler32 v0.3.10
-   Compiling memchr v2.8.4
-   Compiling miniz_oxide v0.9.1
-   Compiling proc-macro-crate v3.5.0
-   Compiling thiserror-impl v1.0.69
-   Compiling extended v0.1.0
-   Compiling byteorder v1.5.1
-   Compiling serde_json v1.0.157
-   Compiling ogg_pager v0.7.2
-   Compiling symphonia-format-riff v0.5.5
-   Compiling flate2 v1.2.0
-   Compiling num_enum_derive v0.7.6
-   Compiling symphonia-format-isomp4 v0.5.5
-   Compiling symphonia-format-ogg v0.5.5
-   Compiling symphonia-bundle-flac v0.5.5
-   Compiling symphonia-format-mkv v0.5.5
-   Compiling symphonia-codec-vorbis v0.5.5
-   Compiling symphonia-bundle-mp3 v0.5.5
-   Compiling symphonia-format-caf v0.5.5
-   Compiling lofty_attr v0.11.1
-   Compiling symphonia-codec-pcm v0.5.5
-   Compiling symphonia-codec-alac v0.5.5
-   Compiling symphonia-codec-adpcm v0.5.5
-   Compiling symphonia-codec-aac v0.5.5
-   Compiling data-encoding v2.11.1
-   Compiling libc v0.2.192
-   Compiling bytes v1.12.2
-   Compiling itoa v1.0.19
-   Compiling combine v4.6.10
-   Compiling symphonia v0.5.5
-   Compiling lofty v0.22.4
-   Compiling num_enum v0.7.6
-   Compiling ndk-sys v0.6.0+11769913
-   Compiling cesu8 v1.1.0
-   Compiling bitflags v2.13.2
-   Compiling wm-player v1.6.4 (/workspaces/velora-walkman-work/engine/openwalkman/wm-player)
-   Compiling ndk v0.9.0
-   Compiling jni v0.21.1
    Compiling velora-openwalkman-android v0.1.0 (/workspaces/velora-walkman-work/engine/openwalkman/native)
-warning: unused import: `JString`
- --> src/lib.rs:6:29
+warning: fields `failed` and `rate` are never read
+  --> src/android_audio.rs:38:9
+   |
+34 | pub struct AndroidAudioStream {
+   |            ------------------ fields in this struct
+...
+38 |     pub failed: Arc<AtomicBool>,
+   |         ^^^^^^
+39 |     pub rate: u32,
+   |         ^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `capacity` is never used
+  --> src/audio_ring.rs:69:12
+   |
+40 | impl PcmRing {
+   | ------------ method in this implementation
+...
+69 |     pub fn capacity(&self) -> usize {
+   |            ^^^^^^^^
+
+error: linking with `/home/codespace/.cargo/bin/cargo-ndk` failed: exit status: 1
   |
-6 | use jni::{objects::{JClass, JString}, sys::{jboolean,jint,jlong,jstring}, JNIEnv};
-  |                             ^^^^^^^
-  |
-  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+  = note:  "/home/codespace/.cargo/bin/cargo-ndk" "-Wl,--version-script=/workspaces/velora-walkman-work/engine/openwalkman/native/target/aarch64-linux-android/release/build/velora-openwalkman-android/b8f400e7499c4cb0/out/rustcaajDnh/list" "-Wl,--no-undefined-version" "<72 object files omitted>" "-Wl,--as-needed" "-Wl,-Bstatic" "<sysroot>/lib/rustlib/aarch64-linux-android/lib/libcompiler_builtins-*.rlib" "-Wl,-Bdynamic" "-landroid" "-laaudio" "-ldl" "-llog" "-lunwind" "-ldl" "-lm" "-lc" "-L" "/workspaces/velora-walkman-work/engine/openwalkman/native/target/aarch64-linux-android/release/build/velora-openwalkman-android/b8f400e7499c4cb0/out/rustcaajDnh/raw-dylibs" "-Wl,--eh-frame-hdr" "-Wl,-z,noexecstack" "-o" "/workspaces/velora-walkman-work/engine/openwalkman/native/target/aarch64-linux-android/release/build/velora-openwalkman-android/b8f400e7499c4cb0/out/libvelora_openwalkman_android.so" "-Wl,--gc-sections" "-shared" "-Wl,-z,relro,-z,now" "-Wl,-O1" "-Wl,--strip-all" "-nodefaultlibs"
+  = note: some arguments are omitted. use `--verbose` to show all linker arguments
+  = note: ld.lld: error: unable to find library -laaudio
+          clang: error: linker command failed with exit code 1 (use -v to see invocation)
+          
 
-warning: unused import: `AtomicU8`
-  --> src/lib.rs:11:32
-   |
-11 |     sync::{atomic::{AtomicBool,AtomicU8,Ordering},Arc,Mutex,OnceLock},
-   |                                ^^^^^^^^
-
-error[E0277]: `NonNull<ndk_sys::AAudioStreamStruct>` cannot be sent between threads safely
-   --> src/lib.rs:25:17
-    |
- 25 | static PLAYERS: OnceLock<Mutex<HashMap<jlong,Player>>> = OnceLock::new();
-    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `NonNull<ndk_sys::AAudioStreamStruct>` cannot be sent between threads safely
-    |
-    = help: within `(i64, Player)`, the trait `Send` is not implemented for `NonNull<ndk_sys::AAudioStreamStruct>`
-note: required because it appears within the type `AudioStream`
-   --> /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ndk-0.9.0/src/audio.rs:986:12
-    |
-986 | pub struct AudioStream {
-    |            ^^^^^^^^^^^
-note: required because it appears within the type `AndroidAudioStream`
-   --> src/android_audio.rs:35:5
-    |
- 34 | pub struct AndroidAudioStream {
- 35 |     stream: AudioStream,
-    |     ^^^^^^^^^^^^^^^^^^^ required by this field
-note: required because it appears within the type `Player`
-   --> src/lib.rs:19:5
-    |
- 17 | struct Player {
- 18 |     decoder: Arc<Mutex<Stream>>,
- 19 |     audio: AndroidAudioStream,
-    |     ^^^^^^^^^^^^^^^^^^^^^^^^^ required by this field
-    = note: required because it appears within the type `(i64, Player)`
-    = note: required for `hashbrown::raw::RawTable<(i64, Player)>` to implement `Send`
-note: required because it appears within the type `hashbrown::map::HashMap<i64, Player, RandomState>`
-   --> /cargo/registry/25cdd57fae9f0462/hashbrown-0.17.1/src/map.rs:182:11
-note: required because it appears within the type `HashMap<i64, Player>`
-   --> /rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/std/src/collections/hash/map.rs:245:11
-    = note: required for `std::sync::Mutex<HashMap<i64, Player>>` to implement `Sync`
-    = note: 1 redundant requirement hidden
-    = note: required for `OnceLock<std::sync::Mutex<HashMap<i64, Player>>>` to implement `Sync`
-    = note: shared static variables must have a type that implements `Sync`
-
-error[E0382]: the type `Arc` does not implement `Copy`
-   --> src/android_audio.rs:205:13
-    |
-105 |         paused: Arc<AtomicBool>,
-    |         ------ this move could be avoided by cloning the original `Arc`, which is inexpensive
-...
-140 |             .data_callback(Box::new(move |stream, data: *mut c_void, num_frames: i32| {
-    |                                     ------------------------------------------------- value moved into closure here
-...
-155 |                         paused.clone(),
-    |                         ------ variable moved due to use in closure
-...
-205 |             paused,
-    |             ^^^^^^ value used here after move
-    |
-    = note: consider using `Arc::clone`
-help: consider cloning the value before moving it into the closure
-    |
-139 ~         let value = paused.clone();
-140 ~         let stream = builder
-141 |             .data_callback(Box::new(move |stream, data: *mut c_void, num_frames: i32| {
-...
-155 |                         fade_from.clone(),
-156 ~                         value.clone(),
-    |
-
-warning: variable does not need to be mutable
-  --> src/lib.rs:34:93
-   |
-34 | pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeBackendName(mut env: JNIEnv, _: JClass) -> jstring {
-   |                                                                                         ----^^^
-   |                                                                                         |
-   |                                                                                         help: remove this `mut`
-   |
-   = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
-
-Some errors have detailed explanations: E0277, E0382.
-For more information about an error, try `rustc --explain E0277`.
-warning: `velora-openwalkman-android` (lib) generated 3 warnings
-error: could not compile `velora-openwalkman-android` (lib) due to 2 previous errors; 3 warnings emitted
+warning: `velora-openwalkman-android` (lib) generated 2 warnings
+error: could not compile `velora-openwalkman-android` (lib) due to 1 previous error; 2 warnings emitted
 note: If the build failed due to a missing target, you can run this command:
 note: 
 note:     rustup target install aarch64-linux-android
@@ -295,7 +86,7 @@ Execution failed for task ':app:buildOpenWalkmanNative' (registered in build fil
 > Run with --scan to get full insights from a Build Scan (powered by Develocity).
 > Get more help at https://help.gradle.org.
 
-BUILD FAILED in 1m 43s
+BUILD FAILED in 29s
 1 actionable task: 1 executed
 ASSEMBLE_DEBUG_EXIT=1
 === Unit tests ===
@@ -303,102 +94,46 @@ To honour the JVM settings for this build a single-use Daemon process will be fo
 Daemon will be stopped at the end of the build 
 Warning: SDK processing. This version only understands SDK XML versions up to 3 but an SDK XML file of version 4 was encountered. This can happen if you use versions of Android Studio and the command-line tools that were released at different times.
 
-> Task :app:buildOpenWalkmanNative FAILED
+> Task :app:buildOpenWalkmanNative
     Building arm64-v8a (aarch64-linux-android)
    Compiling velora-openwalkman-android v0.1.0 (/workspaces/velora-walkman-work/engine/openwalkman/native)
-warning: unused import: `JString`
- --> src/lib.rs:6:29
+warning: fields `failed` and `rate` are never read
+  --> src/android_audio.rs:38:9
+   |
+34 | pub struct AndroidAudioStream {
+   |            ------------------ fields in this struct
+...
+38 |     pub failed: Arc<AtomicBool>,
+   |         ^^^^^^
+39 |     pub rate: u32,
+   |         ^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `capacity` is never used
+  --> src/audio_ring.rs:69:12
+   |
+40 | impl PcmRing {
+   | ------------ method in this implementation
+...
+69 |     pub fn capacity(&self) -> usize {
+   |            ^^^^^^^^
+
+error: linking with `/home/codespace/.cargo/bin/cargo-ndk` failed: exit status: 1
   |
-6 | use jni::{objects::{JClass, JString}, sys::{jboolean,jint,jlong,jstring}, JNIEnv};
-  |                             ^^^^^^^
-  |
-  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+  = note:  "/home/codespace/.cargo/bin/cargo-ndk" "-Wl,--version-script=/workspaces/velora-walkman-work/engine/openwalkman/native/target/aarch64-linux-android/release/build/velora-openwalkman-android/b8f400e7499c4cb0/out/rustcaQ3Uxz/list" "-Wl,--no-undefined-version" "<72 object files omitted>" "-Wl,--as-needed" "-Wl,-Bstatic" "<sysroot>/lib/rustlib/aarch64-linux-android/lib/libcompiler_builtins-*.rlib" "-Wl,-Bdynamic" "-landroid" "-laaudio" "-ldl" "-llog" "-lunwind" "-ldl" "-lm" "-lc" "-L" "/workspaces/velora-walkman-work/engine/openwalkman/native/target/aarch64-linux-android/release/build/velora-openwalkman-android/b8f400e7499c4cb0/out/rustcaQ3Uxz/raw-dylibs" "-Wl,--eh-frame-hdr" "-Wl,-z,noexecstack" "-o" "/workspaces/velora-walkman-work/engine/openwalkman/native/target/aarch64-linux-android/release/build/velora-openwalkman-android/b8f400e7499c4cb0/out/libvelora_openwalkman_android.so" "-Wl,--gc-sections" "-shared" "-Wl,-z,relro,-z,now" "-Wl,-O1" "-Wl,--strip-all" "-nodefaultlibs"
+  = note: some arguments are omitted. use `--verbose` to show all linker arguments
+  = note: ld.lld: error: unable to find library -laaudio
+          clang: error: linker command failed with exit code 1 (use -v to see invocation)
+          
 
-warning: unused import: `AtomicU8`
-  --> src/lib.rs:11:32
-   |
-11 |     sync::{atomic::{AtomicBool,AtomicU8,Ordering},Arc,Mutex,OnceLock},
-   |                                ^^^^^^^^
-
-error[E0277]: `NonNull<ndk_sys::AAudioStreamStruct>` cannot be sent between threads safely
-   --> src/lib.rs:25:17
-    |
- 25 | static PLAYERS: OnceLock<Mutex<HashMap<jlong,Player>>> = OnceLock::new();
-    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `NonNull<ndk_sys::AAudioStreamStruct>` cannot be sent between threads safely
-    |
-    = help: within `(i64, Player)`, the trait `Send` is not implemented for `NonNull<ndk_sys::AAudioStreamStruct>`
-note: required because it appears within the type `AudioStream`
-   --> /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/ndk-0.9.0/src/audio.rs:986:12
-    |
-986 | pub struct AudioStream {
-    |            ^^^^^^^^^^^
-note: required because it appears within the type `AndroidAudioStream`
-   --> src/android_audio.rs:35:5
-    |
- 34 | pub struct AndroidAudioStream {
- 35 |     stream: AudioStream,
-    |     ^^^^^^^^^^^^^^^^^^^ required by this field
-note: required because it appears within the type `Player`
-   --> src/lib.rs:19:5
-    |
- 17 | struct Player {
- 18 |     decoder: Arc<Mutex<Stream>>,
- 19 |     audio: AndroidAudioStream,
-    |     ^^^^^^^^^^^^^^^^^^^^^^^^^ required by this field
-    = note: required because it appears within the type `(i64, Player)`
-    = note: required for `hashbrown::raw::RawTable<(i64, Player)>` to implement `Send`
-note: required because it appears within the type `hashbrown::map::HashMap<i64, Player, RandomState>`
-   --> /cargo/registry/25cdd57fae9f0462/hashbrown-0.17.1/src/map.rs:182:11
-note: required because it appears within the type `HashMap<i64, Player>`
-   --> /rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/std/src/collections/hash/map.rs:245:11
-    = note: required for `std::sync::Mutex<HashMap<i64, Player>>` to implement `Sync`
-    = note: 1 redundant requirement hidden
-    = note: required for `OnceLock<std::sync::Mutex<HashMap<i64, Player>>>` to implement `Sync`
-    = note: shared static variables must have a type that implements `Sync`
-
-error[E0382]: the type `Arc` does not implement `Copy`
-   --> src/android_audio.rs:205:13
-    |
-105 |         paused: Arc<AtomicBool>,
-    |         ------ this move could be avoided by cloning the original `Arc`, which is inexpensive
-...
-140 |             .data_callback(Box::new(move |stream, data: *mut c_void, num_frames: i32| {
-    |                                     ------------------------------------------------- value moved into closure here
-...
-155 |                         paused.clone(),
-    |                         ------ variable moved due to use in closure
-...
-205 |             paused,
-    |             ^^^^^^ value used here after move
-    |
-    = note: consider using `Arc::clone`
-help: consider cloning the value before moving it into the closure
-    |
-139 ~         let value = paused.clone();
-140 ~         let stream = builder
-141 |             .data_callback(Box::new(move |stream, data: *mut c_void, num_frames: i32| {
-...
-155 |                         fade_from.clone(),
-156 ~                         value.clone(),
-    |
-
-warning: variable does not need to be mutable
-  --> src/lib.rs:34:93
-   |
-34 | pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeBackendName(mut env: JNIEnv, _: JClass) -> jstring {
-   |                                                                                         ----^^^
-   |                                                                                         |
-   |                                                                                         help: remove this `mut`
-   |
-   = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
-
-Some errors have detailed explanations: E0277, E0382.
-For more information about an error, try `rustc --explain E0277`.
-warning: `velora-openwalkman-android` (lib) generated 3 warnings
-error: could not compile `velora-openwalkman-android` (lib) due to 2 previous errors; 3 warnings emitted
+warning: `velora-openwalkman-android` (lib) generated 2 warnings
+error: could not compile `velora-openwalkman-android` (lib) due to 1 previous error; 2 warnings emitted
 note: If the build failed due to a missing target, you can run this command:
 note: 
 note:     rustup target install aarch64-linux-android
+
+> Task :app:buildOpenWalkmanNative FAILED
 
 FAILURE: Build failed with an exception.
 
@@ -412,7 +147,7 @@ Execution failed for task ':app:buildOpenWalkmanNative' (registered in build fil
 > Run with --scan to get full insights from a Build Scan (powered by Develocity).
 > Get more help at https://help.gradle.org.
 
-BUILD FAILED in 16s
+BUILD FAILED in 29s
 1 actionable task: 1 executed
 UNIT_TEST_EXIT=1
 === RESULT: FAIL (tools=0 build=1 tests=1) ===
