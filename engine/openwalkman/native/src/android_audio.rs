@@ -9,7 +9,7 @@
 //!   via `set_buffer_size_in_frames(...)`, and drains our lock-free `PcmRing` with zero
 //!   mutexes and zero heap allocations inside the real-time AAudio callback.
 
-use crate::audio_ring::{PcmRing, RenderKernel};
+use crate::{audio_ring::{PcmRing, RenderKernel}, dsp::DspShared};
 use ndk::audio::{
     AudioCallbackResult, AudioDirection, AudioFormat, AudioPerformanceMode, AudioSharingMode,
     AudioStream, AudioStreamBuilder,
@@ -62,6 +62,7 @@ impl AndroidAudioStream {
         mix: Option<Arc<AtomicU32>>,
         fade_from: Option<(Arc<AtomicU32>, f64)>,
         paused: Arc<AtomicBool>,
+        dsp: Arc<DspShared>,
     ) -> Result<Self, String> {
         // Try native requested rate in float first, then system-negotiated rate (0 = unspecified),
         // then PCM_I16 as universal fallback.
@@ -90,6 +91,7 @@ impl AndroidAudioStream {
                 mix.clone(),
                 fade_from.clone(),
                 paused.clone(),
+                dsp.clone(),
             ) {
                 Ok(out) => return Ok(out),
                 Err(e) => last_err = e,
@@ -108,6 +110,7 @@ impl AndroidAudioStream {
         mix: Option<Arc<AtomicU32>>,
         fade_from: Option<(Arc<AtomicU32>, f64)>,
         paused: Arc<AtomicBool>,
+        dsp: Arc<DspShared>,
     ) -> Result<Self, String> {
         let est_rate = if rate_req > 0 {
             rate_req as u32
@@ -160,6 +163,7 @@ impl AndroidAudioStream {
                         mix.clone(),
                         fade_from.clone(),
                         callback_paused.clone(),
+                        dsp.clone(),
                     )
                 });
                 let sample_count = (num_frames as usize).saturating_mul(ch);
