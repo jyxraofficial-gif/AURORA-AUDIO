@@ -313,11 +313,39 @@ public class WmActivity extends NativeActivity {
         });
     }
 
+    private boolean hasAllFilesAccess() {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.R
+            || android.os.Environment.isExternalStorageManager();
+    }
+
+    private void requestAllFilesAccess() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || hasAllFilesAccess()) {
+            return;
+        }
+        try {
+            Intent intent = new Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:" + getPackageName())
+            );
+            startActivity(intent);
+        } catch (Throwable appSpecificSettingsUnavailable) {
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+            } catch (Throwable settingsUnavailable) {
+                // Keep the SAF folder picker usable when this device has no all-files settings page.
+            }
+        }
+    }
+
     public void requestAllPermissions() {
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
                 try {
+                    if (!hasAllFilesAccess()) {
+                        requestAllFilesAccess();
+                        return;
+                    }
                     ArrayList<String> needed = new ArrayList<>();
                     String audioPerm = Build.VERSION.SDK_INT >= 33
                         ? "android.permission.READ_MEDIA_AUDIO"
@@ -351,8 +379,12 @@ public class WmActivity extends NativeActivity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == REQ_ONBOARDING_PERMS && !isIgnoringBatteryOptimizations()) {
-            requestIgnoreBatteryOptimizations();
+        if (requestCode == REQ_ONBOARDING_PERMS) {
+            if (!hasAllFilesAccess()) {
+                requestAllFilesAccess();
+            } else if (!isIgnoringBatteryOptimizations()) {
+                requestIgnoreBatteryOptimizations();
+            }
         }
     }
 
