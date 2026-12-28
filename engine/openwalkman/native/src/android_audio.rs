@@ -9,7 +9,7 @@
 //!   via `set_buffer_size_in_frames(...)`, and drains our lock-free `PcmRing` with zero
 //!   mutexes and zero heap allocations inside the real-time AAudio callback.
 
-use crate::{audio_ring::{PcmRing, RenderKernel}, dsp::DspShared};
+use crate::audio_ring::{PcmRing, RenderKernel};
 use ndk::audio::{
     AudioCallbackResult, AudioDirection, AudioFormat, AudioPerformanceMode, AudioSharingMode,
     AudioStream, AudioStreamBuilder,
@@ -37,13 +37,7 @@ pub struct AndroidAudioStream {
     pub count: Arc<AtomicU64>,
     pub failed: Arc<AtomicBool>,
     pub rate: u32,
-    paused: Arc<AtomicBool>,
 }
-
-// SAFETY: AAudio stream handles are designed for cross-thread control; the callback
-// runs on AAudio's own thread. The JNI registry serializes ownership and control operations,
-// and the stream is stopped/dropped exactly once after removal from that registry.
-unsafe impl Send for AndroidAudioStream {}
 
 impl Drop for AndroidAudioStream {
     fn drop(&mut self) {
@@ -62,7 +56,6 @@ impl AndroidAudioStream {
         mix: Option<Arc<AtomicU32>>,
         fade_from: Option<(Arc<AtomicU32>, f64)>,
         paused: Arc<AtomicBool>,
-        dsp: Arc<DspShared>,
     ) -> Result<Self, String> {
         // Try native requested rate in float first, then system-negotiated rate (0 = unspecified),
         // then PCM_I16 as universal fallback.
@@ -91,7 +84,6 @@ impl AndroidAudioStream {
                 mix.clone(),
                 fade_from.clone(),
                 paused.clone(),
-                dsp.clone(),
             ) {
                 Ok(out) => return Ok(out),
                 Err(e) => last_err = e,
@@ -110,7 +102,6 @@ impl AndroidAudioStream {
         mix: Option<Arc<AtomicU32>>,
         fade_from: Option<(Arc<AtomicU32>, f64)>,
         paused: Arc<AtomicBool>,
-        dsp: Arc<DspShared>,
     ) -> Result<Self, String> {
         let est_rate = if rate_req > 0 {
             rate_req as u32
@@ -144,8 +135,6 @@ impl AndroidAudioStream {
         let mut kernel: Option<RenderKernel> = None;
 
         let err_flag = failed.clone();
-        // Keep one Arc for the callback and the original for the returned stream owner.
-        let callback_paused = paused.clone();
         let stream = builder
             .data_callback(Box::new(move |stream, data: *mut c_void, num_frames: i32| {
                 if num_frames <= 0 || data.is_null() {
@@ -162,8 +151,7 @@ impl AndroidAudioStream {
                         volume.clone(),
                         mix.clone(),
                         fade_from.clone(),
-                        callback_paused.clone(),
-                        dsp.clone(),
+                        paused.clone(),
                     )
                 });
                 let sample_count = (num_frames as usize).saturating_mul(ch);
@@ -213,19 +201,16 @@ impl AndroidAudioStream {
             count,
             failed,
             rate: actual_rate,
-            paused,
         })
     }
 
     pub fn play(&self) -> Result<(), String> {
-        self.paused.store(false, Ordering::Release);
         self.stream
             .request_start()
             .map_err(|e| format!("AAudio start error: {e:?}"))
     }
 
     pub fn pause(&self) {
-        self.paused.store(true, Ordering::Release);
         let _ = self.stream.request_pause();
     }
 }

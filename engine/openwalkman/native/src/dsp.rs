@@ -1,219 +1,800 @@
-//! Lock-free DSP coefficient publication for the Android AAudio render callback.
-//! Coefficients are calculated on the JNI/control thread; the callback only copies atomics
-//! when the generation changes and performs fixed-size biquad math.
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+//! Native Rust Walkman Sound Adjustment DSP engine.
+//! State machine, preset curves, and mode taxonomy match Sony Sound Adjustment v3.0.2;
+//! all signal-processing algorithms are clean, original real-time Rust implementations
+//! with f64 filter states, zero-click live reconfiguration, and bit-exact Direct Source bypass.
 
-pub const FILTERS: usize = 38; // 31 graphic + 2 shelves + 5 parametric
-const COEFFS: usize = FILTERS * 5;
-const FREQUENCIES: [f32; 31] = [
-    20.0,25.0,31.5,40.0,50.0,63.0,80.0,100.0,125.0,160.0,200.0,250.0,315.0,400.0,500.0,
-    630.0,800.0,1000.0,1250.0,1600.0,2000.0,2500.0,3150.0,4000.0,5000.0,6300.0,8000.0,
-    10000.0,12500.0,16000.0,20000.0
-];
+pub const HZ: [u32; 10] = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 
-#[derive(Clone, Copy, Default)]
-pub struct BiquadCoeffs { pub b0:f32, pub b1:f32, pub b2:f32, pub a1:f32, pub a2:f32 }
-#[derive(Clone, Copy, Default)]
-pub struct BiquadState { x1:f32, x2:f32, y1:f32, y2:f32 }
-impl BiquadState {
-    #[inline] pub fn process(&mut self, x:f32, c:BiquadCoeffs)->f32 {
-        let y=c.b0*x+c.b1*self.x1+c.b2*self.x2-c.a1*self.y1-c.a2*self.y2;
-        if !y.is_finite() { *self=Self::default(); return 0.0; }
-        self.x2=self.x1; self.x1=x; self.y2=self.y1; self.y1=y; y
-    }
+/// Exact Sony Walkman NW-A300 10-band EQ presets (half-dB steps from MockAudioManagerAccess).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EqPreset {
+    #[default]
+    Off = 0,
+    Bright = 1,
+    Excited = 2,
+    Mellow = 3,
+    Relaxed = 4,
+    Vocal = 5,
+    Custom1 = 6,
+    Custom2 = 7,
 }
-pub struct DspShared {
-    coeffs: [AtomicU32; COEFFS],
-    flags: AtomicU32,
-    gain: AtomicU32,
-    generation: AtomicU64,
-    phase_a: AtomicU32,
-    phase_stages: AtomicU32,
-    vinyl_mode: AtomicU32,
-    lowpass: AtomicU32,
-    sub: AtomicU32,
-}
-impl DspShared {
-    pub fn new()->Self {
-        let identity=BiquadCoeffs{b0:1.0,..BiquadCoeffs::default()};
-        let mut values=[0u32;COEFFS];
-        for i in 0..FILTERS { values[i*5]=identity.b0.to_bits(); }
-        Self { coeffs:std::array::from_fn(|i|AtomicU32::new(values[i])), flags:AtomicU32::new(1|8), gain:AtomicU32::new(1.0f32.to_bits()), generation:AtomicU64::new(0), phase_a:AtomicU32::new(0.0f32.to_bits()), phase_stages:AtomicU32::new(1), vinyl_mode:AtomicU32::new(0), lowpass:AtomicU32::new(0.0f32.to_bits()), sub:AtomicU32::new(0.0f32.to_bits()) }
+
+impl EqPreset {
+    pub const ALL: [Self; 8] = [
+        Self::Off,
+        Self::Bright,
+        Self::Excited,
+        Self::Mellow,
+        Self::Relaxed,
+        Self::Vocal,
+        Self::Custom1,
+        Self::Custom2,
+    ];
+    pub fn from_index(idx: usize) -> Self {
+        Self::ALL.get(idx).copied().unwrap_or(Self::Off)
     }
-    /// Called only from JNI/control threads. All expensive coefficient math happens here.
-    #[allow(clippy::too_many_arguments)]
-    pub fn publish(&self, rate:u32, enabled:bool, graphic:bool, parametric:bool, limiter:bool,
-        preamp:f32, output:f32, bands:&[f32], low:f32, high:f32, peq:&[f32],
-        phase_enabled:bool, phase_type:u32, vinyl_enabled:bool, vinyl_mode:u32) {
-        let sr=rate.max(8000) as f32;
-        let mut all=[BiquadCoeffs::default();FILTERS];
-        for i in 0..31 { all[i]=biquad(sr,FREQUENCIES[i],if graphic {bands.get(i).copied().unwrap_or(0.0)} else {0.0},4.318,0); }
-        all[31]=biquad(sr,120.0,if graphic {low}else{0.0},0.707,1);
-        all[32]=biquad(sr,10000.0,if graphic {high}else{0.0},0.707,2);
-        for i in 0..5 {
-            let base=i*4;
-            let on=peq.get(base).copied().unwrap_or(0.0)>0.5;
-            let hz=peq.get(base+1).copied().unwrap_or(1000.0);
-            let db=if parametric && on {peq.get(base+2).copied().unwrap_or(0.0)} else {0.0};
-            let q=peq.get(base+3).copied().unwrap_or(1.0);
-            all[33+i]=biquad(sr,hz,db,q,0);
+    pub fn index(self) -> usize {
+        self as usize
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Flat",
+            Self::Bright => "Bright",
+            Self::Excited => "Excited",
+            Self::Mellow => "Mellow",
+            Self::Relaxed => "Relaxed",
+            Self::Vocal => "Vocal",
+            Self::Custom1 => "Custom 1",
+            Self::Custom2 => "Custom 2",
         }
-        for (i,c) in all.iter().enumerate() {
-            let vals=[c.b0,c.b1,c.b2,c.a1,c.a2];
-            for (j,v) in vals.iter().enumerate() { self.coeffs[i*5+j].store(v.to_bits(),Ordering::Relaxed); }
+    }
+    pub fn is_custom(self) -> bool {
+        matches!(self, Self::Custom1 | Self::Custom2)
+    }
+    /// Factory Sony Walkman 10-band dB curve (None for Custom 1 / Custom 2).
+    pub fn factory_bands(self) -> Option<[f32; 10]> {
+        match self {
+            Self::Off => Some([0.0; 10]),
+            Self::Bright => Some([4.0, 4.0, 0.0, 0.0, 0.0, 2.0, 5.0, 3.0, 1.0, 0.0]),
+            Self::Excited => Some([10.0, 10.0, 10.0, 6.0, -3.0, 0.0, 1.0, 4.0, 5.0, 9.0]),
+            Self::Mellow => Some([0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 0.0, 0.0, -1.0, 0.0]),
+            Self::Relaxed => Some([2.0, 3.0, 1.0, -2.0, -2.0, 0.0, 1.5, 0.0, 0.0, 5.0]),
+            Self::Vocal => Some([0.0, 0.0, 1.0, 1.0, 3.0, 3.0, 1.0, 1.0, 1.0, -2.0]),
+            Self::Custom1 | Self::Custom2 => None,
         }
-        let safe_pre=if preamp.is_finite(){preamp.clamp(-24.0,12.0)}else{0.0};
-        let safe_out=if output.is_finite(){output.clamp(0.0,6.0)}else{0.0};
-        let gain=10.0f32.powf((safe_pre+safe_out)/20.0);
-        self.gain.store(gain.to_bits(),Ordering::Relaxed);
-        let flags=(if enabled {1}else{0})|(if graphic {2}else{0})|(if parametric {4}else{0})|(if limiter {8}else{0})
-            |(if phase_enabled {16}else{0})|(if vinyl_enabled {32}else{0});
-        let (corner,stages)=match phase_type { 0=>(32.0,1), 1=>(64.0,1), 2=>(108.0,1), 3=>(32.0,2), 4=>(64.0,2), _=>(108.0,2) };
-        let k=(std::f32::consts::PI*corner/sr).tan();
-        self.phase_a.store(((1.0-k)/(1.0+k)).to_bits(),Ordering::Relaxed);
-        self.phase_stages.store(stages,Ordering::Relaxed);
-        self.vinyl_mode.store(vinyl_mode.min(3),Ordering::Relaxed);
-        self.lowpass.store((1.0-(-2.0*std::f32::consts::PI*130.0/sr).exp()).to_bits(),Ordering::Relaxed);
-        self.sub.store((1.0-(-2.0*std::f32::consts::PI*38.0/sr).exp()).to_bits(),Ordering::Relaxed);
-        self.flags.store(flags,Ordering::Relaxed);
-        self.generation.fetch_add(1,Ordering::Release);
     }
-    pub fn generation(&self)->u64 { self.generation.load(Ordering::Acquire) }
-    pub fn snapshot(&self, coeffs:&mut [BiquadCoeffs;FILTERS])->(u32,f32,f32,usize,u32,f32,f32) {
-        for (i,c) in coeffs.iter_mut().enumerate() {
-            let b=i*5;
-            c.b0=f32::from_bits(self.coeffs[b].load(Ordering::Relaxed));
-            c.b1=f32::from_bits(self.coeffs[b+1].load(Ordering::Relaxed));
-            c.b2=f32::from_bits(self.coeffs[b+2].load(Ordering::Relaxed));
-            c.a1=f32::from_bits(self.coeffs[b+3].load(Ordering::Relaxed));
-            c.a2=f32::from_bits(self.coeffs[b+4].load(Ordering::Relaxed));
-        }
-        (self.flags.load(Ordering::Relaxed),f32::from_bits(self.gain.load(Ordering::Relaxed)),f32::from_bits(self.phase_a.load(Ordering::Relaxed)),self.phase_stages.load(Ordering::Relaxed) as usize,self.vinyl_mode.load(Ordering::Relaxed),f32::from_bits(self.lowpass.load(Ordering::Relaxed)),f32::from_bits(self.sub.load(Ordering::Relaxed)))
-    }
-}
-impl Default for DspShared { fn default()->Self{Self::new()} }
-
-fn biquad(rate:f32, frequency:f32, gain_db:f32, q:f32, kind:u8)->BiquadCoeffs {
-    if !frequency.is_finite() || frequency>=rate*0.475 || !gain_db.is_finite() || gain_db.abs()<0.00001 {
-        return BiquadCoeffs{b0:1.0,..BiquadCoeffs::default()};
-    }
-    let hz=frequency.max(10.0);
-    let q=q.clamp(0.3,6.0);
-    let a=10.0f32.powf(gain_db.clamp(-12.0,12.0)/40.0);
-    let w=2.0*std::f32::consts::PI*hz/rate;
-    let cw=w.cos(); let sw=w.sin(); let alpha=sw/(2.0*q); let beta=2.0*a.sqrt()*alpha;
-    let (b0,b1,b2,a0,a1,a2)=match kind {
-        1=>(a*((a+1.0)-(a-1.0)*cw+beta),2.0*a*((a-1.0)-(a+1.0)*cw),a*((a+1.0)-(a-1.0)*cw-beta),(a+1.0)+(a-1.0)*cw+beta,-2.0*((a-1.0)+(a+1.0)*cw),(a+1.0)+(a-1.0)*cw-beta),
-        2=>(a*((a+1.0)+(a-1.0)*cw+beta),-2.0*a*((a-1.0)+(a+1.0)*cw),a*((a+1.0)+(a-1.0)*cw-beta),(a+1.0)-(a-1.0)*cw+beta,2.0*((a-1.0)-(a+1.0)*cw),(a+1.0)-(a-1.0)*cw-beta),
-        _=>(1.0+alpha*a,-2.0*cw,1.0-alpha*a,1.0+alpha/a,-2.0*cw,1.0-alpha/a),
-    };
-    if !a0.is_finite() || a0.abs()<1e-12 { return BiquadCoeffs{b0:1.0,..BiquadCoeffs::default()}; }
-    BiquadCoeffs{b0:b0/a0,b1:b1/a0,b2:b2/a0,a1:a1/a0,a2:a2/a0}
 }
 
-/// Stateful port of the existing Walkman phase-linearizer and vinyl-character processor.
-/// State is owned by the render callback and never shared or allocated on that thread.
-pub struct WalkmanSound {
-    phase_state:[[f32;2];2], bass:[f32;2], slow:[f32;2], gate:[f32;2],
-    pink:[[f32;3];2], noise:[i32;2], wet_mix:f32, wet_slew:f32,
-    phase_a:f32, phase_stages:usize, vinyl_mode:u32, lowpass:f32, sub:f32,
+/// All 6 Sony Walkman NW-A300 DC Phase Linearizer filter types (`dc_phase_linearizer_filter_type_array`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DcPhaseType {
+    ALow = 0,
+    #[default]
+    AStandard = 1,
+    AHigh = 2,
+    BLow = 3,
+    BStandard = 4,
+    BHigh = 5,
 }
-impl WalkmanSound {
-    pub fn new(rate:u32, channels:usize)->Self {
-        Self { phase_state:[[0.0;2];2],bass:[0.0;2],slow:[0.0;2],gate:[0.0;2],
-            pink:[[0.0;3];2],noise:[0x51A7C0DEu32 as i32, (0x51A7C0DEu32 ^ 0x1F123BB5) as i32],
-            wet_mix:0.0,wet_slew:(1.0/(0.012*rate.max(8000) as f32*channels.max(1) as f32)).min(1.0),
-            phase_a:0.0,phase_stages:1,vinyl_mode:0,lowpass:0.0,sub:0.0 }
+
+impl DcPhaseType {
+    pub const ALL: [Self; 6] = [
+        Self::ALow,
+        Self::AStandard,
+        Self::AHigh,
+        Self::BLow,
+        Self::BStandard,
+        Self::BHigh,
+    ];
+    pub fn from_index(idx: usize) -> Self {
+        Self::ALL.get(idx).copied().unwrap_or(Self::AStandard)
     }
-    pub fn configure(&mut self, phase_a:f32, stages:usize, mode:u32, lowpass:f32, sub:f32) {
-        let safe_stages=stages.clamp(1,2);
-        if self.phase_a != phase_a || self.phase_stages != safe_stages { self.phase_state=[[0.0;2];2]; }
-        self.phase_a=phase_a; self.phase_stages=safe_stages; self.vinyl_mode=mode.min(3);
-        self.lowpass=lowpass; self.sub=sub;
+    pub fn index(self) -> usize {
+        self as usize
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::ALow => "Type A LOW",
+            Self::AStandard => "Type A STANDARD",
+            Self::AHigh => "Type A HIGH",
+            Self::BLow => "Type B LOW",
+            Self::BStandard => "Type B STANDARD",
+            Self::BHigh => "Type B HIGH",
+        }
+    }
+    pub fn short_label(self) -> &'static str {
+        match self {
+            Self::ALow => "A · Low",
+            Self::AStandard => "A · Std",
+            Self::AHigh => "A · High",
+            Self::BLow => "B · Low",
+            Self::BStandard => "B · Std",
+            Self::BHigh => "B · High",
+        }
+    }
+    /// Corner frequency (Hz) and cascaded all-pass stages (1 = Type A, 2 = Type B).
+    pub fn params(self) -> (f64, usize) {
+        match self {
+            Self::ALow => (32.0, 1),
+            Self::AStandard => (64.0, 1),
+            Self::AHigh => (108.0, 1),
+            Self::BLow => (32.0, 2),
+            Self::BStandard => (64.0, 2),
+            Self::BHigh => (108.0, 2),
+        }
+    }
+}
+
+/// All 4 Sony Walkman NW-A300 Vinyl Processor modes (`vinyl_processor_type_array`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum VinylMode {
+    #[default]
+    Standard = 0,
+    ArmResonance = 1,
+    Turntable = 2,
+    SurfaceNoise = 3,
+}
+
+impl VinylMode {
+    pub const ALL: [Self; 4] = [
+        Self::Standard,
+        Self::ArmResonance,
+        Self::Turntable,
+        Self::SurfaceNoise,
+    ];
+    pub fn from_index(idx: usize) -> Self {
+        Self::ALL.get(idx).copied().unwrap_or(Self::Standard)
+    }
+    pub fn index(self) -> usize {
+        self as usize
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Standard => "Standard",
+            Self::ArmResonance => "Arm resonance",
+            Self::Turntable => "Turntable",
+            Self::SurfaceNoise => "Surface noise",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Effects {
+    pub eq_on: bool,
+    pub dsee_ultimate: bool,
+    pub dc_phase_on: bool,
+    pub dc_phase_type: DcPhaseType,
+    pub normalize: bool,
+    pub vinyl_on: bool,
+    pub vinyl_mode: VinylMode,
+    pub clear_audio_plus: bool,
+    pub dsd_remastering: bool,
+    pub listening: usize,
+}
+
+impl Default for Effects {
+    fn default() -> Self {
+        Self {
+            eq_on: false,
+            dsee_ultimate: false,
+            dc_phase_on: false,
+            dc_phase_type: DcPhaseType::AStandard,
+            normalize: false,
+            vinyl_on: false,
+            vinyl_mode: VinylMode::Standard,
+            clear_audio_plus: false,
+            dsd_remastering: false,
+            listening: 0,
+        }
+    }
+}
+
+impl Effects {
+    pub fn any_dsp_enabled(self, bands: [f32; 10]) -> bool {
+        self.clear_audio_plus
+            || self.dsd_remastering
+            || self.dsee_ultimate
+            || self.dc_phase_on
+            || self.normalize
+            || self.vinyl_on
+            || self.listening != 0
+            || (self.eq_on && bands.iter().any(|&b| b.abs() > 0.01))
+    }
+    pub fn active_mode_tag(self, direct: bool) -> &'static str {
+        if direct {
+            "Direct"
+        } else if self.dsd_remastering {
+            "DSD64 Remastering → PCM"
+        } else if self.clear_audio_plus {
+            "ClearAudio+"
+        } else {
+            "DSP"
+        }
+    }
+}
+
+/// Complete live-swappable Sound Adjustment configuration snapshot.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LiveConfig {
+    pub direct: bool,
+    pub bands: [f32; 10],
+    pub fx: Effects,
+}
+
+impl Default for LiveConfig {
+    fn default() -> Self {
+        Self {
+            direct: true,
+            bands: [0.0; 10],
+            fx: Effects::default(),
+        }
+    }
+}
+
+/// Signature ClearAudio+ 10-band clarity curve (subtle V-balanced presence).
+const CLEAR_AUDIO_EQ: [f32; 10] = [2.0, 1.5, 0.0, -0.5, 0.5, 1.5, 2.0, 2.5, 2.0, 1.5];
+
+/// Transposed Direct Form II biquad in f64 for rock-solid precision up to 384 kHz.
+#[derive(Clone, Copy, Debug, Default)]
+struct Biquad {
+    b0: f64,
+    b1: f64,
+    b2: f64,
+    a1: f64,
+    a2: f64,
+    z1: [f64; 2],
+    z2: [f64; 2],
+    active: bool,
+}
+
+impl Biquad {
+    fn identity() -> Self {
+        Self {
+            b0: 1.0,
+            ..Default::default()
+        }
+    }
+    fn set_peaking(&mut self, hz: f64, rate: f64, db: f64, q: f64) {
+        if db.abs() < 0.01 || hz >= rate * 0.48 || hz <= 1.0 {
+            self.active = false;
+            self.b0 = 1.0;
+            self.b1 = 0.0;
+            self.b2 = 0.0;
+            self.a1 = 0.0;
+            self.a2 = 0.0;
+            return;
+        }
+        let a = 10f64.powf(db / 40.0);
+        let w = std::f64::consts::TAU * hz / rate;
+        let alpha = w.sin() / (2.0 * q);
+        let cos_w = w.cos();
+        let norm = 1.0 + alpha / a;
+        self.b0 = (1.0 + alpha * a) / norm;
+        self.b1 = (-2.0 * cos_w) / norm;
+        self.b2 = (1.0 - alpha * a) / norm;
+        self.a1 = (-2.0 * cos_w) / norm;
+        self.a2 = (1.0 - alpha / a) / norm;
+        self.active = true;
+    }
+    fn set_highpass(&mut self, hz: f64, rate: f64, q: f64) {
+        let f = hz.clamp(10.0, rate * 0.45);
+        let w = std::f64::consts::TAU * f / rate;
+        let alpha = w.sin() / (2.0 * q);
+        let cos_w = w.cos();
+        let norm = 1.0 + alpha;
+        self.b0 = ((1.0 + cos_w) * 0.5) / norm;
+        self.b1 = -(1.0 + cos_w) / norm;
+        self.b2 = ((1.0 + cos_w) * 0.5) / norm;
+        self.a1 = (-2.0 * cos_w) / norm;
+        self.a2 = (1.0 - alpha) / norm;
+        self.active = true;
+    }
+    #[allow(dead_code)]
+    fn set_lowpass(&mut self, hz: f64, rate: f64, q: f64) {
+        let f = hz.clamp(10.0, rate * 0.46);
+        let w = std::f64::consts::TAU * f / rate;
+        let alpha = w.sin() / (2.0 * q);
+        let cos_w = w.cos();
+        let norm = 1.0 + alpha;
+        self.b0 = ((1.0 - cos_w) * 0.5) / norm;
+        self.b1 = (1.0 - cos_w) / norm;
+        self.b2 = ((1.0 - cos_w) * 0.5) / norm;
+        self.a1 = (-2.0 * cos_w) / norm;
+        self.a2 = (1.0 - alpha) / norm;
+        self.active = true;
     }
     #[inline]
-    pub fn process(&mut self, input:f32, channel:usize, flags:u32)->f32 {
-        let ch=channel.min(1);
-        let wants=(flags & (16|32))!=0 && (flags&1)!=0;
-        if !wants && self.wet_mix<=0.0001 { self.wet_mix=0.0; return input; }
-        let mut value=input;
-        if flags&16!=0 && flags&1!=0 {
-            for stage in 0..self.phase_stages {
-                let output=self.phase_a*value+self.phase_state[stage][ch];
-                self.phase_state[stage][ch]=self.phase_a*output-value;
-                value=output;
+    fn tick(&mut self, ch: usize, x: f64) -> f64 {
+        if !self.active {
+            return x;
+        }
+        let y = self.b0 * x + self.z1[ch];
+        self.z1[ch] = self.b1 * x - self.a1 * y + self.z2[ch];
+        self.z2[ch] = self.b2 * x - self.a2 * y;
+        y
+    }
+}
+
+pub struct Chain {
+    rate: u32,
+    cfg: LiveConfig,
+    /// Smooth 10ms crossfade between bypassed dry and processed wet audio (eliminates toggle pops).
+    wet_mix: f32,
+    mix_slew: f32,
+
+    // 10-band EQ (used for Normal EQ and ClearAudio+ clarity curve)
+    eq: [Biquad; 10],
+    eq_headroom: f64,
+
+    // DSEE Ultimate adaptive HF harmonic & transient restorer
+    dsee_hp_in: Biquad,
+    dsee_hp_air: Biquad,
+    dsee_env_fast: f64,
+    dsee_env_slow: f64,
+    dsee_fast_c: f64,
+    dsee_slow_c: f64,
+
+    // DC Phase Linearizer (up to 2 cascaded 1st-order all-pass stages in f64)
+    ap_a: f64,
+    ap_stages: usize,
+    ap_state: [[f64; 2]; 2],
+
+    // Dynamic Normalizer
+    mean: f64,
+    norm_gain: f64,
+    env_c: f64,
+    attack_c: f64,
+    release_c: f64,
+
+    // Vinyl Processor
+    bass: [f64; 2],
+    slow: [f64; 2],
+    lp_c: f64,
+    sub_c: f64,
+    vinyl_gate: f64,
+    pink: [f64; 3],
+    noise: u32,
+
+    // ClearAudio+ VPT Studio stage side high-pass
+    vpt_side_hp: Biquad,
+
+    // Universal 1-bit DSD64 Remastering engine (lazily allocated when enabled: 5th-order 1-bit ΔΣ + Kaiser FIR).
+    dsd_remaster: Option<Box<crate::dsd_mod::UniversalDsdRemaster>>,
+}
+
+impl Chain {
+    pub fn new(rate: u32, cfg: LiveConfig) -> Self {
+        let f = rate.max(8000) as f64;
+        let coeff = |hz: f64| 1.0 - (-std::f64::consts::TAU * hz / f).exp();
+        let initial_wet = if cfg.direct || !cfg.fx.any_dsp_enabled(cfg.bands) {
+            0.0
+        } else {
+            1.0
+        };
+        let mut s = Self {
+            rate: rate.max(8000),
+            cfg,
+            wet_mix: initial_wet,
+            mix_slew: (1.0 / (0.012 * f as f32)).min(1.0),
+
+            eq: [Biquad::identity(); 10],
+            eq_headroom: 1.0,
+
+            dsee_hp_in: Biquad::identity(),
+            dsee_hp_air: Biquad::identity(),
+            dsee_env_fast: 0.0,
+            dsee_env_slow: 0.0,
+            dsee_fast_c: coeff(45.0),
+            dsee_slow_c: coeff(3.5),
+
+            ap_a: 0.0,
+            ap_stages: 1,
+            ap_state: [[0.0; 2]; 2],
+
+            mean: 0.015,
+            norm_gain: 1.0,
+            env_c: coeff(0.85),
+            attack_c: coeff(6.5),
+            release_c: coeff(0.22),
+
+            bass: [0.0; 2],
+            slow: [0.0; 2],
+            lp_c: coeff(130.0),
+            sub_c: coeff(38.0),
+            vinyl_gate: 0.0,
+            pink: [0.0; 3],
+            noise: 8753,
+
+            vpt_side_hp: Biquad::identity(),
+
+            dsd_remaster: if !cfg.direct && cfg.fx.dsd_remastering {
+                Some(Box::new(crate::dsd_mod::UniversalDsdRemaster::new(
+                    rate.max(8000),
+                )))
+            } else {
+                None
+            },
+        };
+        s.dsee_hp_in.set_highpass(4200.0, f, 0.707);
+        s.dsee_hp_air.set_highpass(9500.0, f, 0.707);
+        s.vpt_side_hp.set_highpass(180.0, f, 0.707);
+        s.apply_coefficients();
+        s
+    }
+
+    /// Smoothly reconfigure live DSP parameters without dropping filter histories or restarting playback.
+    pub fn reconfigure(&mut self, cfg: LiveConfig) {
+        if self.cfg == cfg {
+            return;
+        }
+        let reset_dsd = !self.cfg.fx.dsd_remastering && cfg.fx.dsd_remastering;
+        self.cfg = cfg;
+        if reset_dsd {
+            if let Some(eng) = &mut self.dsd_remaster {
+                eng.reset();
+            } else {
+                self.dsd_remaster = Some(Box::new(crate::dsd_mod::UniversalDsdRemaster::new(
+                    self.rate,
+                )));
             }
         }
-        if flags&32!=0 && flags&1!=0 {
-            let x=value;
-            self.bass[ch]+=self.lowpass*(x-self.bass[ch]);
-            self.slow[ch]+=self.sub*(x-self.slow[ch]);
-            let target=if x.abs()>0.0008 {1.0}else{0.0};
-            self.gate[ch]+=self.sub*(target-self.gate[ch]);
-            value=match self.vinyl_mode {
-                1=>x+0.18*self.slow[ch],
-                2=>x+0.12*(self.bass[ch]-self.slow[ch]),
-                3=>{
-                    self.noise[ch]=self.noise[ch].wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                    let white=self.noise[ch] as f32 / i32::MAX as f32;
-                    self.pink[ch][0]=0.997*self.pink[ch][0]+white*0.029;
-                    self.pink[ch][1]=0.985*self.pink[ch][1]+white*0.032;
-                    self.pink[ch][2]=0.950*self.pink[ch][2]+white*0.048;
-                    let pink=self.pink[ch][0]+self.pink[ch][1]+self.pink[ch][2];
-                    0.98*x+0.04*self.bass[ch]+0.0014*pink*self.gate[ch]
-                },
-                _=>0.975*x+0.055*self.bass[ch],
+        self.apply_coefficients();
+    }
+
+    fn apply_coefficients(&mut self) {
+        let f = self.rate as f64;
+        let (active_bands, eq_enabled) = if self.cfg.fx.clear_audio_plus {
+            (CLEAR_AUDIO_EQ, true)
+        } else {
+            (self.cfg.bands, self.cfg.fx.eq_on)
+        };
+        let mut max_boost = 0.0f32;
+        for (i, &hz) in HZ.iter().enumerate() {
+            let db = if eq_enabled {
+                active_bands[i].clamp(-10.0, 10.0)
+            } else {
+                0.0
             };
-            value/=1.0+0.042*value*value;
+            max_boost = max_boost.max(db);
+            self.eq[i].set_peaking(hz as f64, f, db as f64, 1.41);
         }
-        let target=if wants {1.0}else{0.0};
-        self.wet_mix+=(target-self.wet_mix).clamp(-self.wet_slew,self.wet_slew);
-        let out=input*(1.0-self.wet_mix)+value*self.wet_mix;
-        if out.is_finite(){out}else{0.0}
+        // Gentle automatic headroom protection when large positive EQ boosts are dialed in.
+        let cut_db = ((max_boost - 2.0).max(0.0) * 0.42) as f64;
+        self.eq_headroom = 10f64.powf(-cut_db / 20.0);
+
+        let (corner, stages) = self.cfg.fx.dc_phase_type.params();
+        let k = (std::f64::consts::PI * corner / f).tan();
+        self.ap_a = (1.0 - k) / (1.0 + k);
+        self.ap_stages = stages;
+    }
+
+    pub fn process(&mut self, block: &mut [f32]) {
+        let want_wet = if self.cfg.direct || !self.cfg.fx.any_dsp_enabled(self.cfg.bands) {
+            0.0f32
+        } else {
+            1.0f32
+        };
+        // Bit-exact zero-cost bypass when Direct Source is ON and crossfade has settled.
+        if want_wet == 0.0 && self.wet_mix <= 0.0001 {
+            self.wet_mix = 0.0;
+            return;
+        }
+
+        let fx = self.cfg.fx;
+        for frame in block.chunks_exact_mut(2) {
+            let dry = [frame[0], frame[1]];
+            let mut l = dry[0] as f64;
+            let mut r = dry[1] as f64;
+
+            if fx.dsd_remastering {
+                // Universal 1-bit DSD64 Remastering Engine:
+                // Genuine 5th-order 1-bit ΔΣ modulator + 2-stage Kaiser FIR PCM reconstruction (< -115 dBFS).
+                let rate = self.rate;
+                let eng = self.dsd_remaster.get_or_insert_with(|| {
+                    Box::new(crate::dsd_mod::UniversalDsdRemaster::new(rate))
+                });
+                let outs = eng.tick_stereo(l, r);
+                l = outs[0];
+                r = outs[1];
+            } else if fx.clear_audio_plus {
+                // Exclusive ClearAudio+ Engine: Sony signature clarity EQ + VPT Studio acoustic stage.
+                l *= self.eq_headroom;
+                r *= self.eq_headroom;
+                for bq in &mut self.eq {
+                    l = bq.tick(0, l);
+                    r = bq.tick(1, r);
+                }
+                let mid = (l + r) * 0.5;
+                let side = (l - r) * 0.5;
+                let side_hi = self.vpt_side_hp.tick(0, side);
+                let side_lo = side - side_hi;
+                // Keep sub-180 Hz bass tight/centered while gently widening studio air.
+                let wide_side = side_lo * 0.96 + side_hi * 1.18;
+                l = 0.96 * mid + wide_side;
+                r = 0.96 * mid - wide_side;
+            } else {
+                // Normal Walkman Sound Adjustment stack:
+                // 1) 10-Band Equalizer
+                if fx.eq_on {
+                    l *= self.eq_headroom;
+                    r *= self.eq_headroom;
+                    for bq in &mut self.eq {
+                        l = bq.tick(0, l);
+                        r = bq.tick(1, r);
+                    }
+                }
+
+                // 2) DSEE Ultimate: adaptive upper-band harmonic restoration + transient micro-dynamics
+                if fx.dsee_ultimate {
+                    let abs_sig = l.abs().max(r.abs());
+                    self.dsee_env_fast += self.dsee_fast_c * (abs_sig - self.dsee_env_fast);
+                    self.dsee_env_slow += self.dsee_slow_c * (abs_sig - self.dsee_env_slow);
+                    // Noise-floor gate: strictly 0 during digital silence.
+                    let gate = ((self.dsee_env_slow - 0.0005) / 0.008).clamp(0.0, 1.0);
+                    if gate > 0.0 {
+                        let transient = ((self.dsee_env_fast - self.dsee_env_slow) * 3.5)
+                            .clamp(0.0, 0.14)
+                            * gate;
+                        let mut chs = [l, r];
+                        for (ch, s) in chs.iter_mut().enumerate() {
+                            let hi = self.dsee_hp_in.tick(ch, *s);
+                            // Musical odd+even soft harmonic synthesis above 8–10 kHz
+                            let sat = (hi * 2.1 + 0.35 * hi * hi).tanh() * 0.48 - hi;
+                            let air = self.dsee_hp_air.tick(ch, sat);
+                            *s = *s * (1.0 + transient * 0.45) + air * (0.28 * gate);
+                        }
+                        l = chs[0];
+                        r = chs[1];
+                    }
+                }
+
+                // 3) DC Phase Linearizer (Type A: 1-stage / Type B: 2-stage all-pass)
+                if fx.dc_phase_on {
+                    let mut chs = [l, r];
+                    for (ch, s) in chs.iter_mut().enumerate() {
+                        let mut x = *s;
+                        for st in 0..self.ap_stages {
+                            let y = self.ap_a * x + self.ap_state[st][ch];
+                            self.ap_state[st][ch] = self.ap_a * y - x;
+                            x = y;
+                        }
+                        *s = x;
+                    }
+                    l = chs[0];
+                    r = chs[1];
+                }
+
+                // 4) Dynamic Normalizer (smooth RMS loudness riding with silence return)
+                if fx.normalize {
+                    let power = (l * l + r * r) * 0.5;
+                    self.mean += self.env_c * (power - self.mean);
+                    let goal = if self.mean < 1e-6 {
+                        1.0
+                    } else {
+                        (0.125 / (self.mean + 1e-6).sqrt()).clamp(0.30, 2.2)
+                    };
+                    let rate_c = if goal < self.norm_gain {
+                        self.attack_c
+                    } else {
+                        self.release_c
+                    };
+                    self.norm_gain += (goal - self.norm_gain) * rate_c;
+                    l *= self.norm_gain;
+                    r *= self.norm_gain;
+                }
+
+                // 5) Vinyl Processor (Standard / Arm resonance / Turntable / Surface noise)
+                if fx.vinyl_on {
+                    let level = l.abs().max(r.abs());
+                    let target_gate = if level > 0.0008 { 1.0 } else { 0.0 };
+                    self.vinyl_gate += self.sub_c * (target_gate - self.vinyl_gate);
+                    let mut chs = [l, r];
+                    for (ch, s) in chs.iter_mut().enumerate() {
+                        let mut x = *s;
+                        self.bass[ch] += self.lp_c * (x - self.bass[ch]);
+                        self.slow[ch] += self.sub_c * (x - self.slow[ch]);
+                        x = match fx.vinyl_mode {
+                            VinylMode::Standard => 0.975 * x + 0.055 * self.bass[ch],
+                            VinylMode::ArmResonance => x + 0.18 * self.slow[ch],
+                            VinylMode::Turntable => x + 0.12 * (self.bass[ch] - self.slow[ch]),
+                            VinylMode::SurfaceNoise => {
+                                self.noise =
+                                    self.noise.wrapping_mul(1664525).wrapping_add(1013904223);
+                                let white =
+                                    (self.noise as i32 as f64) / (i32::MAX as f64);
+                                // 3-pole Paul Kellet warm pink filter
+                                self.pink[0] = 0.997 * self.pink[0] + white * 0.029;
+                                self.pink[1] = 0.985 * self.pink[1] + white * 0.032;
+                                self.pink[2] = 0.950 * self.pink[2] + white * 0.048;
+                                let pink = self.pink[0] + self.pink[1] + self.pink[2];
+                                // Subtle warm vinyl floor gated cleanly during true silence
+                                0.98 * x + 0.04 * self.bass[ch] + 0.0014 * pink * self.vinyl_gate
+                            }
+                        };
+                        // Gentle triode / moving-magnet cartridge saturation
+                        *s = x / (1.0 + 0.042 * x * x);
+                    }
+                    // Subtle analog turntable acoustic cohesion
+                    if matches!(fx.vinyl_mode, VinylMode::Standard | VinylMode::Turntable) {
+                        let (a, b) = (chs[0], chs[1]);
+                        chs[0] = a * 0.975 + b * 0.025;
+                        chs[1] = b * 0.975 + a * 0.025;
+                    }
+                    l = chs[0];
+                    r = chs[1];
+                }
+
+                // 6) Listening Mode (Standard / Background / Cinema)
+                if fx.listening != 0 {
+                    let mid = (l + r) * 0.5;
+                    let side = (l - r) * 0.5;
+                    let (m, s) = if fx.listening == 1 {
+                        (0.63, 0.32)
+                    } else {
+                        (0.79, 1.0)
+                    };
+                    l = m * mid + s * side;
+                    r = m * mid - s * side;
+                }
+            }
+
+            // Soft-knee peak limiter (protects output without harsh clipping)
+            let peak = l.abs().max(r.abs());
+            if peak > 0.96 {
+                let over = peak - 0.96;
+                let limited = 0.96 + 0.039 * (over / (over + 0.039));
+                let scale = limited / peak;
+                l *= scale;
+                r *= scale;
+            }
+
+            // Smooth crossfade between dry and wet on live toggle
+            self.wet_mix += (want_wet - self.wet_mix).clamp(-self.mix_slew, self.mix_slew);
+            let w = self.wet_mix;
+            let d = 1.0 - w;
+            frame[0] = (dry[0] * d + (l as f32) * w).clamp(-1.0, 1.0);
+            frame[1] = (dry[1] * d + (r as f32) * w).clamp(-1.0, 1.0);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test] fn flat_and_disabled_configs_publish_identity_and_safe_gain() {
-        let dsp=DspShared::new();
-        dsp.publish(48000,true,false,false,true,0.0,0.0,&[0.0;31],0.0,0.0,&[0.0;20],false,1,false,0);
-        let mut c=[BiquadCoeffs::default();FILTERS];
-        let (flags,gain,_,_,_,_,_)=dsp.snapshot(&mut c);
-        assert_eq!(flags,1|8); assert!((gain-1.0).abs()<1e-6);
-        assert!(c.iter().all(|x|(x.b0-1.0).abs()<1e-6 && x.b1.abs()<1e-6));
-    }
-    #[test] fn boosted_band_produces_finite_non_identity_coefficients() {
-        let dsp=DspShared::new(); let mut bands=[0.0;31]; bands[14]=6.0;
-        dsp.publish(48000,true,true,false,true,0.0,0.0,&bands,0.0,0.0,&[0.0;20],false,1,false,0);
-        let mut c=[BiquadCoeffs::default();FILTERS]; dsp.snapshot(&mut c);
-        assert!(c[14].b0.is_finite()); assert!((c[14].b0-1.0).abs()>1e-4);
+
+    #[test]
+    fn direct_source_is_bit_exact_bypass() {
+        let mut a = [-1.0f32, 1.0, 0.23456789, -0.4, 0.0, 0.777123];
+        let b = a;
+        let cfg = LiveConfig {
+            direct: true,
+            bands: EqPreset::Excited.factory_bands().unwrap(),
+            fx: Effects {
+                eq_on: true,
+                dsee_ultimate: true,
+                dc_phase_on: true,
+                dc_phase_type: DcPhaseType::BHigh,
+                normalize: true,
+                vinyl_on: true,
+                vinyl_mode: VinylMode::SurfaceNoise,
+                clear_audio_plus: false,
+                dsd_remastering: false,
+                listening: 2,
+            },
+        };
+        Chain::new(192000, cfg).process(&mut a);
+        assert_eq!(a, b);
     }
 
-    #[test] fn preamp_and_output_gain_are_combined_in_control_snapshot() {
-        let dsp=DspShared::new();
-        dsp.publish(48000,true,false,false,false,6.0,3.0,&[0.0;31],0.0,0.0,&[0.0;20],false,1,false,0);
-        let mut c=[BiquadCoeffs::default();FILTERS];
-        let (_,gain,_,_,_,_,_)=dsp.snapshot(&mut c);
-        assert!((gain-10.0f32.powf(9.0/20.0)).abs()<1e-5);
+    #[test]
+    fn sony_factory_eq_presets_match_sound_adjustment_apk() {
+        assert_eq!(EqPreset::Off.factory_bands().unwrap(), [0.0; 10]);
+        assert_eq!(
+            EqPreset::Bright.factory_bands().unwrap(),
+            [4.0, 4.0, 0.0, 0.0, 0.0, 2.0, 5.0, 3.0, 1.0, 0.0]
+        );
+        assert_eq!(
+            EqPreset::Excited.factory_bands().unwrap(),
+            [10.0, 10.0, 10.0, 6.0, -3.0, 0.0, 1.0, 4.0, 5.0, 9.0]
+        );
+        assert_eq!(
+            EqPreset::Mellow.factory_bands().unwrap(),
+            [0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 0.0, 0.0, -1.0, 0.0]
+        );
+        assert_eq!(
+            EqPreset::Relaxed.factory_bands().unwrap(),
+            [2.0, 3.0, 1.0, -2.0, -2.0, 0.0, 1.5, 0.0, 0.0, 5.0]
+        );
+        assert_eq!(
+            EqPreset::Vocal.factory_bands().unwrap(),
+            [0.0, 0.0, 1.0, 1.0, 3.0, 3.0, 1.0, 1.0, 1.0, -2.0]
+        );
+        assert!(EqPreset::Custom1.factory_bands().is_none());
+        assert!(EqPreset::Custom2.factory_bands().is_none());
     }
 
-    #[test] fn phase_and_all_vinyl_modes_produce_only_finite_samples() {
-        let mut sound=WalkmanSound::new(48000,2);
-        let k=(std::f32::consts::PI*64.0/48000.0).tan();
-        sound.configure((1.0-k)/(1.0+k),1,0,1.0-(-2.0*std::f32::consts::PI*130.0/48000.0).exp(),1.0-(-2.0*std::f32::consts::PI*38.0/48000.0).exp());
-        for i in 0..4000 {
-            let sample=(i as f32*0.037).sin()*0.5;
-            assert!(sound.process(sample, i&1, 1|16).is_finite());
+    #[test]
+    fn dsee_ultimate_stays_silent_on_digital_silence_and_adds_harmonics_on_signal() {
+        let cfg = LiveConfig {
+            direct: false,
+            bands: [0.0; 10],
+            fx: Effects {
+                dsee_ultimate: true,
+                ..Default::default()
+            },
+        };
+        let mut silence = vec![0.0f32; 4096];
+        Chain::new(44100, cfg).process(&mut silence);
+        assert!(silence.iter().all(|&x| x == 0.0));
+
+        // Feed a 6 kHz tone and verify DSEE Ultimate generates bounded modified output
+        let mut tone = vec![0.0f32; 4096];
+        for i in 0..2048 {
+            let v = (std::f32::consts::TAU * 6000.0 * i as f32 / 44100.0).sin() * 0.4;
+            tone[i * 2] = v;
+            tone[i * 2 + 1] = v;
         }
-        for mode in 0..4 {
-            sound.configure((1.0-k)/(1.0+k),2,mode,0.01,0.005);
-            for i in 0..4000 {
-                let sample=(i as f32*0.019).sin()*0.4;
-                assert!(sound.process(sample, i&1, 1|32).is_finite());
+        let orig = tone.clone();
+        Chain::new(44100, cfg).process(&mut tone);
+        assert!(tone.iter().all(|x| x.is_finite() && x.abs() <= 1.0));
+        let diff: f32 = tone.iter().zip(&orig).map(|(a, b)| (a - b).abs()).sum();
+        assert!(diff > 0.5, "DSEE Ultimate should audibly restore HF content");
+    }
+
+    #[test]
+    fn all_dc_phase_types_vinyl_clear_audio_and_dsd_stay_bounded() {
+        for &rate in &[44100u32, 96000, 192000] {
+            for dc_type in DcPhaseType::ALL {
+                for vinyl_mode in VinylMode::ALL {
+                    let cfg = LiveConfig {
+                        direct: false,
+                        bands: EqPreset::Excited.factory_bands().unwrap(),
+                        fx: Effects {
+                            eq_on: true,
+                            dsee_ultimate: true,
+                            dc_phase_on: true,
+                            dc_phase_type: dc_type,
+                            normalize: true,
+                            vinyl_on: true,
+                            vinyl_mode,
+                            clear_audio_plus: false,
+                            dsd_remastering: false,
+                            listening: 2,
+                        },
+                    };
+                    let mut chain = Chain::new(rate, cfg);
+                    let mut data = [0.95f32, -0.9].repeat(1024);
+                    chain.process(&mut data);
+                    assert!(data.iter().all(|x| x.is_finite() && x.abs() <= 1.0));
+                }
             }
+            // ClearAudio+ and DSD Remastering exclusive modes + live reconfigure
+            let mut chain = Chain::new(
+                rate,
+                LiveConfig {
+                    direct: false,
+                    bands: [0.0; 10],
+                    fx: Effects {
+                        clear_audio_plus: true,
+                        ..Default::default()
+                    },
+                },
+            );
+            let mut buf = [0.6f32, -0.55].repeat(2048);
+            chain.process(&mut buf);
+            assert!(buf.iter().all(|x| x.is_finite() && x.abs() <= 1.0));
+
+            chain.reconfigure(LiveConfig {
+                direct: false,
+                bands: [0.0; 10],
+                fx: Effects {
+                    dsd_remastering: true,
+                    ..Default::default()
+                },
+            });
+            let mut buf2 = [0.5f32, -0.45].repeat(2048);
+            chain.process(&mut buf2);
+            assert!(buf2.iter().all(|x| x.is_finite() && x.abs() <= 1.0));
         }
-        for _ in 0..1000 { assert!(sound.process(0.0,0,1).is_finite()); }
     }
 }

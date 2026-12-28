@@ -1,202 +1,235 @@
-//! JNI bridge for the OpenWalkman decoder and Android AAudio output.
+mod ambience;
+mod analysis;
+#[cfg(target_os = "android")]
 mod android_audio;
+#[cfg(target_os = "android")]
+mod android_bt;
+mod app;
+mod artist_art;
+mod artwork;
 mod audio_ring;
+mod connect;
+#[cfg(any(windows, target_os = "linux"))]
+mod disc;
+mod draw;
+mod dsd_mod;
 mod dsp;
-
-use android_audio::AndroidAudioStream;
-use dsp::DspShared;
-use jni::{objects::{JClass,JFloatArray}, sys::{jboolean,jfloat,jint,jlong,jstring}, JNIEnv};
-use std::{
-    collections::HashMap,
-    fs::File,
-    io::{Seek,SeekFrom},
-    os::fd::FromRawFd,
-    sync::{atomic::{AtomicBool,AtomicU32,Ordering},Arc,Mutex,OnceLock},
-    thread::{self,JoinHandle},
-    time::Duration,
-};
-use wm_player::audio::{SeekableMedia,Stream};
-
-struct Player {
-    decoder: Arc<Mutex<Stream>>,
-    audio: AndroidAudioStream,
-    stop: Arc<AtomicBool>,
-    worker: Option<JoinHandle<()>>,
-    ended: Arc<AtomicBool>,
-    rate: u32,
-    mix: Arc<AtomicU32>,
-    metadata_json: String,
-    dsp: Arc<DspShared>,
+#[cfg(windows)]
+mod asio;
+#[cfg(windows)]
+mod exclusive;
+#[cfg(windows)]
+mod win_gamepad;
+#[cfg(windows)]
+mod win_media;
+#[cfg(windows)]
+mod win_rt;
+#[cfg(windows)]
+mod win_taskbar;
+mod folders;
+mod library;
+mod lyrics;
+mod peripheral;
+mod playback;
+mod sfx;
+mod tape_sfx;
+mod updater;
+#[cfg(target_os = "ios")]
+#[no_mangle]
+pub extern "C" fn wm_pause_ui_sounds() {
+    sfx::foreground(false);
+    ambience::stop_burst();
+    ambience::interrupt_fast();
 }
-static PLAYERS: OnceLock<Mutex<HashMap<jlong,Player>>> = OnceLock::new();
-static NEXT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(1);
-fn players() -> &'static Mutex<HashMap<jlong,Player>> { PLAYERS.get_or_init(|| Mutex::new(HashMap::new())) }
-fn fail(env: &mut JNIEnv, message: &str) { let _ = env.throw_new("java/lang/IllegalStateException", message); }
+#[cfg(any(windows, target_os = "android"))]
+mod xm;
 
-#[no_mangle]
-pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeAbiVersion(_: JNIEnv, _: JClass) -> jint { 2 }
+use eframe::egui;
+use std::path::PathBuf;
 
-#[no_mangle]
-pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeBackendName(mut env: JNIEnv, _: JClass) -> jstring {
-    env.new_string("OpenWalkman wm-player / Android AAudio").unwrap().into_raw()
-}
-
-/// Takes ownership of a detached ParcelFileDescriptor fd. Kotlin must call detachFd().
-#[no_mangle]
-pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeOpen(
-    mut env: JNIEnv, _: JClass, fd: jint, length: jlong
-) -> jlong {
-    if fd < 0 { fail(&mut env,"Invalid audio file descriptor"); return 0; }
-    let mut file = unsafe { File::from_raw_fd(fd) };
-    // Read embedded tags once at open so ReplayGain can be applied by the active native
-    // renderer. The duplicate shares the file offset, so rewind the decoder descriptor.
-    let metadata_json = file.try_clone().ok().and_then(|mut copy| {
-        let mut art = Vec::new();
-        wm_player::tags::inspect(&mut copy, &mut art)
-    }).and_then(|value| serde_json::to_string(&value).ok())
-      .unwrap_or_else(|| "{}".to_owned());
-    let _ = file.seek(SeekFrom::Start(0));
-    let source = SeekableMedia::new(Box::new(file), (length >= 0).then_some(length as u64));
-    let (stream, _) = match Stream::new(source,0.0) { Ok(v)=>v, Err(e)=>{fail(&mut env,&e);return 0;} };
-    let rate = stream.rate();
-    let channels = stream.channels();
-    let decoder = Arc::new(Mutex::new(stream));
-    let stop = Arc::new(AtomicBool::new(false));
-    let ended = Arc::new(AtomicBool::new(false));
-    let paused = Arc::new(AtomicBool::new(true));
-    let volume = Arc::new(std::sync::atomic::AtomicU8::new(120));
-    let mix = Arc::new(AtomicU32::new(1.0f32.to_bits()));
-    let dsp = Arc::new(DspShared::new());
-    let audio = match AndroidAudioStream::open(rate,true,volume,Some(mix.clone()),None,paused.clone(),dsp.clone()) {
-        Ok(v)=>v, Err(e)=>{fail(&mut env,&e);return 0;}
+#[cfg(target_os = "linux")]
+fn output_codec() -> Option<String> {
+    let pactl = |args: &[&str]| {
+        let out = std::process::Command::new("pactl")
+            .args(args)
+            .output()
+            .ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
     };
-    if channels == 0 || channels > 2 { fail(&mut env,"Unsupported channel layout"); return 0; }
-    let ring = audio.ring.clone();
-    let decoder_thread = decoder.clone();
-    let stop_thread = stop.clone();
-    let ended_thread = ended.clone();
-    let worker = thread::Builder::new().name("Velora-Walkman-Decode".into()).spawn(move || {
-        super_boost_audio_thread();
-        let mut decoded = Vec::<f32>::with_capacity(8192);
-        while !stop_thread.load(Ordering::Acquire) {
-            if ended_thread.load(Ordering::Acquire) || ring.available_write() < 4096 { thread::sleep(Duration::from_millis(4)); continue; }
-            decoded.clear();
-            let result = decoder_thread.lock().map_err(|_|"Decoder lock poisoned".to_string())
-                .and_then(|mut s| s.decode_frames(&mut decoded,2048));
-            if result.is_err() || decoded.is_empty() {
-                ended_thread.store(true, Ordering::Release);
-                thread::sleep(Duration::from_millis(8));
-                continue;
-            }
-            if channels == 1 {
-                for sample in decoded.iter().copied() {
-                    let pair=[sample,sample];
-                    let _=ring.push_slice(&pair);
+    let name = pactl(&["get-default-sink"])?;
+    let sinks: serde_json::Value =
+        serde_json::from_str(&pactl(&["--format=json", "list", "sinks"])?).ok()?;
+    let sink = sinks
+        .as_array()?
+        .iter()
+        .find(|s| s["name"] == name.trim() && s["state"] == "RUNNING")?;
+    let props = &sink["properties"];
+    let codec = props["api.bluez5.codec"]
+        .as_str()
+        .or_else(|| props["bluetooth.codec"].as_str())?;
+    Some(codec.to_uppercase())
+}
+
+pub fn run() {
+    #[cfg(windows)]
+    win_rt::disable_process_eco_qos();
+    #[cfg(not(target_os = "ios"))]
+    let folder = {
+        let dir = directories::ProjectDirs::from("app", "OpenWalkman", "Walkman")
+            .map(|d| d.data_local_dir().to_owned())
+            .unwrap_or_else(std::env::temp_dir);
+        // Seamlessly carry over settings, playlists & Sound Adjustment presets from legacy WM Music folder.
+        if !dir.join("settings.json").exists() {
+            if let Some(legacy) = directories::ProjectDirs::from("app", "WM", "WM Music")
+                .map(|d| d.data_local_dir().to_owned())
+            {
+                if legacy.join("settings.json").exists() {
+                    let _ = std::fs::create_dir_all(&dir);
+                    for name in ["settings.json", "library.json", "favorites.json"] {
+                        let src = legacy.join(name);
+                        let dst = dir.join(name);
+                        if src.is_file() && !dst.exists() {
+                            let _ = std::fs::copy(&src, &dst);
+                        }
+                    }
                 }
-            } else {
-                let _=ring.push_slice(&decoded);
             }
         }
-    }).map_err(|e|e.to_string());
-    let worker = match worker { Ok(v)=>v, Err(e)=>{fail(&mut env,&e);return 0;} };
-    let handle = NEXT.fetch_add(1,Ordering::Relaxed) as jlong;
-    let player=Player{decoder,audio,stop,worker:Some(worker),ended,rate,mix,metadata_json,dsp};
-    if let Ok(mut map)=players().lock(){map.insert(handle,player);} else {fail(&mut env,"Player registry unavailable");return 0;}
-    handle
-}
-fn super_boost_audio_thread(){ android_audio::boost_audio_thread(); }
-
-#[no_mangle]
-pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativePlay(mut env: JNIEnv,_:JClass,h:jlong)->jint {
-    let mut map=match players().lock(){Ok(v)=>v,Err(_)=>{fail(&mut env,"Player registry unavailable");return -1;}};
-    match map.get_mut(&h){Some(p)=>match p.audio.play(){Ok(())=>0,Err(e)=>{fail(&mut env,&e);-1}},None=>{fail(&mut env,"Unknown player handle");-1}}
-}
-#[no_mangle]
-pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativePause(mut env: JNIEnv,_:JClass,h:jlong)->jint {
-    let map=match players().lock(){Ok(v)=>v,Err(_)=>{fail(&mut env,"Player registry unavailable");return -1;}};
-    match map.get(&h){Some(p)=>{p.audio.pause();0},None=>{fail(&mut env,"Unknown player handle");-1}}
-}
-#[no_mangle]
-pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeSeek(mut env: JNIEnv,_:JClass,h:jlong,seconds:jlong)->jint {
-    let map=match players().lock(){Ok(v)=>v,Err(_)=>{fail(&mut env,"Player registry unavailable");return -1;}};
-    match map.get(&h){Some(p)=>match p.decoder.lock().map_err(|_|"Decoder lock poisoned".to_string()).and_then(|mut s|s.seek(seconds.max(0) as f64/1000.0)){Ok(())=>{p.audio.ring.request_flush();p.audio.count.store((seconds.max(0) as u64).saturating_mul(p.rate as u64)/1000,Ordering::Release);p.ended.store(false,Ordering::Release);0},Err(e)=>{fail(&mut env,&e);-1}},None=>{fail(&mut env,"Unknown player handle");-1}}
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativePositionMs(mut env: JNIEnv,_:JClass,h:jlong)->jlong {
-    let map=match players().lock(){Ok(v)=>v,Err(_)=>{fail(&mut env,"Player registry unavailable");return 0;}};
-    match map.get(&h){Some(p)=>((p.audio.count.load(Ordering::Relaxed) as u128 * 1000u128) / p.rate.max(1) as u128).min(i64::MAX as u128) as jlong,None=>{fail(&mut env,"Unknown player handle");0}}
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeIsEnded(mut env: JNIEnv,_:JClass,h:jlong)->jboolean {
-    let map=match players().lock(){Ok(v)=>v,Err(_)=>{fail(&mut env,"Player registry unavailable");return 0;}};
-    match map.get(&h){Some(p)=>if p.ended.load(Ordering::Acquire) && p.audio.ring.len() == 0 {1}else{0},None=>{fail(&mut env,"Unknown player handle");0}}
-}
-#[no_mangle]
-pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeSetGain(
-    mut env: JNIEnv, _: JClass, h: jlong, gain: jfloat
-) -> jint {
-    let map=match players().lock(){Ok(v)=>v,Err(_)=>{fail(&mut env,"Player registry unavailable");return -1;}};
-    match map.get(&h) {
-        Some(p) => {
-            let safe = if gain.is_finite() { gain.clamp(0.0,16.0) } else { 1.0 };
-            p.mix.store(safe.to_bits(),Ordering::Release);
-            0
-        }
-        None => { fail(&mut env,"Unknown player handle"); -1 }
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeSetDspConfig(
-    mut env: JNIEnv, _: JClass, h: jlong, enabled: jboolean, graphic: jboolean,
-    parametric: jboolean, limiter: jboolean, preamp: jfloat, output: jfloat,
-    low: jfloat, high: jfloat, phase_enabled: jboolean, phase_type: jint,
-    vinyl_enabled: jboolean, vinyl_mode: jint, bands: JFloatArray, peq: JFloatArray
-) -> jint {
-    let mut band_values = [0.0f32; 31];
-    let mut peq_values = [0.0f32; 20];
-    if env.get_array_length(&bands).unwrap_or(-1) != 31 || env.get_array_length(&peq).unwrap_or(-1) != 20 {
-        fail(&mut env, "Invalid native DSP parameter array length");
-        return -1;
-    }
-    if env.get_float_array_region(&bands, 0, &mut band_values).is_err()
-        || env.get_float_array_region(&peq, 0, &mut peq_values).is_err() {
-        fail(&mut env, "Unable to read native DSP parameters");
-        return -1;
-    }
-    let map = match players().lock() {
-        Ok(v) => v,
-        Err(_) => { fail(&mut env, "Player registry unavailable"); return -1; }
+        dir
     };
-    match map.get(&h) {
-        Some(p) => {
-            p.dsp.publish(p.rate, enabled != 0, graphic != 0, parametric != 0,
-                limiter != 0, preamp, output, &band_values, low, high, &peq_values,
-                phase_enabled != 0, phase_type.max(0) as u32, vinyl_enabled != 0, vinyl_mode.max(0) as u32);
-            0
+    #[cfg(target_os = "ios")]
+    let folder = std::env::var_os("HOME")
+        .map(|p| PathBuf::from(p).join("Documents"))
+        .unwrap_or_else(std::env::temp_dir);
+    let log_dir = folder.clone();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = std::fs::create_dir_all(&log_dir);
+        let _ = std::fs::write(
+            log_dir.join("crash.log"),
+            format!("{info}\n{:?}\n", std::backtrace::Backtrace::force_capture()),
+        );
+    }));
+    let base = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|p| p.join("assets")))
+        .unwrap_or_default();
+    let assets = if base.join("ui").is_dir() || base.join("demo/0.flac").exists() {
+        base
+    } else {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets")
+    };
+    launch(Default::default(), assets, folder);
+}
+fn launch(mut opts: eframe::NativeOptions, assets: PathBuf, folder: PathBuf) {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let _ = std::fs::create_dir_all(folder.join("Music"));
+    opts.vsync = true;
+    opts.multisampling = 0;
+    opts.depth_buffer = 0;
+    opts.stencil_buffer = 0;
+    opts.viewport = egui::ViewportBuilder::default()
+        .with_title("Walkman")
+        .with_inner_size([1180., 760.])
+        .with_min_inner_size([308., 490.])
+;
+    opts.run_and_return = cfg!(target_os = "android");
+    let preview = std::env::var("WM_PREVIEW").ok();
+    if preview.as_deref() == Some("tablet") {
+        opts.viewport = opts.viewport.with_inner_size([850., 682.]);
+    } else if preview.as_deref().is_some_and(|p| p.starts_with("wide")) {
+        opts.viewport = opts.viewport.with_inner_size([1100., 780.]);
+    } else if preview.is_some() {
+        opts.viewport = opts.viewport.with_inner_size([444., 750.]);
+    } else {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            // Prevent stale eframe window geometry from overriding WMC-style desktop fullscreen,
+            // and enter borderless fullscreen right after eframe's Frame-1 `set_visible(true)`
+            // so Windows Explorer hides the taskbar and sizes the HWND to 100% of the monitor.
+            opts.persist_window = false;
+            opts.centered = true;
         }
-        None => { fail(&mut env, "Unknown player handle"); -1 }
+    }
+    let result = eframe::run_native(
+        "Walkman",
+        opts,
+        Box::new(move |cc| {
+            #[cfg(windows)]
+            let hwnd = {
+                use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+                match cc.window_handle().map(|handle| handle.as_raw()) {
+                    Ok(RawWindowHandle::Win32(handle)) => {
+                        Some(windows::Win32::Foundation::HWND(handle.hwnd.get() as *mut _))
+                    }
+                    _ => None,
+                }
+            };
+            Ok(Box::new(app::App::new(
+                &cc.egui_ctx, assets, folder,
+                #[cfg(windows)]
+                hwnd,
+            )))
+        }),
+    );
+    if let Err(err) = result {
+        eprintln!("{err}");
     }
 }
-
+#[cfg(target_os = "ios")]
 #[no_mangle]
-pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeMetadataJson(
-    mut env: JNIEnv, _: JClass, h: jlong
-) -> jstring {
-    let map=match players().lock(){Ok(v)=>v,Err(_)=>{fail(&mut env,"Player registry unavailable");return std::ptr::null_mut();}};
-    match map.get(&h) {
-        Some(p) => match env.new_string(p.metadata_json.as_str()) {
-            Ok(value) => value.into_raw(),
-            Err(_) => std::ptr::null_mut()
+pub extern "C" fn wm_main() {
+    run();
+}
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+fn android_main(app: winit::platform::android::activity::AndroidApp) {
+    use std::{ffi::CString, fs};
+
+    struct ActivityGuard;
+    impl Drop for ActivityGuard {
+        fn drop(&mut self) {
+            app::clear_android_ui_ctx();
+            android_bt::clear_insets_cache();
+            peripheral::clear_activity();
+        }
+    }
+
+    android_bt::init_process_jni(&app);
+    peripheral::set_activity(app.clone());
+    android_bt::clear_insets_cache();
+    let _activity_guard = ActivityGuard;
+    let root = app.internal_data_path().unwrap();
+    let assets = root.join("assets");
+    let _ = fs::remove_dir_all(assets.join("demo"));
+    let _ = fs::remove_dir_all(assets.join("art"));
+    let folder = app.external_data_path().unwrap_or(root);
+    let manager = app.asset_manager();
+    for name in include!(concat!(env!("OUT_DIR"), "/assets.rs")) {
+        let path = assets.join(name);
+        let ok = path.metadata().map(|m| m.len() > 0).unwrap_or(false);
+        if !ok {
+            if let Some(mut asset) = manager.open(&CString::new(name).unwrap()) {
+                let _ = fs::create_dir_all(path.parent().unwrap());
+                let tmp = path.with_extension("tmp");
+                if let Ok(mut out) = fs::File::create(&tmp) {
+                    if std::io::copy(&mut asset, &mut out).is_ok() {
+                        let _ = fs::rename(&tmp, &path);
+                    } else {
+                        let _ = fs::remove_file(&tmp);
+                    }
+                }
+            }
+        }
+    }
+    launch(
+        eframe::NativeOptions {
+            android_app: Some(app),
+            ..Default::default()
         },
-        None => { fail(&mut env,"Unknown player handle"); std::ptr::null_mut() }
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeClose(mut env: JNIEnv,_:JClass,h:jlong)->jint {
-    let mut map=match players().lock(){Ok(v)=>v,Err(_)=>{fail(&mut env,"Player registry unavailable");return -1;}};
-    if let Some(mut p)=map.remove(&h){p.stop.store(true,Ordering::Release);drop(map);if let Some(w)=p.worker.take(){let _=w.join();}0}else{fail(&mut env,"Unknown player handle");-1}
+        assets,
+        folder,
+    );
 }

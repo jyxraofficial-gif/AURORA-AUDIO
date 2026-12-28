@@ -6,7 +6,6 @@
 //! - Zero heap allocations or frees (`Vec::drop` never runs in the audio callback).
 //! - Zero OS syscalls on the steady-state render path.
 
-use crate::dsp::{BiquadCoeffs, BiquadState, DspShared, WalkmanSound, FILTERS};
 use std::{
     cell::UnsafeCell,
     sync::{
@@ -241,18 +240,10 @@ pub struct RenderKernel {
     fade: Option<(Arc<AtomicU32>, u64)>,
     elapsed: u64,
     gain: f32,
-    mix_gain: f32,
     slew: f32,
     pause_env: f32,
     pause_slew: f32,
     stride: usize,
-    dsp: Arc<DspShared>,
-    dsp_generation: u64,
-    dsp_flags: u32,
-    dsp_gain: f32,
-    dsp_coeffs: [BiquadCoeffs; FILTERS],
-    dsp_states: [[BiquadState; FILTERS]; 2],
-    sound: WalkmanSound,
 }
 
 impl RenderKernel {
@@ -265,55 +256,36 @@ impl RenderKernel {
         mix: Option<Arc<AtomicU32>>,
         fade_from: Option<(Arc<AtomicU32>, f64)>,
         paused: Arc<AtomicBool>,
-        dsp: Arc<DspShared>,
     ) -> Self {
         let rate = sample_rate.max(8_000) as f32;
-        let initial_gain = volume_level(volume.load(Ordering::Relaxed));
-        let initial_mix_gain = mix.as_ref().map_or(1.0, |g| f32::from_bits(g.load(Ordering::Relaxed)));
+        let initial_gain = volume_level(volume.load(Ordering::Relaxed))
+            * mix
+                .as_ref()
+                .map_or(1., |g| f32::from_bits(g.load(Ordering::Relaxed)));
         Self {
             ring,
             count,
             volume,
-            mix: mix.clone(),
+            mix,
             paused,
             fade: fade_from.map(|(out, sec)| (out, (sec * sample_rate as f64).max(1.) as u64)),
             elapsed: 0,
             gain: initial_gain,
-            mix_gain: initial_mix_gain,
             slew: (1. / (0.008 * rate)).min(1.),
             // Start from 0.0 for a pop-free 6 ms anti-click ramp on open / route hot-swap.
             pause_env: 0.0,
             pause_slew: (1. / (0.006 * rate)).min(1.),
             stride: channels.max(1),
-            dsp,
-            dsp_generation: u64::MAX,
-            dsp_flags: 1 | 8,
-            dsp_gain: 1.0,
-            dsp_coeffs: [BiquadCoeffs { b0: 1.0, b1: 0.0, b2: 0.0, a1: 0.0, a2: 0.0 }; FILTERS],
-            dsp_states: [[BiquadState::default(); FILTERS]; 2],
-            sound: WalkmanSound::new(sample_rate, channels),
         }
     }
 
     #[inline]
     fn target_level(&self) -> f32 {
         volume_level(self.volume.load(Ordering::Relaxed))
-    }
-
-    #[inline]
-    fn refresh_dsp(&mut self) {
-        let generation = self.dsp.generation();
-        if generation != self.dsp_generation {
-            let (flags, gain, phase_a, phase_stages, vinyl_mode, lowpass, sub) = self.dsp.snapshot(&mut self.dsp_coeffs);
-            let was_enabled = self.dsp_flags & 1 != 0;
-            self.dsp_flags = flags;
-            self.dsp_gain = gain;
-            self.sound.configure(phase_a, phase_stages, vinyl_mode, lowpass, sub);
-            self.dsp_generation = generation;
-            if was_enabled != (flags & 1 != 0) {
-                self.dsp_states = [[BiquadState::default(); FILTERS]; 2];
-            }
-        }
+            * self
+                .mix
+                .as_ref()
+                .map_or(1., |g| f32::from_bits(g.load(Ordering::Relaxed)))
     }
 
     /// Renders `out.len() / stride` output frames into `out` via `convert(f32) -> T`.
@@ -321,7 +293,6 @@ impl RenderKernel {
     #[inline]
     pub fn render_into<T: Copy>(&mut self, out: &mut [T], zero: T, convert: impl Fn(f32) -> T) {
         out.fill(zero);
-        self.refresh_dsp();
         let want_paused = self.paused.load(Ordering::Acquire);
         if want_paused && self.pause_env <= 0.0001 {
             self.pause_env = 0.0;
@@ -339,18 +310,11 @@ impl RenderKernel {
 
         let ring = &self.ring;
         let gain = &mut self.gain;
-        let mix_gain = &mut self.mix_gain;
-        let mix_target = if self.dsp_flags & 1 != 0 { self.mix.as_ref().map_or(1.0, |g| f32::from_bits(g.load(Ordering::Relaxed))) } else { 1.0 };
         let slew = self.slew;
         let pause_env = &mut self.pause_env;
         let pause_slew = self.pause_slew;
         let fade = &mut self.fade;
         let elapsed = &mut self.elapsed;
-        let dsp_flags = self.dsp_flags;
-        let dsp_gain = self.dsp_gain;
-        let dsp_coeffs = &self.dsp_coeffs;
-        let dsp_states = &mut self.dsp_states;
-        let sound = &mut self.sound;
 
         let _ = ring.drain_stereo_frames(total_frames, |l, r| {
             *pause_env += (p_target - *pause_env).clamp(-pause_slew, pause_slew);
@@ -359,7 +323,6 @@ impl RenderKernel {
                 return false;
             }
             *gain += (target - *gain).clamp(-slew, slew);
-            *mix_gain += (mix_target - *mix_gain).clamp(-slew, slew);
             let eff_gain = if let Some((_, total)) = fade.as_ref() {
                 let factor = smooth_fade_in(*elapsed, *total);
                 *elapsed += 1;
@@ -369,15 +332,10 @@ impl RenderKernel {
             };
             let base = frame_idx * stride;
             if stride == 1 {
-                let mut sample = (l + r) * 0.5;
-                sample = process_dsp(sample, 0, dsp_flags, dsp_gain * *mix_gain, dsp_coeffs, dsp_states, sound);
-                out[base] = convert(sample * eff_gain);
+                out[base] = convert((l + r) * 0.5 * eff_gain);
             } else {
-                let mut left = l; let mut right = r;
-                left = process_dsp(left, 0, dsp_flags, dsp_gain * *mix_gain, dsp_coeffs, dsp_states, sound);
-                right = process_dsp(right, 1, dsp_flags, dsp_gain * *mix_gain, dsp_coeffs, dsp_states, sound);
-                out[base] = convert(left * eff_gain);
-                out[base + 1] = convert(right * eff_gain);
+                out[base] = convert(l * eff_gain);
+                out[base + 1] = convert(r * eff_gain);
             }
             frame_idx += 1;
             frames_played += 1;
@@ -457,39 +415,6 @@ mod tests {
         assert_eq!(got, 256);
         assert!(out[..256].iter().all(|&s| (s - 2.5).abs() < 1e-6));
         assert_eq!(ring.len(), 0);
-    }
-
-    #[test]
-    fn render_kernel_applies_live_replay_gain_multiplier_without_reopening() {
-        let ring = Arc::new(PcmRing::with_capacity(8192));
-        let count = Arc::new(AtomicU64::new(0));
-        let volume = Arc::new(AtomicU8::new(120));
-        let mix = Arc::new(AtomicU32::new(1.0f32.to_bits()));
-        let paused = Arc::new(AtomicBool::new(false));
-        let mut kernel = RenderKernel::new(
-            ring.clone(),
-            count,
-            48_000,
-            2,
-            volume,
-            Some(mix.clone()),
-            None,
-            paused,
-            Arc::new(DspShared::new()),
-        );
-
-        let input = vec![0.5f32; 2048];
-        assert_eq!(ring.push_slice(&input), input.len());
-        let mut output = vec![0.0f32; 1024];
-        kernel.render_into(&mut output, 0.0f32, |x| x);
-        assert!((output[1022] - 0.5).abs() < 1e-3);
-
-        // ReplayGain changes while the track is playing; the callback must slew
-        // toward the new multiplier using only the shared atomic, without a reopen.
-        mix.store(0.5f32.to_bits(), Ordering::Release);
-        assert_eq!(ring.push_slice(&input), input.len());
-        kernel.render_into(&mut output, 0.0f32, |x| x);
-        assert!((output[1022] - 0.25).abs() < 1e-3);
     }
 
     #[test]
@@ -587,7 +512,6 @@ mod tests {
             None,
             None,
             paused.clone(),
-            Arc::new(DspShared::new()),
         );
 
         let mut out = vec![0.0f32; 1024]; // 512 frames (~10.6 ms)
@@ -609,18 +533,4 @@ mod tests {
         assert!(out.iter().all(|&x| x == 0.0));
         assert_eq!(count.load(Ordering::Relaxed), played_after_pause);
     }
-}
-
-#[inline]
-fn process_dsp(sample: f32, channel: usize, flags: u32, gain: f32, coeffs: &[BiquadCoeffs; FILTERS], states: &mut [[BiquadState; FILTERS]; 2], sound: &mut WalkmanSound) -> f32 {
-    let mut value = if flags & 1 != 0 { sample * gain } else { sample };
-    if !value.is_finite() { return 0.0; }
-    if flags & 1 != 0 && flags & 2 != 0 { for i in 0..33 { value = states[channel][i].process(value, coeffs[i]); } }
-    if flags & 1 != 0 && flags & 4 != 0 { for i in 33..38 { value = states[channel][i].process(value, coeffs[i]); } }
-    value = sound.process(value, channel, flags);
-    if flags & 1 != 0 && flags & 8 != 0 {
-        let magnitude=value.abs();
-        if magnitude>0.9 { let t=((magnitude-0.9)/0.3).clamp(0.0,1.0); let limited=0.9+0.3*(t-t*t+t*t*t/3.0); value=value.signum()*limited.min(1.0); }
-    }
-    if value.is_finite() { value } else { 0.0 }
 }
