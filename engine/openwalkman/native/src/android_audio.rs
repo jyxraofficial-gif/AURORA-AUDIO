@@ -40,6 +40,11 @@ pub struct AndroidAudioStream {
     paused: Arc<AtomicBool>,
 }
 
+// SAFETY: AAudio stream handles are designed for cross-thread control; the callback
+// runs on AAudio's own thread. The JNI registry serializes ownership and control operations,
+// and the stream is stopped/dropped exactly once after removal from that registry.
+unsafe impl Send for AndroidAudioStream {}
+
 impl Drop for AndroidAudioStream {
     fn drop(&mut self) {
         let _ = self.stream.request_stop();
@@ -136,6 +141,8 @@ impl AndroidAudioStream {
         let mut kernel: Option<RenderKernel> = None;
 
         let err_flag = failed.clone();
+        // Keep one Arc for the callback and the original for the returned stream owner.
+        let callback_paused = paused.clone();
         let stream = builder
             .data_callback(Box::new(move |stream, data: *mut c_void, num_frames: i32| {
                 if num_frames <= 0 || data.is_null() {
@@ -152,7 +159,7 @@ impl AndroidAudioStream {
                         volume.clone(),
                         mix.clone(),
                         fade_from.clone(),
-                        paused.clone(),
+                        callback_paused.clone(),
                     )
                 });
                 let sample_count = (num_frames as usize).saturating_mul(ch);
