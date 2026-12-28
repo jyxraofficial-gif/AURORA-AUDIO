@@ -61,6 +61,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.common.Player
 import com.aurora.audio.dsp.AuroraDspRuntime
+import com.aurora.audio.ui.FoldmanPlayerSurface
 import com.aurora.audio.metadata.ReplayGainMode
 import com.aurora.audio.metadata.LrcLyricsParser
 import com.aurora.audio.metadata.TtmlLyricsParser
@@ -1595,122 +1596,25 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                         }
                         }
                     } else {
-                        Spacer(Modifier.height(4.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                if (cassetteDeckMode) "CASSETTE DECK" else "NOW PLAYING",
-                                color = activePalette.accent,
-                                style = MaterialTheme.typography.labelSmall,
-                                letterSpacing = 1.4.sp
-                            )
-                            Spacer(Modifier.weight(1f))
-                            TextButton(
-                                onClick = { cassetteDeckMode = !cassetteDeckMode },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    if (cassetteDeckMode) "ALBUM ART" else "CASSETTE",
-                                    color = activePalette.accent,
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            }
-                        }
-
-                        if (cassetteDeckMode) {
-                            VeloraCassetteDeck(
-                                title = currentSong.title,
-                                artist = currentSong.artist,
-                                album = currentSong.album,
-                                accent = activePalette.accent,
-                                isPlaying = isPlaying,
-                                modifier = Modifier.size((androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp - 620).coerceIn(112, 148).dp).widthIn(max = 148.dp)
-                            )
-                        } else {
-                            AuroraPlayerArtwork(
-                                artwork = albumArtwork,
-                                title = currentSong.title,
-                                artist = currentSong.artist,
-                                accentColor = activePalette.accent,
-                                secondaryColor = activePalette.secondary,
-                                tertiaryColor = activePalette.tertiary,
-                                modifier = Modifier.size((androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp - 500).coerceIn(48, 176).dp).widthIn(max = 176.dp),
-                                onSwipe = { direction ->
-                                    when (direction) {
-                                        "up" -> { returnToPlayerOnBack = true; showPlayer = false; showQueue = false; showAudioStudio = false }
-                                        "down" -> { showAudioStudio = true; showQueue = false }
-                                        "left" -> { showQueue = true; showAudioStudio = false }
-                                        "right" -> { returnToPlayerOnBack = true; showPlayer = false; showQueue = false; showAudioStudio = false; libraryTab = "Favourites"; selectedLibraryGroup = null }
-                                    }
-                                }
-                            )
-                        }
-
-                        Spacer(Modifier.height(6.dp))
-
-                        Text(
-                            audioTechnicalInfo ?: "LOCAL AUDIO",
-                            color = activePalette.accent,
-                            style = MaterialTheme.typography.labelSmall,
-                            letterSpacing = 1.1.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        com.aurora.audio.ui.FoldmanPlayerSurface(
+                            title = currentSong.title,
+                            artist = currentSong.artist,
+                            album = currentSong.album,
+                            artwork = albumArtwork,
+                            isPlaying = isPlaying,
+                            accent = activePalette.accent,
+                            onStop = { soundEngine.play(WalkmanSfx.DECK_LATCH); player.stop() },
+                            onRewind = { soundEngine.play(WalkmanSfx.TRANSPORT); player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L)) },
+                            onPlayPause = {
+                                soundEngine.play(WalkmanSfx.DECK_LATCH)
+                                if (player.isPlaying) player.pause() else player.play()
+                            },
+                            onFastForward = { soundEngine.play(WalkmanSfx.TRANSPORT); player.seekTo((player.currentPosition + 10_000L).coerceAtMost(player.duration.coerceAtLeast(0L))) },
+                            onPrevious = { soundEngine.play(WalkmanSfx.TRANSPORT); player.seekToPreviousMediaItem() },
+                            onNext = { soundEngine.play(WalkmanSfx.TRANSPORT); player.seekToNextMediaItem() }
                         )
-                        Spacer(Modifier.height(3.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                currentSong.title,
-                                modifier = Modifier.weight(1f),
-                                color = Color.White,
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.Light,
-                                letterSpacing = 0.1.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            IconButton(
-                                onClick = {
-                                    favouriteSongs = if (currentSong.uri in favouriteSongs) {
-                                        favouriteSongs - currentSong.uri
-                                    } else {
-                                        favouriteSongs + currentSong.uri
-                                    }
-                                    preferences.edit()
-                                        .putStringSet("favourite_songs", favouriteSongs.toSet())
-                                        .apply()
-                                },
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Text(
-                                    if (currentSong.uri in favouriteSongs) "♥" else "♡",
-                                    color = if (currentSong.uri in favouriteSongs) activePalette.accent else Muted,
-                                    style = MaterialTheme.typography.headlineSmall
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            currentSong.artist,
-                            color = Color.White.copy(alpha = 0.78f),
-                            style = MaterialTheme.typography.bodyLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            currentSong.album,
-                            color = Muted.copy(alpha = 0.78f),
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.height(3.dp))
 
+                        Spacer(Modifier.height(8.dp))
                         OpenWalkmanSeekTimeline(
                             positionFraction = sliderPosition,
                             elapsedLabel = formatTime(position),
@@ -1729,136 +1633,94 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             onQueueClick = { showQueue = true; showAudioStudio = false }
                         )
 
-                        Spacer(Modifier.height(6.dp))
-
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            IconButton(
-                                onClick = {
-                                    soundEngine.play(WalkmanSfx.UI_TAP)
-                                    shuffle = !shuffle
-                                    player.shuffleModeEnabled = shuffle
-                                },
-                                modifier = Modifier.size(44.dp)
-                                    .background(Color(0xFF191A1D), RoundedCornerShape(50.dp))
-                                    .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(50.dp))
-                            ) {
-                                Text(
-                                    "⤨",
-                                    color = if (shuffle) activePalette.accent else Muted,
-                                    style = MaterialTheme.typography.titleLarge
-                                )
+                            TextButton(onClick = { lyricsPicker.launch(arrayOf("text/*", "application/xml", "application/ttml+xml")) }) {
+                                Text("LYRICS", color = activePalette.accent)
                             }
-                            IconButton(
-                                onClick = { soundEngine.play(WalkmanSfx.TRANSPORT); player.seekToPreviousMediaItem() },
-                                modifier = Modifier.size(44.dp)
-                                    .background(Color(0xFF191A1D), RoundedCornerShape(50.dp))
-                                    .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(50.dp))
-                            ) {
-                                Text("|◀", color = Color.White,
-                                    style = MaterialTheme.typography.titleLarge)
+                            TextButton(onClick = { showQueue = true; showAudioStudio = false }) {
+                                Text("PLAY QUEUE", color = activePalette.accent)
                             }
-                            Button(
-                                onClick = {
-                                    soundEngine.play(WalkmanSfx.DECK_LATCH)
-                                    if (player.isPlaying) player.pause()
-                                    else player.play()
-                                },
-                                modifier = Modifier.size(60.dp),
-                                shape = RoundedCornerShape(50.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = activePalette.accent),
-                                contentPadding = PaddingValues(0.dp)
-                            ) {
-                                Text(
-                                    if (isPlaying) "Ⅱ" else "▶",
-                                    color = activePalette.background,
-                                    style = MaterialTheme.typography.headlineMedium
-                                )
-                            }
-                            IconButton(
-                                onClick = { soundEngine.play(WalkmanSfx.TRANSPORT); player.seekToNextMediaItem() },
-                                modifier = Modifier.size(44.dp)
-                                    .background(Color(0xFF191A1D), RoundedCornerShape(50.dp))
-                                    .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(50.dp))
-                            ) {
-                                Text("▶|", color = Color.White,
-                                    style = MaterialTheme.typography.titleLarge)
-                            }
-                            IconButton(
-                                onClick = {
-                                    soundEngine.play(WalkmanSfx.UI_TAP)
-                                    repeatMode = when (repeatMode) {
-                                        Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-                                        Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-                                        else -> Player.REPEAT_MODE_OFF
-                                    }
-                                    player.repeatMode = repeatMode
-                                },
-                                modifier = Modifier.size(44.dp)
-                                    .background(Color(0xFF191A1D), RoundedCornerShape(50.dp))
-                                    .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(50.dp))
-                            ) {
-                                Text(
-                                    when (repeatMode) {
-                                        Player.REPEAT_MODE_ALL -> "↻"
-                                        Player.REPEAT_MODE_ONE -> "↻₁"
-                                        else -> "↻"
-                                    },
-                                    color = if (repeatMode == Player.REPEAT_MODE_OFF) Muted else activePalette.accent,
-                                    style = MaterialTheme.typography.titleLarge
-                                )
+                            TextButton(onClick = { showAudioStudio = true; showQueue = false }) {
+                                Text("SOUND", color = activePalette.accent)
                             }
                         }
-
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceEvenly,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            TextButton(
-                                onClick = {
-                                    sleepTimerMinutes = when (sleepTimerMinutes) {
-                                        0 -> 15
-                                        15 -> 30
-                                        30 -> 60
-                                        else -> 0
-                                    }
-                                    context.startService(
-                                        Intent(context, AuroraPlaybackService::class.java)
-                                            .setAction(AuroraPlaybackService.ACTION_SET_SLEEP_TIMER)
-                                            .putExtra(
-                                                AuroraPlaybackService.EXTRA_SLEEP_MINUTES,
-                                                sleepTimerMinutes
-                                            )
-                                    )
+                            TextButton(onClick = {
+                                shuffle = !shuffle
+                                player.shuffleModeEnabled = shuffle
+                            }) { Text(if (shuffle) "SHUFFLE ON" else "SHUFFLE", color = if (shuffle) activePalette.accent else Muted) }
+                            TextButton(onClick = {
+                                repeatMode = when (repeatMode) {
+                                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                                    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                                    else -> Player.REPEAT_MODE_OFF
                                 }
-                            ) {
+                                player.repeatMode = repeatMode
+                            }) {
                                 Text(
-                                    if (sleepTimerMinutes == 0) "Sleep timer: Off"
-                                    else "Sleep: ${sleepTimerMinutes} min",
+                                    when (repeatMode) {
+                                        Player.REPEAT_MODE_ALL -> "REPEAT ALL"
+                                        Player.REPEAT_MODE_ONE -> "REPEAT ONE"
+                                        else -> "REPEAT OFF"
+                                    },
+                                    color = if (repeatMode == Player.REPEAT_MODE_OFF) Muted else activePalette.accent
+                                )
+                            }
+                            IconButton(onClick = {
+                                favouriteSongs = if (currentSong.uri in favouriteSongs) favouriteSongs - currentSong.uri else favouriteSongs + currentSong.uri
+                                preferences.edit().putStringSet("favourite_songs", favouriteSongs.toSet()).apply()
+                            }) {
+                                Text(if (currentSong.uri in favouriteSongs) "♥" else "♡", color = activePalette.accent)
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(onClick = {
+                                sleepTimerMinutes = when (sleepTimerMinutes) {
+                                    0 -> 15
+                                    15 -> 30
+                                    30 -> 60
+                                    else -> 0
+                                }
+                                context.startService(
+                                    Intent(context, AuroraPlaybackService::class.java)
+                                        .setAction(AuroraPlaybackService.ACTION_SET_SLEEP_TIMER)
+                                        .putExtra(AuroraPlaybackService.EXTRA_SLEEP_MINUTES, sleepTimerMinutes)
+                                )
+                            }) {
+                                Text(
+                                    if (sleepTimerMinutes == 0) "SLEEP OFF" else "SLEEP ${sleepTimerMinutes} MIN",
                                     color = if (sleepTimerMinutes == 0) Muted else activePalette.accent
                                 )
                             }
-                            TextButton(
-                                onClick = {
-                                    val speeds = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
-                                    val current = player.playbackParameters.speed
-                                    val next = speeds.firstOrNull { it > current + 0.01f } ?: speeds.first()
-                                    player.setPlaybackSpeed(next)
-                                    playbackSpeed = next
-                                }
-                            ) {
-                                Text(
-                                    "Speed ${"%.2gx".format(playbackSpeed)}",
-                                    color = activePalette.accent
-                                )
+                            TextButton(onClick = {
+                                val speeds = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
+                                val current = player.playbackParameters.speed
+                                val next = speeds.firstOrNull { it > current + 0.01f } ?: speeds.first()
+                                player.setPlaybackSpeed(next)
+                                playbackSpeed = next
+                            }) {
+                                Text("SPEED ${"%.2gx".format(playbackSpeed)}", color = activePalette.accent)
                             }
                         }
-
-                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            audioTechnicalInfo ?: "LOCAL AUDIO",
+                            modifier = Modifier.fillMaxWidth(),
+                            color = Muted,
+                            fontSize = 9.sp,
+                            letterSpacing = 1.1.sp
+                        )
                     }
                 }
             } else {
