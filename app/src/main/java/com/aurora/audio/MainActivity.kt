@@ -63,6 +63,7 @@ import androidx.media3.session.SessionToken
 import androidx.media3.common.Player
 import com.aurora.audio.dsp.AuroraDspRuntime
 import com.aurora.audio.ui.FoldmanPlayerSurface
+import com.aurora.audio.ui.FoldmanDeckState
 import com.aurora.audio.metadata.ReplayGainMode
 import com.aurora.audio.metadata.LrcLyricsParser
 import com.aurora.audio.metadata.TtmlLyricsParser
@@ -1107,13 +1108,16 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                 ) {
                     Spacer(Modifier.weight(1f))
                     FoldmanPlayerSurface(
-                        title = if (hasPermission) "No track selected" else "Music access needed",
-                        artist = "Open your library to begin",
-                        album = "LOCAL MUSIC LIBRARY",
+                        state = FoldmanDeckState(
+                            title = if (hasPermission) "No track selected" else "Music access needed",
+                            artist = "Open your library to begin",
+                            album = "LOCAL MUSIC LIBRARY",
+                            durationMs = 0L, positionMs = 0L, isPlaying = false, isReady = false,
+                            isEnded = false, hasPrevious = false, hasNext = false, artworkUri = null
+                        ),
                         artwork = null,
-                        isPlaying = false,
-                        hasTrack = false,
                         accent = activePalette.accent,
+                        hasTrack = false,
                         onStop = {},
                         onRewind = {},
                         onPlayPause = {},
