@@ -1,3 +1,21 @@
+fn collect_assets(root: &std::path::Path, dir: &str, paths: &mut Vec<String>) {
+    let current = root.join(dir);
+    let Ok(entries) = std::fs::read_dir(current) else {
+        return;
+    };
+    let mut entries: Vec<_> = entries.flatten().collect();
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
+        let path = entry.path();
+        let relative = format!("{dir}/{}", entry.file_name().to_string_lossy());
+        if path.is_dir() {
+            collect_assets(root, &relative, paths);
+        } else if path.is_file() {
+            paths.push(relative);
+        }
+    }
+}
+
 fn main() {
     let target = std::env::var("TARGET").unwrap_or_default();
     if target.contains("windows") {
@@ -23,34 +41,25 @@ fn main() {
             .success());
         println!("cargo:rustc-link-arg-bin=wm-native={}", resource.display());
     }
-    if std::env::var("TARGET")
-        .unwrap_or_default()
-        .ends_with("windows-gnu")
-    {
+    if target.ends_with("windows-gnu") {
         println!("cargo:rustc-cdylib-link-arg=-Wl,--exclude-all-symbols");
     }
-    use std::{fs, path::PathBuf};
+    use std::path::PathBuf;
     println!("cargo:rerun-if-changed=assets");
     println!("cargo:rerun-if-changed=assets-android");
-    let mut paths = vec![];
+    let root = PathBuf::from("assets");
     let dirs: &[&str] = if target.contains("android") {
         // Android APK excludes bundled demo tracks/art (and SST fonts are statically embedded).
         &["ui", "devices"]
     } else {
         &["art", "demo", "ui", "fonts", "devices"]
     };
+    let mut paths = Vec::new();
     for dir in dirs {
-        let dir_path = PathBuf::from("assets").join(dir);
-        if let Ok(entries) = fs::read_dir(dir_path) {
-            for item in entries.flatten() {
-                paths.push(format!(
-                    "{dir}/{}",
-                    item.file_name().to_string_lossy()
-                ));
-            }
-        }
+        collect_assets(&root, dir, &mut paths);
     }
-    fs::write(
+    paths.sort();
+    std::fs::write(
         PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("assets.rs"),
         format!("{paths:?}"),
     )
