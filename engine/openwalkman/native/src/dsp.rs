@@ -190,4 +190,30 @@ mod tests {
         let mut c=[BiquadCoeffs::default();FILTERS]; dsp.snapshot(&mut c);
         assert!(c[14].b0.is_finite()); assert!((c[14].b0-1.0).abs()>1e-4);
     }
+
+    #[test] fn preamp_and_output_gain_are_combined_in_control_snapshot() {
+        let dsp=DspShared::new();
+        dsp.publish(48000,true,false,false,false,6.0,3.0,&[0.0;31],0.0,0.0,&[0.0;20],false,1,false,0);
+        let mut c=[BiquadCoeffs::default();FILTERS];
+        let (_,gain,_,_,_,_,_)=dsp.snapshot(&mut c);
+        assert!((gain-10.0f32.powf(9.0/20.0)).abs()<1e-5);
+    }
+
+    #[test] fn phase_and_all_vinyl_modes_produce_only_finite_samples() {
+        let mut sound=WalkmanSound::new(48000,2);
+        let k=(std::f32::consts::PI*64.0/48000.0).tan();
+        sound.configure((1.0-k)/(1.0+k),1,0,1.0-(-2.0*std::f32::consts::PI*130.0/48000.0).exp(),1.0-(-2.0*std::f32::consts::PI*38.0/48000.0).exp());
+        for i in 0..4000 {
+            let sample=(i as f32*0.037).sin()*0.5;
+            assert!(sound.process(sample, i&1, 1|16).is_finite());
+        }
+        for mode in 0..4 {
+            sound.configure((1.0-k)/(1.0+k),2,mode,0.01,0.005);
+            for i in 0..4000 {
+                let sample=(i as f32*0.019).sin()*0.4;
+                assert!(sound.process(sample, i&1, 1|32).is_finite());
+            }
+        }
+        for _ in 0..1000 { assert!(sound.process(0.0,0,1).is_finite()); }
+    }
 }
