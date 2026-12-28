@@ -109,7 +109,7 @@ permissions = [
 ]
 missing = [name for name in permissions if f'android:name="{name}"' not in s]
 if missing:
-    block = "".join(f'    <uses-permission android:name="{name}" />\\n' for name in missing)
+    block = "".join(f'    <uses-permission android:name="{name}" />\n' for name in missing)
     s = s.replace("    <application", block + "    <application", 1)
 
 s = s.replace('android:theme="@android:style/Theme.Material.Light.NoActionBar"',
