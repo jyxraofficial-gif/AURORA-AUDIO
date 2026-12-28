@@ -34,6 +34,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -1034,6 +1035,54 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
             "sound" -> { showPlayer = true; showAudioStudio = true; showDiagnostics = false; showQueue = false }
         }
     }
+
+    val foldmanGestureModifier = Modifier.pointerInput(currentIndex, playbackQueue.size) {
+        var dragX = 0f
+        var dragY = 0f
+        detectDragGestures(
+            onDragEnd = {
+                val horizontal = kotlin.math.abs(dragX) > kotlin.math.abs(dragY)
+                when {
+                    horizontal && dragX < -56f -> {
+                        showPlayer = true
+                        showQueue = true
+                        showAudioStudio = false
+                    }
+                    horizontal && dragX > 56f -> {
+                        libraryTab = "Favourites"
+                        selectedLibraryGroup = null
+                        searchQuery = ""
+                        showPlayer = false
+                        returnToPlayerOnBack = true
+                        showQueue = false
+                        showAudioStudio = false
+                    }
+                    !horizontal && dragY < -56f -> {
+                        showPlayer = false
+                        returnToPlayerOnBack = true
+                        showQueue = false
+                        showAudioStudio = false
+                    }
+                    !horizontal && dragY > 56f -> {
+                        showPlayer = true
+                        showAudioStudio = true
+                        showDiagnostics = false
+                        showQueue = false
+                    }
+                }
+                dragX = 0f
+                dragY = 0f
+            },
+            onDragCancel = {
+                dragX = 0f
+                dragY = 0f
+            }
+        ) { change, amount ->
+            change.consume()
+            dragX += amount.x
+            dragY += amount.y
+        }
+    }
     var audioTechnicalInfo by remember(currentSong?.uri) { mutableStateOf<String?>(null) }
     LaunchedEffect(currentSong?.uri) {
         audioTechnicalInfo = currentSong?.uri?.let { source ->
@@ -1544,6 +1593,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                         }
                     } else {
                         com.aurora.audio.ui.FoldmanPlayerSurface(
+                            modifier = foldmanGestureModifier,
                             title = currentSong.title,
                             artist = currentSong.artist,
                             album = currentSong.album,
