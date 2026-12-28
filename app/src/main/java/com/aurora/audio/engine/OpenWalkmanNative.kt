@@ -46,7 +46,7 @@ class OpenWalkmanNative private constructor(private var handle: Long) : Closeabl
                 OpenWalkmanNative(handle)
             } catch (error: UnsatisfiedLinkError) {
                 // JNI did not enter nativeOpen, so ownership of the detached fd never transferred.
-                runCatching { android.system.Os.close(detachedFd) }
+                runCatching { ParcelFileDescriptor.adoptFd(detachedFd).close() }
                 throw error
             } catch (error: Throwable) {
                 // Once nativeOpen has entered Rust, File::from_raw_fd owns and closes the fd.
