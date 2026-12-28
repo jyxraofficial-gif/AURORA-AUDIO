@@ -1,300 +1,0 @@
-=== Velora build run: 2026-12-28T03:19:14+00:00 ===
-Expected branch: work/velora-walkman-engine-foldman-ui
-WARNING: The SDK Manager CLI tool (sdkmanager) is deprecated. Use Android CLI instead.
-The 'android' binary can also be found in the cmdline-tools directory, and 'android sdk' is the replacement for 'sdkmanager'.
-To learn more about the Android CLI and how to use it, see the documentation (https://d.android.com/tools/agents/android-cli)
-
-Loading local repository...                                                     [=========                              ] 25% Loading local repository...       [=========                              ] 25% Fetch remote repository...        [==========                             ] 26% Fetch remote repository...        [============                           ] 31% Fetch remote repository...        [============                           ] 32% Fetch remote repository...        [=============                          ] 33% Fetch remote repository...        [=============                          ] 35% Fetch remote repository...        [==============                         ] 36% Fetch remote repository...        [==============                         ] 37% Fetch remote repository...        [===============                        ] 38% Fetch remote repository...        [===============                        ] 39% Fetch remote repository...        [================                       ] 40% Fetch remote repository...        [================                       ] 41% Fetch remote repository...        [================                       ] 42% Fetch remote repository...        [=================                      ] 44% Fetch remote repository...        [=================                      ] 45% Fetch remote repository...        [==================                     ] 46% Fetch remote repository...        [==================                     ] 47% Fetch remote repository...        [===================                    ] 48% Fetch remote repository...        [===================                    ] 49% Fetch remote repository...        [====================                   ] 50% Fetch remote repository...        [====================                   ] 51% Fetch remote repository...        [====================                   ] 53% Fetch remote repository...        [=====================                  ] 54% Fetch remote repository...        [=====================                  ] 55% Fetch remote repository...        [======================                 ] 56% Fetch remote repository...        [======================                 ] 57% Fetch remote repository...        [=======================                ] 58% Fetch remote repository...        [=======================                ] 59% Fetch remote repository...        [========================               ] 60% Fetch remote repository...        [========================               ] 61% Fetch remote repository...        [=========================              ] 63% Fetch remote repository...        [=========================              ] 64% Fetch remote repository...        [=========================              ] 65% Fetch remote repository...        [==========================             ] 66% Fetch remote repository...        [==========================             ] 67% Fetch remote repository...        [===========================            ] 68% Fetch remote repository...        [===========================            ] 69% Fetch remote repository...        [============================           ] 70% Fetch remote repository...        [============================           ] 72% Fetch remote repository...        [=============================          ] 73% Fetch remote repository...        [=============================          ] 74% Fetch remote repository...        [=============================          ] 75% Fetch remote repository...        [=============================          ] 75% Computing updates...              [=======================================] 100% Computing updates...             
-All SDK package licenses accepted.
-
-WARNING: The SDK Manager CLI tool (sdkmanager) is deprecated. Use Android CLI instead.
-The 'android' binary can also be found in the cmdline-tools directory, and 'android sdk' is the replacement for 'sdkmanager'.
-To learn more about the Android CLI and how to use it, see the documentation (https://d.android.com/tools/agents/android-cli)
-
-Loading package information...                                                  Loading local repository...                                                     [                                       ] 3% Loading local repository...        [                                       ] 3% Fetch remote repository...         [=                                      ] 3% Fetch remote repository...         [=                                      ] 4% Fetch remote repository...         [=                                      ] 5% Fetch remote repository...         [==                                     ] 5% Fetch remote repository...         [==                                     ] 6% Fetch remote repository...         [==                                     ] 7% Fetch remote repository...         [==                                     ] 7% Computing updates...               [===                                    ] 8% Computing updates...               [===                                    ] 10% Computing updates...              [=======================================] 100% Computing updates...             
-
-info: component rust-std for target aarch64-linux-android is up to date
-info: component rust-std for target armv7-linux-androideabi is up to date
-info: component rust-std for target x86_64-linux-android is up to date
-=== Environment ===
-openjdk version "17.0.21.1" 2026-11-17
-OpenJDK Runtime Environment (build 17.0.21.1+2-1-24.04.1-Ubuntu)
-OpenJDK 64-Bit Server VM (build 17.0.21.1+2-1-24.04.1-Ubuntu, mixed mode, sharing)
-cargo 1.101.0 (6b5fa4792 2026-12-16)
-cargo-ndk 4.1.2
-WARNING: The SDK Manager CLI tool (sdkmanager) is deprecated. Use Android CLI instead.
-The 'android' binary can also be found in the cmdline-tools directory, and 'android sdk' is the replacement for 'sdkmanager'.
-To learn more about the Android CLI and how to use it, see the documentation (https://d.android.com/tools/agents/android-cli)
-
-22.0
-
-=== Debug APK build ===
-To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.5.0/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
-Daemon will be stopped at the end of the build 
-Warning: SDK processing. This version only understands SDK XML versions up to 3 but an SDK XML file of version 4 was encountered. This can happen if you use versions of Android Studio and the command-line tools that were released at different times.
-
-> Task :app:buildOpenWalkmanNative FAILED
-error: cargo-ndk panicked! Generating report...
-error: end of panic report. Please report the above to: <https://github.com/bbqsrc/cargo-ndk/issues>
-location: /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/cargo-ndk-4.1.2/src/cli/mod.rs:523:40
-message: unknown package: 26
-args: ["/home/codespace/.cargo/bin/cargo-ndk", "ndk", "-t", "arm64-v8a", "-t", "armeabi-v7a", "-t", "x86_64", "-p", "26", "-o", "/workspaces/velora-walkman-work/app/src/main/jniLibs", "build", "--release"]
-pwd: /workspaces/velora-walkman-work/engine/openwalkman/native
-env:
-  ANDROID_HOME="/home/codespace/android-sdk"
-  ANDROID_SDK_ROOT="/home/codespace/android-sdk"
-  BROWSER="/vscode/bin/linux-x64/5333c1dd678257d8b3d71cbd683e0923ad2d3d0d/bin/helpers/browser.sh"
-  CARGO="/home/codespace/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo"
-  CARGO_HOME="/home/codespace/.cargo"
-  CLOUDENV_ENVIRONMENT_ID="743f03ca-4f5b-4584-9da2-0cec821a3c9b"
-  CODESPACES="true"
-  CODESPACE_NAME="upgraded-tribble-77jv9744g6rrcpw9"
-  CODESPACE_VSCODE_FOLDER="/workspaces/AURORA-AUDIO"
-  COLORTERM="truecolor"
-  CONDA_DIR="/opt/conda"
-  CONDA_SCRIPT="/opt/conda/etc/profile.d/conda.sh"
-  ContainerVersion="13"
-  DEBIAN_FLAVOR="bookworm"
-  DEBUGINFOD_URLS="https://debuginfod.ubuntu.com "
-  DOCKER_BUILDKIT="1"
-  DOTNET_ROOT="/usr/share/dotnet"
-  DOTNET_RUNNING_IN_CONTAINER="true"
-  DOTNET_SKIP_FIRST_TIME_EXPERIENCE="1"
-  DOTNET_USE_POLLING_FILE_WATCHER="true"
-  DYNAMIC_INSTALL_ROOT_DIR="/opt"
-  ENABLE_DYNAMIC_INSTALL="true"
-  FEATURE_SPARK_POST_COMMIT_CREATE_ITERATION="true"
-  GITHUB_API_URL="https://api.github.com"
-  GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN="app.github.dev"
-  GITHUB_CODESPACE_TOKEN="CYWA5KKKDKMZLFXEHIH66G3LGJ4OXANCNFSM4A2UF2RQ"
-  GITHUB_GRAPHQL_URL="https://api.github.com/graphql"
-  GITHUB_REPOSITORY="jyxraofficial-gif/AURORA-AUDIO"
-  GITHUB_SERVER_URL="https://github.com"
-  GITHUB_TOKEN="ghu_djCrZGswbpKM5V8jM6vS473nZYsxh61gKLbi"
-  GITHUB_USER="jyxraofficial-gif"
-  GIT_ASKPASS="/vscode/bin/linux-x64/5333c1dd678257d8b3d71cbd683e0923ad2d3d0d/extensions/git/dist/askpass.sh"
-  GIT_EDITOR="code --wait"
-  GOPATH="/go"
-  GOROOT="/usr/local/go"
-  GRADLE_HOME="/usr/local/sdkman/candidates/gradle/current"
-  HOME="/home/codespace"
-  HOSTNAME="codespaces-3eaa7a"
-  HUGO_DIR="/usr/local/hugo/bin"
-  HUGO_ROOT="/home/codespace/.hugo"
-  INTERNAL_VSCS_TARGET_URL="https://centralindia.online.visualstudio.com"
-  JAVA_HOME="/usr/lib/jvm/java-17-openjdk-amd64"
-  JAVA_ROOT="/home/codespace/java"
-  JUPYTERLAB_PATH="/home/codespace/.local/bin"
-  LANG="C.UTF-8"
-  LD_LIBRARY_PATH="/home/codespace/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib"
-  LESSCLOSE="/usr/bin/lesspipe %s %s"
-  LESSOPEN="| /usr/bin/lesspipe %s"
-  LS_COLORS="rs=0:di=01;34:ln=01;36:mh=00:pi=40;33:so=01;35:do=01;35:bd=40;33;01:cd=40;33;01:or=40;31;01:mi=00:su=37;41:sg=30;43:ca=00:tw=30;42:ow=34;42:st=37;44:ex=01;32:*.tar=01;31:*.tgz=01;31:*.arc=01;31:*.arj=01;31:*.taz=01;31:*.lha=01;31:*.lz4=01;31:*.lzh=01;31:*.lzma=01;31:*.tlz=01;31:*.txz=01;31:*.tzo=01;31:*.t7z=01;31:*.zip=01;31:*.z=01;31:*.dz=01;31:*.gz=01;31:*.lrz=01;31:*.lz=01;31:*.lzo=01;31:*.xz=01;31:*.zst=01;31:*.tzst=01;31:*.bz2=01;31:*.bz=01;31:*.tbz=01;31:*.tbz2=01;31:*.tz=01;31:*.deb=01;31:*.rpm=01;31:*.jar=01;31:*.war=01;31:*.ear=01;31:*.sar=01;31:*.rar=01;31:*.alz=01;31:*.ace=01;31:*.zoo=01;31:*.cpio=01;31:*.7z=01;31:*.rz=01;31:*.cab=01;31:*.wim=01;31:*.swm=01;31:*.dwm=01;31:*.esd=01;31:*.avif=01;35:*.jpg=01;35:*.jpeg=01;35:*.mjpg=01;35:*.mjpeg=01;35:*.gif=01;35:*.bmp=01;35:*.pbm=01;35:*.pgm=01;35:*.ppm=01;35:*.tga=01;35:*.xbm=01;35:*.xpm=01;35:*.tif=01;35:*.tiff=01;35:*.png=01;35:*.svg=01;35:*.svgz=01;35:*.mng=01;35:*.pcx=01;35:*.mov=01;35:*.mpg=01;35:*.mpeg=01;35:*.m2v=01;35:*.mkv=01;35:*.webm=01;35:*.webp=01;35:*.ogm=01;35:*.mp4=01;35:*.m4v=01;35:*.mp4v=01;35:*.vob=01;35:*.qt=01;35:*.nuv=01;35:*.wmv=01;35:*.asf=01;35:*.rm=01;35:*.rmvb=01;35:*.flc=01;35:*.avi=01;35:*.fli=01;35:*.flv=01;35:*.gl=01;35:*.dl=01;35:*.xcf=01;35:*.xwd=01;35:*.yuv=01;35:*.cgm=01;35:*.emf=01;35:*.ogv=01;35:*.ogx=01;35:*.aac=00;36:*.au=00;36:*.flac=00;36:*.m4a=00;36:*.mid=00;36:*.midi=00;36:*.mka=00;36:*.mp3=00;36:*.mpc=00;36:*.ogg=00;36:*.ra=00;36:*.wav=00;36:*.oga=00;36:*.opus=00;36:*.spx=00;36:*.xspf=00;36:*~=00;90:*#=00;90:*.bak=00;90:*.crdownload=00;90:*.dpkg-dist=00;90:*.dpkg-new=00;90:*.dpkg-old=00;90:*.dpkg-tmp=00;90:*.old=00;90:*.orig=00;90:*.part=00;90:*.rej=00;90:*.rpmnew=00;90:*.rpmorig=00;90:*.rpmsave=00;90:*.swp=00;90:*.tmp=00;90:*.ucf-dist=00;90:*.ucf-new=00;90:*.ucf-old=00;90:"
-  MANPATH="/usr/local/share/nvm/versions/node/v24.22.2/share/man:"
-  MAVEN_HOME="/usr/local/sdkman/candidates/maven/current"
-  MAVEN_ROOT="/home/codespace/.maven"
-  NODE_ROOT="/home/codespace/nvm"
-  NPM_GLOBAL="/home/codespace/.npm-global"
-  NUGET_XMLDOC_MODE="skip"
-  NVM_BIN="/usr/local/share/nvm/versions/node/v24.22.2/bin"
-  NVM_CD_FLAGS=""
-  NVM_DIR="/usr/local/share/nvm"
-  NVM_INC="/usr/local/share/nvm/versions/node/v24.22.2/include/node"
-  NVM_SYMLINK_CURRENT="true"
-  OLDPWD="/workspaces/velora-walkman-work"
-  ORYX_DIR="/usr/local/oryx"
-  ORYX_ENV_TYPE="vsonline-present"
-  ORYX_PREFER_USER_INSTALLED_SDKS="true"
-  ORYX_SDK_STORAGE_BASE_URL="https://oryx-cdn.microsoft.io"
-  PATH="/home/codespace/android-sdk/cmdline-tools/latest/bin:/home/codespace/android-sdk/platform-tools:/home/codespace/android-sdk/build-tools/36.0.0:/home/codespace/.cargo/bin:/usr/lib/jvm/java-17-openjdk-amd64/bin:/home/codespace/android-sdk/cmdline-tools/latest/bin:/home/codespace/android-sdk/platform-tools:/vscode/bin/linux-x64/5333c1dd678257d8b3d71cbd683e0923ad2d3d0d/bin/remote-cli:/home/codespace/.local/bin:/usr/local/rubies/current/bin:/home/codespace/.dotnet:/home/codespace/nvm/current/bin:/home/codespace/.php/current/bin:/home/codespace/.python/current/bin:/home/codespace/java/current/bin:/home/codespace/.ruby/current/bin:/home/codespace/.local/bin:/usr/local/python/current/bin:/usr/local/py-utils/bin:/usr/local/jupyter:/usr/local/oryx:/usr/local/go/bin:/go/bin:/usr/local/sdkman/bin:/usr/local/sdkman/candidates/java/current/bin:/usr/local/sdkman/candidates/gradle/current/bin:/usr/local/sdkman/candidates/maven/current/bin:/usr/local/sdkman/candidates/ant/current/bin:/usr/local/share/rbenv/shims:/usr/local/share/rbenv/bin:/usr/local/rubies/current/bin:/usr/local/php/current/bin:/opt/conda/bin:/usr/local/share/nvm/versions/node/v24.22.2/bin:/usr/local/hugo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/share/dotnet:/home/codespace/.dotnet/tools"
-  PHP_PATH="/usr/local/php/current"
-  PHP_ROOT="/home/codespace/.php"
-  PIPX_BIN_DIR="/usr/local/py-utils/bin"
-  PIPX_HOME="/usr/local/py-utils"
-  PROMPT_DIRTRIM="4"
-  PWD="/workspaces/velora-walkman-work"
-  PYTHONIOENCODING="UTF-8"
-  PYTHON_PATH="/usr/local/python/current"
-  PYTHON_ROOT="/home/codespace/.python"
-  RAILS_DEVELOPMENT_HOSTS=".githubpreview.dev,.preview.app.github.dev,.app.github.dev"
-  RBENV_ROOT="/usr/local/share/rbenv"
-  RUBY_HOME="/usr/local/rubies/current"
-  RUBY_ROOT="/home/codespace/.ruby"
-  RUSTUP_HOME="/home/codespace/.rustup"
-  RUSTUP_TOOLCHAIN="stable-x86_64-unknown-linux-gnu"
-  RUSTUP_TOOLCHAIN_SOURCE="default"
-  RUST_RECURSION_COUNT="1"
-  SDKMAN_BROKER_API="https://broker.sdkman.io"
-  SDKMAN_CANDIDATES_API="https://api.sdkman.io/2"
-  SDKMAN_CANDIDATES_DIR="/usr/local/sdkman/candidates"
-  SDKMAN_DIR="/usr/local/sdkman"
-  SDKMAN_PLATFORM="linuxx64"
-  SHELL="/bin/bash"
-  SHELL_LOGGED_IN="true"
-  SHLVL="3"
-  SSL_CERT_DIR="/usr/lib/ssl/certs"
-  SSL_CERT_FILE="/usr/lib/ssl/cert.pem"
-  TERM="xterm-256color"
-  TERM_PROGRAM="vscode"
-  TERM_PROGRAM_VERSION="1.151.1"
-  USER="codespace"
-  VELORA_BRIDGE_TOKEN="1a23b68c5ee2505eebed332dc6231d45ec7b3b56dacfed7219466dea7bfac897"
-  VSCODE_GIT_ASKPASS_EXTRA_ARGS=""
-  VSCODE_GIT_ASKPASS_MAIN="/vscode/bin/linux-x64/5333c1dd678257d8b3d71cbd683e0923ad2d3d0d/extensions/git/dist/askpass-main.js"
-  VSCODE_GIT_ASKPASS_NODE="/vscode/bin/linux-x64/5333c1dd678257d8b3d71cbd683e0923ad2d3d0d/node"
-  VSCODE_GIT_IPC_HANDLE="/tmp/vscode-git-628ba4e492.sock"
-  VSCODE_IPC_HOOK_CLI="/tmp/vscode-ipc-9bee60ff-e0dd-466d-9a23-9ae42972c4c3.sock"
-  VSCODE_PYTHON_AUTOACTIVATE_GUARD="1"
-  _="./gradlew"
-
-FAILURE: Build failed with an exception.
-
-* What went wrong:
-Execution failed for task ':app:buildOpenWalkmanNative' (registered in build file 'app/build.gradle.kts').
-> Process 'command 'cargo'' finished with non-zero exit value 101
-
-* Try:
-> Run with --stacktrace option to get the stack trace.
-> Run with --info or --debug option to get more log output.
-> Run with --scan to get full insights from a Build Scan (powered by Develocity).
-> Get more help at https://help.gradle.org.
-
-BUILD FAILED in 24s
-1 actionable task: 1 executed
-ASSEMBLE_DEBUG_EXIT=1
-=== Unit tests ===
-To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.5.0/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
-Daemon will be stopped at the end of the build 
-Warning: SDK processing. This version only understands SDK XML versions up to 3 but an SDK XML file of version 4 was encountered. This can happen if you use versions of Android Studio and the command-line tools that were released at different times.
-
-> Task :app:buildOpenWalkmanNative FAILED
-error: cargo-ndk panicked! Generating report...
-location: /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/cargo-ndk-4.1.2/src/cli/mod.rs:523:40
-message: unknown package: 26
-args: ["/home/codespace/.cargo/bin/cargo-ndk", "ndk", "-t", "arm64-v8a", "-t", "armeabi-v7a", "-t", "x86_64", "-p", "26", "-o", "/workspaces/velora-walkman-work/app/src/main/jniLibs", "build", "--release"]
-pwd: /workspaces/velora-walkman-work/engine/openwalkman/native
-env:
-  ANDROID_HOME="/home/codespace/android-sdk"
-  ANDROID_SDK_ROOT="/home/codespace/android-sdk"
-  BROWSER="/vscode/bin/linux-x64/5333c1dd678257d8b3d71cbd683e0923ad2d3d0d/bin/helpers/browser.sh"
-error: end of panic report. Please report the above to: <https://github.com/bbqsrc/cargo-ndk/issues>
-  CARGO="/home/codespace/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo"
-  CARGO_HOME="/home/codespace/.cargo"
-  CLOUDENV_ENVIRONMENT_ID="743f03ca-4f5b-4584-9da2-0cec821a3c9b"
-  CODESPACES="true"
-  CODESPACE_NAME="upgraded-tribble-77jv9744g6rrcpw9"
-  CODESPACE_VSCODE_FOLDER="/workspaces/AURORA-AUDIO"
-  COLORTERM="truecolor"
-  CONDA_DIR="/opt/conda"
-  CONDA_SCRIPT="/opt/conda/etc/profile.d/conda.sh"
-  ContainerVersion="13"
-  DEBIAN_FLAVOR="bookworm"
-  DEBUGINFOD_URLS="https://debuginfod.ubuntu.com "
-  DOCKER_BUILDKIT="1"
-  DOTNET_ROOT="/usr/share/dotnet"
-  DOTNET_RUNNING_IN_CONTAINER="true"
-  DOTNET_SKIP_FIRST_TIME_EXPERIENCE="1"
-  DOTNET_USE_POLLING_FILE_WATCHER="true"
-  DYNAMIC_INSTALL_ROOT_DIR="/opt"
-  ENABLE_DYNAMIC_INSTALL="true"
-  FEATURE_SPARK_POST_COMMIT_CREATE_ITERATION="true"
-  GITHUB_API_URL="https://api.github.com"
-  GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN="app.github.dev"
-  GITHUB_CODESPACE_TOKEN="CYWA5KKKDKMZLFXEHIH66G3LGJ4OXANCNFSM4A2UF2RQ"
-  GITHUB_GRAPHQL_URL="https://api.github.com/graphql"
-  GITHUB_REPOSITORY="jyxraofficial-gif/AURORA-AUDIO"
-  GITHUB_SERVER_URL="https://github.com"
-  GITHUB_TOKEN="ghu_djCrZGswbpKM5V8jM6vS473nZYsxh61gKLbi"
-  GITHUB_USER="jyxraofficial-gif"
-  GIT_ASKPASS="/vscode/bin/linux-x64/5333c1dd678257d8b3d71cbd683e0923ad2d3d0d/extensions/git/dist/askpass.sh"
-  GIT_EDITOR="code --wait"
-  GOPATH="/go"
-  GOROOT="/usr/local/go"
-  GRADLE_HOME="/usr/local/sdkman/candidates/gradle/current"
-  HOME="/home/codespace"
-  HOSTNAME="codespaces-3eaa7a"
-  HUGO_DIR="/usr/local/hugo/bin"
-  HUGO_ROOT="/home/codespace/.hugo"
-  INTERNAL_VSCS_TARGET_URL="https://centralindia.online.visualstudio.com"
-  JAVA_HOME="/usr/lib/jvm/java-17-openjdk-amd64"
-  JAVA_ROOT="/home/codespace/java"
-  JUPYTERLAB_PATH="/home/codespace/.local/bin"
-  LANG="C.UTF-8"
-  LD_LIBRARY_PATH="/home/codespace/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib"
-  LESSCLOSE="/usr/bin/lesspipe %s %s"
-  LESSOPEN="| /usr/bin/lesspipe %s"
-  LS_COLORS="rs=0:di=01;34:ln=01;36:mh=00:pi=40;33:so=01;35:do=01;35:bd=40;33;01:cd=40;33;01:or=40;31;01:mi=00:su=37;41:sg=30;43:ca=00:tw=30;42:ow=34;42:st=37;44:ex=01;32:*.tar=01;31:*.tgz=01;31:*.arc=01;31:*.arj=01;31:*.taz=01;31:*.lha=01;31:*.lz4=01;31:*.lzh=01;31:*.lzma=01;31:*.tlz=01;31:*.txz=01;31:*.tzo=01;31:*.t7z=01;31:*.zip=01;31:*.z=01;31:*.dz=01;31:*.gz=01;31:*.lrz=01;31:*.lz=01;31:*.lzo=01;31:*.xz=01;31:*.zst=01;31:*.tzst=01;31:*.bz2=01;31:*.bz=01;31:*.tbz=01;31:*.tbz2=01;31:*.tz=01;31:*.deb=01;31:*.rpm=01;31:*.jar=01;31:*.war=01;31:*.ear=01;31:*.sar=01;31:*.rar=01;31:*.alz=01;31:*.ace=01;31:*.zoo=01;31:*.cpio=01;31:*.7z=01;31:*.rz=01;31:*.cab=01;31:*.wim=01;31:*.swm=01;31:*.dwm=01;31:*.esd=01;31:*.avif=01;35:*.jpg=01;35:*.jpeg=01;35:*.mjpg=01;35:*.mjpeg=01;35:*.gif=01;35:*.bmp=01;35:*.pbm=01;35:*.pgm=01;35:*.ppm=01;35:*.tga=01;35:*.xbm=01;35:*.xpm=01;35:*.tif=01;35:*.tiff=01;35:*.png=01;35:*.svg=01;35:*.svgz=01;35:*.mng=01;35:*.pcx=01;35:*.mov=01;35:*.mpg=01;35:*.mpeg=01;35:*.m2v=01;35:*.mkv=01;35:*.webm=01;35:*.webp=01;35:*.ogm=01;35:*.mp4=01;35:*.m4v=01;35:*.mp4v=01;35:*.vob=01;35:*.qt=01;35:*.nuv=01;35:*.wmv=01;35:*.asf=01;35:*.rm=01;35:*.rmvb=01;35:*.flc=01;35:*.avi=01;35:*.fli=01;35:*.flv=01;35:*.gl=01;35:*.dl=01;35:*.xcf=01;35:*.xwd=01;35:*.yuv=01;35:*.cgm=01;35:*.emf=01;35:*.ogv=01;35:*.ogx=01;35:*.aac=00;36:*.au=00;36:*.flac=00;36:*.m4a=00;36:*.mid=00;36:*.midi=00;36:*.mka=00;36:*.mp3=00;36:*.mpc=00;36:*.ogg=00;36:*.ra=00;36:*.wav=00;36:*.oga=00;36:*.opus=00;36:*.spx=00;36:*.xspf=00;36:*~=00;90:*#=00;90:*.bak=00;90:*.crdownload=00;90:*.dpkg-dist=00;90:*.dpkg-new=00;90:*.dpkg-old=00;90:*.dpkg-tmp=00;90:*.old=00;90:*.orig=00;90:*.part=00;90:*.rej=00;90:*.rpmnew=00;90:*.rpmorig=00;90:*.rpmsave=00;90:*.swp=00;90:*.tmp=00;90:*.ucf-dist=00;90:*.ucf-new=00;90:*.ucf-old=00;90:"
-  MANPATH="/usr/local/share/nvm/versions/node/v24.22.2/share/man:"
-  MAVEN_HOME="/usr/local/sdkman/candidates/maven/current"
-  MAVEN_ROOT="/home/codespace/.maven"
-  NODE_ROOT="/home/codespace/nvm"
-  NPM_GLOBAL="/home/codespace/.npm-global"
-  NUGET_XMLDOC_MODE="skip"
-  NVM_BIN="/usr/local/share/nvm/versions/node/v24.22.2/bin"
-  NVM_CD_FLAGS=""
-  NVM_DIR="/usr/local/share/nvm"
-  NVM_INC="/usr/local/share/nvm/versions/node/v24.22.2/include/node"
-  NVM_SYMLINK_CURRENT="true"
-  OLDPWD="/workspaces/velora-walkman-work"
-  ORYX_DIR="/usr/local/oryx"
-  ORYX_ENV_TYPE="vsonline-present"
-  ORYX_PREFER_USER_INSTALLED_SDKS="true"
-  ORYX_SDK_STORAGE_BASE_URL="https://oryx-cdn.microsoft.io"
-  PATH="/home/codespace/android-sdk/cmdline-tools/latest/bin:/home/codespace/android-sdk/platform-tools:/home/codespace/android-sdk/build-tools/36.0.0:/home/codespace/.cargo/bin:/usr/lib/jvm/java-17-openjdk-amd64/bin:/home/codespace/android-sdk/cmdline-tools/latest/bin:/home/codespace/android-sdk/platform-tools:/vscode/bin/linux-x64/5333c1dd678257d8b3d71cbd683e0923ad2d3d0d/bin/remote-cli:/home/codespace/.local/bin:/usr/local/rubies/current/bin:/home/codespace/.dotnet:/home/codespace/nvm/current/bin:/home/codespace/.php/current/bin:/home/codespace/.python/current/bin:/home/codespace/java/current/bin:/home/codespace/.ruby/current/bin:/home/codespace/.local/bin:/usr/local/python/current/bin:/usr/local/py-utils/bin:/usr/local/jupyter:/usr/local/oryx:/usr/local/go/bin:/go/bin:/usr/local/sdkman/bin:/usr/local/sdkman/candidates/java/current/bin:/usr/local/sdkman/candidates/gradle/current/bin:/usr/local/sdkman/candidates/maven/current/bin:/usr/local/sdkman/candidates/ant/current/bin:/usr/local/share/rbenv/shims:/usr/local/share/rbenv/bin:/usr/local/rubies/current/bin:/usr/local/php/current/bin:/opt/conda/bin:/usr/local/share/nvm/versions/node/v24.22.2/bin:/usr/local/hugo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/share/dotnet:/home/codespace/.dotnet/tools"
-  PHP_PATH="/usr/local/php/current"
-  PHP_ROOT="/home/codespace/.php"
-  PIPX_BIN_DIR="/usr/local/py-utils/bin"
-  PIPX_HOME="/usr/local/py-utils"
-  PROMPT_DIRTRIM="4"
-  PWD="/workspaces/velora-walkman-work"
-  PYTHONIOENCODING="UTF-8"
-  PYTHON_PATH="/usr/local/python/current"
-  PYTHON_ROOT="/home/codespace/.python"
-  RAILS_DEVELOPMENT_HOSTS=".githubpreview.dev,.preview.app.github.dev,.app.github.dev"
-  RBENV_ROOT="/usr/local/share/rbenv"
-  RUBY_HOME="/usr/local/rubies/current"
-  RUBY_ROOT="/home/codespace/.ruby"
-  RUSTUP_HOME="/home/codespace/.rustup"
-  RUSTUP_TOOLCHAIN="stable-x86_64-unknown-linux-gnu"
-  RUSTUP_TOOLCHAIN_SOURCE="default"
-  RUST_RECURSION_COUNT="1"
-  SDKMAN_BROKER_API="https://broker.sdkman.io"
-  SDKMAN_CANDIDATES_API="https://api.sdkman.io/2"
-  SDKMAN_CANDIDATES_DIR="/usr/local/sdkman/candidates"
-  SDKMAN_DIR="/usr/local/sdkman"
-  SDKMAN_PLATFORM="linuxx64"
-  SHELL="/bin/bash"
-  SHELL_LOGGED_IN="true"
-  SHLVL="3"
-  SSL_CERT_DIR="/usr/lib/ssl/certs"
-  SSL_CERT_FILE="/usr/lib/ssl/cert.pem"
-  TERM="xterm-256color"
-  TERM_PROGRAM="vscode"
-  TERM_PROGRAM_VERSION="1.151.1"
-  USER="codespace"
-  VELORA_BRIDGE_TOKEN="1a23b68c5ee2505eebed332dc6231d45ec7b3b56dacfed7219466dea7bfac897"
-  VSCODE_GIT_ASKPASS_EXTRA_ARGS=""
-  VSCODE_GIT_ASKPASS_MAIN="/vscode/bin/linux-x64/5333c1dd678257d8b3d71cbd683e0923ad2d3d0d/extensions/git/dist/askpass-main.js"
-  VSCODE_GIT_ASKPASS_NODE="/vscode/bin/linux-x64/5333c1dd678257d8b3d71cbd683e0923ad2d3d0d/node"
-  VSCODE_GIT_IPC_HANDLE="/tmp/vscode-git-628ba4e492.sock"
-  VSCODE_IPC_HOOK_CLI="/tmp/vscode-ipc-9bee60ff-e0dd-466d-9a23-9ae42972c4c3.sock"
-  VSCODE_PYTHON_AUTOACTIVATE_GUARD="1"
-  _="./gradlew"
-
-FAILURE: Build failed with an exception.
-
-* What went wrong:
-Execution failed for task ':app:buildOpenWalkmanNative' (registered in build file 'app/build.gradle.kts').
-> Process 'command 'cargo'' finished with non-zero exit value 101
-
-* Try:
-> Run with --stacktrace option to get the stack trace.
-> Run with --info or --debug option to get more log output.
-> Run with --scan to get full insights from a Build Scan (powered by Develocity).
-> Get more help at https://help.gradle.org.
-
-BUILD FAILED in 14s
-1 actionable task: 1 executed
-UNIT_TEST_EXIT=1
-=== RESULT: FAIL (tools=0 build=1 tests=1) ===
-=== Git record ===
