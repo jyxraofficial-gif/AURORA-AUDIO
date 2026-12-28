@@ -1,9 +1,11 @@
 //! JNI bridge for the OpenWalkman decoder and Android AAudio output.
 mod android_audio;
 mod audio_ring;
+mod dsp;
 
 use android_audio::AndroidAudioStream;
-use jni::{objects::JClass, sys::{jboolean,jfloat,jint,jlong,jstring}, JNIEnv};
+use dsp::DspShared;
+use jni::{objects::{JClass,JFloatArray}, sys::{jboolean,jfloat,jint,jlong,jstring}, JNIEnv};
 use std::{
     collections::HashMap,
     fs::File,
@@ -24,6 +26,7 @@ struct Player {
     rate: u32,
     mix: Arc<AtomicU32>,
     metadata_json: String,
+    dsp: Arc<DspShared>,
 }
 static PLAYERS: OnceLock<Mutex<HashMap<jlong,Player>>> = OnceLock::new();
 static NEXT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(1);
@@ -63,7 +66,8 @@ pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeOpen
     let paused = Arc::new(AtomicBool::new(true));
     let volume = Arc::new(std::sync::atomic::AtomicU8::new(120));
     let mix = Arc::new(AtomicU32::new(1.0f32.to_bits()));
-    let audio = match AndroidAudioStream::open(rate,true,volume,Some(mix.clone()),None,paused.clone()) {
+    let dsp = Arc::new(DspShared::new());
+    let audio = match AndroidAudioStream::open(rate,true,volume,Some(mix.clone()),None,paused.clone(),dsp.clone()) {
         Ok(v)=>v, Err(e)=>{fail(&mut env,&e);return 0;}
     };
     if channels == 0 || channels > 2 { fail(&mut env,"Unsupported channel layout"); return 0; }
@@ -96,7 +100,7 @@ pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeOpen
     }).map_err(|e|e.to_string());
     let worker = match worker { Ok(v)=>v, Err(e)=>{fail(&mut env,&e);return 0;} };
     let handle = NEXT.fetch_add(1,Ordering::Relaxed) as jlong;
-    let player=Player{decoder,audio,stop,worker:Some(worker),ended,rate,mix,metadata_json};
+    let player=Player{decoder,audio,stop,worker:Some(worker),ended,rate,mix,metadata_json,dsp};
     if let Ok(mut map)=players().lock(){map.insert(handle,player);} else {fail(&mut env,"Player registry unavailable");return 0;}
     handle
 }
@@ -141,6 +145,37 @@ pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeSetG
             0
         }
         None => { fail(&mut env,"Unknown player handle"); -1 }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeSetDspConfig(
+    mut env: JNIEnv, _: JClass, h: jlong, enabled: jboolean, graphic: jboolean,
+    parametric: jboolean, limiter: jboolean, preamp: jfloat, output: jfloat,
+    low: jfloat, high: jfloat, bands: JFloatArray, peq: JFloatArray
+) -> jint {
+    let mut band_values = [0.0f32; 31];
+    let mut peq_values = [0.0f32; 20];
+    if env.get_array_length(&bands).unwrap_or(-1) != 31 || env.get_array_length(&peq).unwrap_or(-1) != 20 {
+        fail(&mut env, "Invalid native DSP parameter array length");
+        return -1;
+    }
+    if env.get_float_array_region(&bands, 0, &mut band_values).is_err()
+        || env.get_float_array_region(&peq, 0, &mut peq_values).is_err() {
+        fail(&mut env, "Unable to read native DSP parameters");
+        return -1;
+    }
+    let map = match players().lock() {
+        Ok(v) => v,
+        Err(_) => { fail(&mut env, "Player registry unavailable"); return -1; }
+    };
+    match map.get(&h) {
+        Some(p) => {
+            p.dsp.publish(p.rate, enabled != 0, graphic != 0, parametric != 0,
+                limiter != 0, preamp, output, &band_values, low, high, &peq_values);
+            0
+        }
+        None => { fail(&mut env, "Unknown player handle"); -1 }
     }
 }
 
