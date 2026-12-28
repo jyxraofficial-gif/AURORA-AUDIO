@@ -3,12 +3,12 @@ mod android_audio;
 mod audio_ring;
 
 use android_audio::AndroidAudioStream;
-use jni::{objects::{JClass, JString}, sys::{jboolean,jint,jlong,jstring}, JNIEnv};
+use jni::{objects::JClass, sys::{jboolean,jint,jlong,jstring}, JNIEnv};
 use std::{
     collections::HashMap,
     fs::File,
     os::fd::FromRawFd,
-    sync::{atomic::{AtomicBool,AtomicU8,Ordering},Arc,Mutex,OnceLock},
+    sync::{atomic::{AtomicBool,Ordering},Arc,Mutex,OnceLock},
     thread::{self,JoinHandle},
     time::Duration,
 };
@@ -31,7 +31,7 @@ fn fail(env: &mut JNIEnv, message: &str) { let _ = env.throw_new("java/lang/Ille
 pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeAbiVersion(_: JNIEnv, _: JClass) -> jint { 2 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeBackendName(mut env: JNIEnv, _: JClass) -> jstring {
+pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeBackendName(env: JNIEnv, _: JClass) -> jstring {
     env.new_string("OpenWalkman wm-player / Android AAudio").unwrap().into_raw()
 }
 
