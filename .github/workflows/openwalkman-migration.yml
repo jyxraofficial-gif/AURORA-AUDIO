@@ -153,14 +153,22 @@ jobs:
           api-level: 35
           arch: x86_64
           profile: pixel_2
+          cores: 2
+          ram-size: 2048M
+          heap-size: 512M
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-linux-hw-accel: true
           disable-animations: true
           script: |
             set -u
             mkdir -p emulator-diagnostics
+            adb devices -l > emulator-diagnostics/adb-devices-before.txt 2>&1 || true
             APK="$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)"
             test -n "$APK"
             adb wait-for-device
             adb shell getprop ro.build.fingerprint > emulator-diagnostics/device-fingerprint.txt
+            adb shell getprop > emulator-diagnostics/device-properties.txt 2>&1 || true
             adb logcat -c
             INSTALL_STATUS=0
             adb install -r "$APK" > emulator-diagnostics/install.txt 2>&1 || INSTALL_STATUS=$?
