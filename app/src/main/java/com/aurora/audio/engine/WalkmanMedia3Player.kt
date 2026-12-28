@@ -37,6 +37,14 @@ class WalkmanMedia3Player(
     private var released = false
     private var lastError: androidx.media3.common.PlaybackException? = null
     private var shuffleBag = mutableListOf<Int>()
+    private var replayGainMultiplier = 1f
+
+    fun setReplayGainMultiplier(multiplier: Float) {
+        replayGainMultiplier = if (multiplier.isFinite()) multiplier.coerceIn(0f, 16f) else 1f
+        native?.setGain(replayGainMultiplier)
+    }
+
+    fun currentMetadataJson(): String? = native?.metadataJson()
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -283,6 +291,7 @@ class WalkmanMedia3Player(
         playbackStateValue = Player.STATE_BUFFERING
         try {
             native = OpenWalkmanNative.open(resolver, uri)
+            native?.setGain(replayGainMultiplier)
             if (positionMs > 0L) native?.seekTo(positionMs)
             basePositionMs = positionMs.coerceAtLeast(0L)
             playbackStateValue = Player.STATE_READY
