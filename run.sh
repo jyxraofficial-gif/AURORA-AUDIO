@@ -12,7 +12,8 @@ TOOLS_STATUS=0
 # Remove environment-variable dump lines and redact common token formats before
 # either terminal display or log storage. Raw command output is never tee'd.
 exec > >(sed -E \
-  -e '/^[[:space:]]*[A-Z_][A-Z0-9_]*=.*/d' \
+  -e '/^[[:space:]]*(export[[:space:]]+)?[A-Z_][A-Z0-9_]*=.*/d' \
+  -e '/^[[:space:]]*declare[[:space:]]+-x[[:space:]]+[A-Z_][A-Z0-9_]*=.*/d' \
   -e 's/(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/[REDACTED]/g' \
   -e 's/(Bearer[[:space:]]+)[A-Za-z0-9._~+\/-]{20,}/\1[REDACTED]/Ig' \
   -e 's/((VELORA_BRIDGE_TOKEN|GITHUB_TOKEN|GH_TOKEN|TOKEN|SECRET|PASSWORD|API_KEY)[[:space:]]*[:=][[:space:]]*)[^[:space:],;]+/\1[REDACTED]/Ig' \
