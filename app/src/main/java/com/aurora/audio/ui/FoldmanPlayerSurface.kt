@@ -8,6 +8,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -256,14 +257,13 @@ private fun MechanicalKey(label: String, primary: Boolean, onClick: () -> Unit, 
     var down by remember { mutableStateOf(false) }
     val depth by androidx.compose.animation.core.animateFloatAsState(if (down || active) 1f else 0f, label = "key-depth")
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().height(48.dp).shadow(3.dp, RoundedCornerShape(5.dp))
+        Box(Modifier.fillMaxWidth().height(48.dp).clickable(onClick = onClick).shadow(3.dp, RoundedCornerShape(5.dp))
             .clip(RoundedCornerShape(5.dp))
             .background(Brush.verticalGradient(if (primary) listOf(Color(0xFFFFD28A), Color(0xFFB85C27)) else listOf(Color(0xFFE8E9E8), Color(0xFF85898C))))
             .border(1.dp, Color.White.copy(alpha=.45f), RoundedCornerShape(5.dp))
             .padding(top = (3.dp * (1f-depth))), contentAlignment = Alignment.Center) {
             Text(label, color = Color(0xFF191A1B), fontSize = 8.sp, fontWeight = FontWeight.Black, letterSpacing = .4.sp)
         }
-        androidx.compose.foundation.clickable(enabled = true, onClick = { down = true; onClick(); down = false })
         Text(if (active) "●" else " ", color = DeckOrange, fontSize = 6.sp)
     }
 }
