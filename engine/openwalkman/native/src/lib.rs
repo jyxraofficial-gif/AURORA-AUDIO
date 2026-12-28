@@ -189,6 +189,19 @@ pub extern "C" fn wm_main() {
 fn android_main(app: winit::platform::android::activity::AndroidApp) {
     use std::{ffi::CString, fs};
 
+    // NativeActivity enters android_main directly; run() is not called on Android.
+    // Install the same durable panic diagnostics here so startup panics are not silent.
+    let crash_dir = app.internal_data_path().unwrap_or_else(std::env::temp_dir);
+    let panic_log_dir = crash_dir.clone();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = fs::create_dir_all(&panic_log_dir);
+        let _ = fs::write(
+            panic_log_dir.join("crash.log"),
+            format!("{info}\\n{:?}\\n", std::backtrace::Backtrace::force_capture()),
+        );
+        eprintln!("OpenWalkman native panic: {info}");
+    }));
+
     struct ActivityGuard;
     impl Drop for ActivityGuard {
         fn drop(&mut self) {
@@ -202,7 +215,7 @@ fn android_main(app: winit::platform::android::activity::AndroidApp) {
     peripheral::set_activity(app.clone());
     android_bt::clear_insets_cache();
     let _activity_guard = ActivityGuard;
-    let root = app.internal_data_path().unwrap();
+    let root = crash_dir;
     let assets = root.join("assets");
     let _ = fs::remove_dir_all(assets.join("demo"));
     let _ = fs::remove_dir_all(assets.join("art"));
