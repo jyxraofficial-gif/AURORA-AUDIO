@@ -107,13 +107,13 @@ fun FoldmanPlayerSurface(
             withFrameNanos { }
         }
     }
-    BoxWithConstraints(modifier.fillMaxWidth()) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
         val wide = foldPosture == FoldPosture.UNFOLDED || (foldPosture == FoldPosture.UNKNOWN && maxWidth >= 840.dp)
         val half = foldPosture == FoldPosture.HALF_OPENED ||
             (foldPosture == FoldPosture.UNKNOWN && maxWidth in 600.dp..<840.dp)
         val shellRatio = when { wide -> 1.88f; half -> 1.48f; else -> 0.78f }
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+            Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp))
                 .background(DeckBg).padding(if (wide) 18.dp else 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
