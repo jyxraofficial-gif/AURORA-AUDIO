@@ -268,6 +268,8 @@ impl RenderKernel {
         dsp: Arc<DspShared>,
     ) -> Self {
         let rate = sample_rate.max(8_000) as f32;
+        let initial_gain = volume_level(volume.load(Ordering::Relaxed));
+        let initial_mix_gain = mix.as_ref().map_or(1.0, |g| f32::from_bits(g.load(Ordering::Relaxed)));
         Self {
             ring,
             count,
@@ -276,8 +278,8 @@ impl RenderKernel {
             paused,
             fade: fade_from.map(|(out, sec)| (out, (sec * sample_rate as f64).max(1.) as u64)),
             elapsed: 0,
-            gain: volume_level(volume.load(Ordering::Relaxed)),
-            mix_gain: mix.as_ref().map_or(1.0, |g| f32::from_bits(g.load(Ordering::Relaxed))),
+            gain: initial_gain,
+            mix_gain: initial_mix_gain,
             slew: (1. / (0.008 * rate)).min(1.),
             // Start from 0.0 for a pop-free 6 ms anti-click ramp on open / route hot-swap.
             pause_env: 0.0,
