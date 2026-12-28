@@ -1136,29 +1136,31 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                         .padding(bottom = 76.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(34.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "WALKMAN  ·  NOW PLAYING",
-                            color = activePalette.accent,
-                            style = MaterialTheme.typography.labelSmall,
-                            letterSpacing = 1.2.sp
-                        )
-                        Spacer(Modifier.weight(1f))
-                        TextButton(
-                            onClick = { lyricsPicker.launch(arrayOf("text/*", "application/xml", "application/ttml+xml")) },
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
-                        ) { Text("LYRICS", color = Color.White.copy(alpha = 0.82f)) }
-                        TextButton(
-                            onClick = { showQueue = true; showAudioStudio = false },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                        ) { Text("QUEUE", color = Color.White.copy(alpha = 0.82f)) }
-                        TextButton(
-                            onClick = { showAudioStudio = true; showQueue = false },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                        ) { Text("SOUND", color = Color.White.copy(alpha = 0.82f)) }
+                    if (showQueue || showAudioStudio) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(34.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "WALKMAN  ·  NOW PLAYING",
+                                color = activePalette.accent,
+                                style = MaterialTheme.typography.labelSmall,
+                                letterSpacing = 1.2.sp
+                            )
+                            Spacer(Modifier.weight(1f))
+                            TextButton(
+                                onClick = { lyricsPicker.launch(arrayOf("text/*", "application/xml", "application/ttml+xml")) },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                            ) { Text("LYRICS", color = Color.White.copy(alpha = 0.82f)) }
+                            TextButton(
+                                onClick = { showQueue = true; showAudioStudio = false },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) { Text("QUEUE", color = Color.White.copy(alpha = 0.82f)) }
+                            TextButton(
+                                onClick = { showAudioStudio = true; showQueue = false },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) { Text("SOUND", color = Color.White.copy(alpha = 0.82f)) }
+                        }
                     }
 
                     if (showQueue) {
@@ -1721,6 +1723,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             fontSize = 9.sp,
                             letterSpacing = 1.1.sp
                         )
+
                     }
                 }
             } else {
@@ -2273,7 +2276,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                     }
                 }
             }
-            if (currentSong != null || showPlayer) {
+            if ((currentSong != null || showPlayer) && (!showPlayer || showQueue || showAudioStudio)) {
                 WalkmanBottomNavigation(
                     destinations = listOf(
                         WalkmanDestination("player", "PLAYER", "◖"),
