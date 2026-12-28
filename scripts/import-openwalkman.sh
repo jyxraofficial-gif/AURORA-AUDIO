@@ -76,6 +76,105 @@ PY
 if [[ -d "$SOURCE_DIR/native/android/res" ]]; then
   cp -a "$SOURCE_DIR/native/android/res/." app/src/main/res/
 fi
+
+# The pinned upstream revision does not ship native/android/res. Keep the
+# media notification's referenced icons in the app resource namespace.
+mkdir -p app/src/main/res/drawable
+cat > "app/src/main/res/drawable/ic_notif_walkman.xml" <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M7,3h10a2,2 0,0 1 2,2v14a2,2 0,0 1 -2,2H7a2,2 0,0 1 -2,-2V5a2,2 0,0 1 2,-2z M8,6h8v8H8z M9,17h6v1H9z" />
+</vector>
+XML
+cat > "app/src/main/res/drawable/ic_notif_shuffle_on.xml" <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M17,3h4v4h-2V6h-1l-4,4-1.4-1.4L16.6,5H17z M3,6h3l12,12h3v-2h2v4h-6v-2h1L5.2,8H3z M17,15l1.4-1.4L21,16v-1h2v5h-5v-2h1z" />
+</vector>
+XML
+cat > "app/src/main/res/drawable/ic_notif_shuffle_off.xml" <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M3,6h3l12,12h3v-2h2v4h-6v-2h1L5.2,8H3z M17,3h4v4h-2V6h-1l-3,3-1.4-1.4L16.6,5H17z" />
+</vector>
+XML
+cat > "app/src/main/res/drawable/ic_notif_repeat_one.xml" <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M7,7h10V4l4,4-4,4V9H7v3L3,8l4-4z M17,17H7v3l-4-4 4-4v3h10v-3l4,4-4,4z M11,10h2v4h-2z" />
+</vector>
+XML
+cat > "app/src/main/res/drawable/ic_notif_repeat_all.xml" <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M7,7h10V4l4,4-4,4V9H7v3L3,8l4-4z M17,17H7v3l-4-4 4-4v3h10v-3l4,4-4,4z" />
+</vector>
+XML
+cat > "app/src/main/res/drawable/ic_notif_repeat_off.xml" <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M7,7h10V4l4,4-4,4V9H7v3L3,8l4-4z M4,15l5,5-1.4,1.4L2.6,16.4z" />
+</vector>
+XML
+cat > "app/src/main/res/drawable/ic_notif_prev.xml" <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M6,5h2v14H6z M19,6v12L9,12z" />
+</vector>
+XML
+cat > "app/src/main/res/drawable/ic_notif_pause.xml" <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M6,5h4v14H6z M14,5h4v14h-4z" />
+</vector>
+XML
+cat > "app/src/main/res/drawable/ic_notif_play.xml" <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M7,4v16l13-8z" />
+</vector>
+XML
+cat > "app/src/main/res/drawable/ic_notif_next.xml" <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M16,5h2v14h-2z M5,6v12l10-6z" />
+</vector>
+XML
+
+# Velora already registers its own standard/cassette widget providers and
+# layouts. Replace upstream widget classes with compatibility hooks so the
+# native media service cannot reference a second, absent resource namespace.
+cat > app/src/main/java/app/wm/nativeplayer/WmStandardWidget.java <<'JAVA'
+package app.wm.nativeplayer;
+
+import android.appwidget.AppWidgetProvider;
+import android.content.Context;
+
+/**
+ * Compatibility bridge. Velora's registered widget providers live in
+ * com.aurora.audio.widgets and own the actual RemoteViews/resources.
+ * OpenWalkman's native media service calls these hooks; keeping them as
+ * no-ops prevents duplicate, unregistered widget implementations.
+ */
+public final class WmStandardWidget extends AppWidgetProvider {
+    private WmStandardWidget() {}
+    public static void updateAll(Context context) {}
+    static void updateProgress(Context context) {}
+}
+JAVA
+cat > app/src/main/java/app/wm/nativeplayer/WmCassetteWidget.java <<'JAVA'
+package app.wm.nativeplayer;
+
+import android.appwidget.AppWidgetProvider;
+import android.content.Context;
+
+/** See WmStandardWidget: Velora's manifest-registered cassette provider is authoritative. */
+public final class WmCassetteWidget extends AppWidgetProvider {
+    private WmCassetteWidget() {}
+    public static void updateAll(Context context) {}
+}
+JAVA
+
 # Replace the existing Compose launcher with the upstream NativeActivity.
 python3 - <<'PY'
 from pathlib import Path
