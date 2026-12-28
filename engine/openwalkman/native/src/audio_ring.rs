@@ -303,11 +303,14 @@ impl RenderKernel {
         let generation = self.dsp.generation();
         if generation != self.dsp_generation {
             let (flags, gain, phase_a, phase_stages, vinyl_mode, lowpass, sub) = self.dsp.snapshot(&mut self.dsp_coeffs);
+            let was_enabled = self.dsp_flags & 1 != 0;
             self.dsp_flags = flags;
             self.dsp_gain = gain;
             self.sound.configure(phase_a, phase_stages, vinyl_mode, lowpass, sub);
             self.dsp_generation = generation;
-            self.dsp_states = [[BiquadState::default(); FILTERS]; 2];
+            if was_enabled != (flags & 1 != 0) {
+                self.dsp_states = [[BiquadState::default(); FILTERS]; 2];
+            }
         }
     }
 
