@@ -78,3 +78,12 @@ object FoldmanMedia3Actions {
         if (player.hasNextMediaItem()) player.seekToNextMediaItem()
     }
 }
+
+/** Optional stereo PCM level source. A missing source is deliberately silent, never fatal. */
+fun interface FoldmanAudioLevelSource {
+    fun levels(): Pair<Float, Float>
+
+    data object Silent : FoldmanAudioLevelSource {
+        override fun levels(): Pair<Float, Float> = 0f to 0f
+    }
+}
