@@ -15,11 +15,14 @@ for f in LICENSE NOTICE THIRD_PARTY_LICENSES.md; do
   if [[ -f "$SOURCE_DIR/$f" ]]; then cp "$SOURCE_DIR/$f" "licenses/openwalkman/$f"; fi
 done
 
-# Import the complete Rust/native implementation and runtime assets.
-if [[ -d "$SOURCE_DIR/native" ]]; then
-  rm -rf engine/openwalkman/native
+# Import the Rust workspace root and native Android crate. The native crate's
+# wm-player dependency is a path dependency on the upstream workspace root.
+if [[ -d "$SOURCE_DIR/native" && -f "$SOURCE_DIR/Cargo.toml" && -d "$SOURCE_DIR/src" ]]; then
   mkdir -p engine/openwalkman
+  rm -rf engine/openwalkman/native engine/openwalkman/src
   cp -a "$SOURCE_DIR/native" engine/openwalkman/native
+  cp -a "$SOURCE_DIR/src" engine/openwalkman/src
+  cp "$SOURCE_DIR/Cargo.toml" engine/openwalkman/Cargo.toml
 else
   echo "::error::Upstream native/ directory not found"
   exit 1
@@ -30,30 +33,44 @@ if [[ -d "$SOURCE_DIR/assets" ]]; then
   cp -a "$SOURCE_DIR/assets" engine/openwalkman/assets
 fi
 
-# Locate and import the Android Java bridge and its Android resources.
+# Import the complete Android NativeActivity bridge, media service, receivers,
+# providers and widget classes (the activity references several companions).
 mkdir -p app/src/main/java/app/wm/nativeplayer
+find "$SOURCE_DIR/native/android" -maxdepth 1 -type f -name '*.java' -print0 |
+  while IFS= read -r -d '' java_file; do
+    cp "$java_file" app/src/main/java/app/wm/nativeplayer/
+  done
 for class in WmActivity.java WmMediaService.java; do
-  source_file="$(find "$SOURCE_DIR" -type f -name "$class" -print -quit)"
-  if [[ -z "$source_file" ]]; then
-    echo "::error::Required upstream Android class $class was not found"
-    exit 1
-  fi
-  cp "$source_file" app/src/main/java/app/wm/nativeplayer/
+  test -f "app/src/main/java/app/wm/nativeplayer/$class" || {
+    echo "::error::Required upstream Android class $class was not found"; exit 1;
+  }
 done
+if [[ -d "$SOURCE_DIR/native/android/res" ]]; then
+  cp -a "$SOURCE_DIR/native/android/res/." app/src/main/res/
+fi
 
-while IFS= read -r -d '' resource_dir; do
-  rel="${resource_dir#"$SOURCE_DIR/"}"
-  target="app/src/main/res/$rel"
-  mkdir -p "$(dirname "$target")"
-  cp -a "$resource_dir" "$target"
-done < <(find "$SOURCE_DIR" -type d \( -path '*/src/main/res' -o -path '*/android/res' \) -print0)
-
-# Remove restricted third-party/Sony marks, bundled fonts and third-party artwork.
-# Source code and OpenWalkman's own MIT-licensed assets remain.
-find engine/openwalkman/assets app/src/main/res -type f 2>/dev/null \
+# Remove restricted third-party/Sony marks and fonts. Replace compile-time
+# proprietary font/icon references before deleting those assets.
+python3 - <<'PY'
+from pathlib import Path
+import re
+p = Path("engine/openwalkman/native/src/app.rs")
+s = p.read_text()
+s = re.sub(r"fn build_fonts\(include_system_fallbacks: bool\) -> FontDefinitions \{.*?\n\}", 
+           "fn build_fonts(_include_system_fallbacks: bool) -> FontDefinitions {\n    FontDefinitions::default()\n}", s, count=1, flags=re.S)
+s = re.sub(r"/// Zero-panic SFNT.*?\n\}\n\n", "", s, count=1, flags=re.S)
+s = re.sub(r"    #\[test\]\n    fn sfnt_validator_accepts_embedded_sst_and_rejects_junk\(\) \{.*?\n    \}\n", "", s, count=1, flags=re.S)
+p.write_text(s)
+p = Path("engine/openwalkman/native/src/lib.rs")
+s = p.read_text()
+s = s.replace('    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).unwrap();\n', '')
+s = s.replace('        .with_icon(icon);', ';')
+p.write_text(s)
+PY
+find engine/openwalkman/native/assets app/src/main/res -type f 2>/dev/null \
   | grep -Ei '(sony|playstation|ps[45]_|third[-_ ]party|thirdparty|brand[-_]sony)' \
   | while IFS= read -r file; do rm -f "$file"; done
-find engine/openwalkman/assets app/src/main/res -type f \( \
+find engine/openwalkman/native/assets app/src/main/res -type f \( \
   -iname '*.ttf' -o -iname '*.otf' -o -iname '*.woff' -o -iname '*.woff2' \
   \) -delete
 
