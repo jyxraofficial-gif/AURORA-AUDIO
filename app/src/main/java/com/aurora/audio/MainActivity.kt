@@ -1133,7 +1133,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                         .fillMaxSize()
                         .then(if (showQueue || showAudioStudio) Modifier else Modifier)
                         .padding(horizontal = 16.dp, vertical = 4.dp)
-                        .padding(bottom = 76.dp),
+                        .padding(bottom = if (showQueue || showAudioStudio) 76.dp else 0.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     if (showQueue || showAudioStudio) {
