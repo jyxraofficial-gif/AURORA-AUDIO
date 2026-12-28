@@ -30,25 +30,25 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Add Android SDK tools to PATH
+        uses: android-actions/setup-android@v3
+
       - name: Install Android SDK and NDK
         shell: bash
-        env:
-          ANDROID_HOME: /usr/local/lib/android/sdk
         run: |
           set -euo pipefail
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/16.0/bin/sdkmanager"
-          test -x "$SDKMANAGER"
+          SDKMANAGER="$(command -v sdkmanager)"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          : "${SDK_ROOT:?Android SDK root not configured}"
           yes | "$SDKMANAGER" --licenses >/dev/null
           "$SDKMANAGER" --install "platform-tools"
           "$SDKMANAGER" --install "platforms;android-36"
           "$SDKMANAGER" --install "build-tools;36.0.0"
           "$SDKMANAGER" --install "ndk;28.2.13676358"
-          test -d "$ANDROID_HOME/ndk/28.2.13676358"
-          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
-          echo "$ANDROID_HOME/cmdline-tools/16.0/bin" >> "$GITHUB_PATH"
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          echo "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
+          test -d "$SDK_ROOT/ndk/28.2.13676358"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
 
       - name: Set up Rust for Android ARM64
         uses: dtolnay/rust-toolchain@stable
