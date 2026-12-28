@@ -59,6 +59,8 @@ fun FoldmanPlayerSurface(
     artwork: Bitmap?,
     isPlaying: Boolean,
     accent: Color,
+    hasTrack: Boolean = true,
+    onOpenLibrary: () -> Unit = {},
     onStop: () -> Unit,
     onRewind: () -> Unit,
     onPlayPause: () -> Unit,
@@ -96,7 +98,7 @@ fun FoldmanPlayerSurface(
             )
             Spacer(Modifier.weight(1f))
             Text(
-                if (isPlaying) "PLAY" else "PAUSE",
+                when { !hasTrack -> "READY"; isPlaying -> "PLAY"; else -> "PAUSE" },
                 color = if (isPlaying) accent else Color(0xFF9B9B98),
                 fontSize = 9.sp,
                 letterSpacing = 1.4.sp
@@ -213,7 +215,7 @@ fun FoldmanPlayerSurface(
                         CassetteReel(rotation = -angle, accent = accent)
                     }
                     Text(
-                        "SIDE A     ·     VELORA CHROME",
+                        if (hasTrack) "SIDE A     ·     VELORA CHROME" else "READY     ·     OPEN LIBRARY",
                         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp),
                         color = Color(0xFFB9B8B1),
                         fontSize = 7.sp,
@@ -227,9 +229,9 @@ fun FoldmanPlayerSurface(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(" Dolby NR  ·  120 μs", color = Color(0xFFD2CEC2), fontSize = 7.sp)
-                    Text("A  •  B", color = accent, fontSize = 8.sp, fontWeight = FontWeight.Bold)
-                    Text("AUTO REVERSE", color = Color(0xFFD2CEC2), fontSize = 7.sp)
+                    Text(if (hasTrack) "LOCAL PLAYBACK" else "VELORA PLAYER", color = Color(0xFFD2CEC2), fontSize = 7.sp)
+                    Text(if (hasTrack) "SIDE A" else "READY", color = accent, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                    Text(if (hasTrack) "TAPE DECK" else "SELECT MUSIC", color = Color(0xFFD2CEC2), fontSize = 7.sp)
                 }
             }
             Row(
@@ -243,34 +245,51 @@ fun FoldmanPlayerSurface(
         }
 
         Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
-        ) {
-            DeckKey("STOP", Modifier.weight(1f), onStop)
-            DeckKey("REW", Modifier.weight(1f), onRewind)
-            DeckKey(if (isPlaying) "PAUSE" else "PLAY", Modifier.weight(1.15f), onPlayPause, accent)
-            DeckKey("F.FWD", Modifier.weight(1f), onFastForward)
-            DeckKey("AMS", Modifier.weight(1f), onNext)
-        }
-        Spacer(Modifier.height(5.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            TextButton(onClick = onPrevious) {
-                Text("⏮ PREVIOUS", color = Color(0xFFB8B6B0), fontSize = 9.sp, letterSpacing = 0.8.sp)
+        if (hasTrack) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                DeckKey("STOP", Modifier.weight(1f), onStop)
+                DeckKey("REW", Modifier.weight(1f), onRewind)
+                DeckKey(if (isPlaying) "PAUSE" else "PLAY", Modifier.weight(1.15f), onPlayPause, accent)
+                DeckKey("F.FWD", Modifier.weight(1f), onFastForward)
+                DeckKey("AMS", Modifier.weight(1f), onNext)
             }
-            Text(
-                album,
-                modifier = Modifier.align(Alignment.CenterVertically).weight(1f),
-                color = Color(0xFF92938F),
-                fontSize = 9.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            TextButton(onClick = onNext) {
-                Text("NEXT ⏭", color = Color(0xFFB8B6B0), fontSize = 9.sp, letterSpacing = 0.8.sp)
+            Spacer(Modifier.height(5.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                TextButton(onClick = onPrevious) {
+                    Text("⏮ PREVIOUS", color = Color(0xFFB8B6B0), fontSize = 9.sp, letterSpacing = 0.8.sp)
+                }
+                Text(
+                    album,
+                    modifier = Modifier.align(Alignment.CenterVertically).weight(1f),
+                    color = Color(0xFF92938F),
+                    fontSize = 9.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                TextButton(onClick = onNext) {
+                    Text("NEXT ⏭", color = Color(0xFFB8B6B0), fontSize = 9.sp, letterSpacing = 0.8.sp)
+                }
+            }
+        } else {
+            TextButton(
+                onClick = onOpenLibrary,
+                modifier = Modifier.fillMaxWidth().height(46.dp)
+                    .background(accent, RoundedCornerShape(4.dp)),
+                shape = RoundedCornerShape(4.dp)
+            ) {
+                Text(
+                    "OPEN MUSIC LIBRARY",
+                    color = Color(0xFF101113),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.1.sp
+                )
             }
         }
     }

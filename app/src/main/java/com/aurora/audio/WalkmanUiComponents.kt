@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.SpanStyle
@@ -123,8 +125,9 @@ internal fun WalkmanTrackRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .heightIn(min = 68.dp)
             .background(if (current) accent.copy(alpha = 0.075f) else Color.Transparent)
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -211,8 +214,9 @@ internal fun WalkmanBottomNavigation(
             Column(
                 modifier = Modifier.weight(1f)
                     .clip(RoundedCornerShape(3.dp))
+                    .heightIn(min = 48.dp)
                     .background(if (selected) accent.copy(alpha = 0.09f) else Color.Transparent)
-                    .clickable { onSelect(destination.id) }
+                    .clickable(role = Role.Tab) { onSelect(destination.id) }
                     .padding(vertical = 5.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -260,7 +264,7 @@ internal fun WalkmanCategorySelector(
         categories.forEach { category ->
             val active = category == selected
             Column(
-                modifier = Modifier.clickable { onSelect(category) },
+                modifier = Modifier.heightIn(min = 48.dp).clickable(role = Role.Tab) { onSelect(category) },
                 horizontalAlignment = Alignment.Start,
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
@@ -296,9 +300,10 @@ internal fun WalkmanCollectionRow(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth()
+            .heightIn(min = 72.dp)
             .clip(RoundedCornerShape(3.dp))
             .background(Color(0xFF111316))
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -400,5 +405,41 @@ internal fun WalkmanEmptyLibraryState(
         Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
         Text(detail, color = Color(0xFF92969D), fontSize = 12.sp,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
+}
+
+
+/** Quiet, tracked label used to group controls on Walkman internal screens. */
+@Composable
+internal fun WalkmanSectionLabel(
+    title: String,
+    accent: Color,
+    detail: String? = null
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            title.uppercase(),
+            color = accent,
+            fontSize = 10.sp,
+            letterSpacing = 1.45.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (!detail.isNullOrBlank()) {
+            Text(
+                detail,
+                color = Color(0xFF92969D),
+                fontSize = 11.sp,
+                lineHeight = 15.sp
+            )
+        }
+        Box(
+            Modifier.fillMaxWidth().height(1.dp)
+                .background(Color.White.copy(alpha = 0.07f))
+        )
     }
 }

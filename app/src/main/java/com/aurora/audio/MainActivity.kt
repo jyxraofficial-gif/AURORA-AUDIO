@@ -1049,82 +1049,30 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
             Box(Modifier.fillMaxSize()) {
             if (showPlayer && currentSong == null) {
                 Column(
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
                         .background(Color(0xFF090A0C))
-                        .padding(horizontal = 26.dp, vertical = 22.dp)
-                        .padding(bottom = 78.dp),
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(42.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "WALKMAN  ·  MUSIC PLAYER",
-                            color = activePalette.accent,
-                            style = MaterialTheme.typography.labelSmall,
-                            letterSpacing = 1.3.sp
-                        )
-                        Spacer(Modifier.weight(1f))
-                        TextButton(
-                            onClick = { returnToPlayerOnBack = true; showPlayer = false; showQueue = false; showAudioStudio = false },
-                            contentPadding = PaddingValues(horizontal = 8.dp)
-                        ) { Text("LIBRARY", color = Color.White.copy(alpha = 0.82f)) }
-                    }
                     Spacer(Modifier.weight(1f))
-                    AuroraPlayerArtwork(
+                    FoldmanPlayerSurface(
+                        title = if (hasPermission) "No track selected" else "Music access needed",
+                        artist = "Open your library to begin",
+                        album = "LOCAL MUSIC LIBRARY",
                         artwork = null,
-                        title = "No track selected",
-                        artist = "Open your library",
-                        modifier = Modifier.size(252.dp),
-                        accentColor = activePalette.accent,
-                        secondaryColor = activePalette.secondary,
-                        tertiaryColor = activePalette.tertiary
+                        isPlaying = false,
+                        hasTrack = false,
+                        accent = activePalette.accent,
+                        onStop = {},
+                        onRewind = {},
+                        onPlayPause = {},
+                        onFastForward = {},
+                        onPrevious = {},
+                        onNext = {},
+                        onOpenLibrary = { openHub("library") }
                     )
-                    Spacer(Modifier.height(38.dp))
-                    Text(
-                        "WALKMAN  ·  READY",
-                        color = activePalette.accent,
-                        style = MaterialTheme.typography.labelSmall,
-                        letterSpacing = 1.6.sp
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        if (!hasPermission) "Music library access" else "No track selected",
-                        color = Color.White,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Light
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        if (!hasPermission)
-                            "Allow access to your local audio files to browse your collection."
-                        else
-                            "Choose an album, artist or track from your library to begin playback.",
-                        color = Muted,
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                    )
-                    Spacer(Modifier.height(24.dp))
-                    Button(
-                        onClick = {
-                            if (!hasPermission) permissionLauncher.launch(audioPermission)
-                            else { returnToPlayerOnBack = true; showPlayer = false; showQueue = false; showAudioStudio = false }
-                        },
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
-                        shape = RoundedCornerShape(4.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = activePalette.accent,
-                            contentColor = Color(0xFF080808)
-                        )
-                    ) {
-                        Text(
-                            if (!hasPermission) "ALLOW MUSIC LIBRARY ACCESS" else "OPEN MUSIC LIBRARY",
-                            style = MaterialTheme.typography.labelLarge,
-                            letterSpacing = 0.7.sp
-                        )
-                    }
                     Spacer(Modifier.weight(1f))
                 }
             } else if (showPlayer && currentSong != null) {
@@ -1306,25 +1254,22 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                 .fillMaxWidth()
                                 .verticalScroll(rememberScrollState())
                         ) {
-                        Text(
-                            "EQUALIZER & AUDIO STUDIO",
-                            color = activePalette.accent,
-                            style = MaterialTheme.typography.titleLarge
-                        )
-                        Text(
-                            audioEffectMessage,
-                            color = Muted,
-                            style = MaterialTheme.typography.bodySmall
-                        )
+                        WalkmanSectionHeader(
+                            eyebrow = "WALKMAN  ·  SOUND ADJUSTMENT",
+                            title = "Sound",
+                            detail = audioEffectMessage,
+                            accent = activePalette.accent
+                        ) {
+                            TextButton(onClick = { showDiagnostics = true }) {
+                                Text("SIGNAL INFO  →", color = activePalette.accent)
+                            }
+                        }
 
-                        Spacer(Modifier.height(8.dp))
-                        TextButton(onClick = { showDiagnostics = true }) { Text("SIGNAL DIAGNOSTICS  →", color = activePalette.accent) }
-                        Spacer(Modifier.height(8.dp))
-
-                        Text("APPEARANCE PALETTE", color = activePalette.accent,
-                            style = MaterialTheme.typography.titleMedium)
-                        Text("Choose a restrained accent for the player and EQ graph.",
-                            color = Muted, style = MaterialTheme.typography.bodySmall)
+                        WalkmanSectionLabel(
+                            title = "APPEARANCE PALETTE",
+                            detail = "Accent colour for the player and sound controls.",
+                            accent = activePalette.accent
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1382,7 +1327,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("DEVICE EQUALIZER", color = Color.White)
+                            WalkmanSectionLabel(title = "DEVICE EQUALIZER", accent = activePalette.accent)
                             Switch(
                                 checked = equalizerEnabled,
                                 enabled = !directSourceEnabled,
@@ -1464,7 +1409,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("BASS BOOST", color = Color.White)
+                            WalkmanSectionLabel(title = "BASS BOOST", accent = activePalette.accent)
                             Switch(
                                 checked = bassBoostEnabled,
                                 enabled = !directSourceEnabled,
@@ -1483,7 +1428,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("VIRTUALIZER", color = Color.White)
+                            WalkmanSectionLabel(title = "VIRTUALIZER", accent = activePalette.accent)
                             Switch(
                                 checked = virtualizerEnabled,
                                 enabled = !directSourceEnabled,
@@ -1497,7 +1442,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             enabled = virtualizerEnabled && !directSourceEnabled
                         )
 
-                        Text("DEVICE EQ PRESETS", color = activePalette.accent)
+                        WalkmanSectionLabel(title = "DEVICE EQ PRESETS", accent = activePalette.accent)
                         if (equalizerPresetNames.isEmpty()) {
                             Text("No system presets reported by this device.", color = Muted)
                         } else {
@@ -1534,7 +1479,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                         }
 
                         HorizontalDivider(color = activePalette.panel)
-                        Text("REPLAYGAIN NORMALIZATION", color = activePalette.accent)
+                        WalkmanSectionLabel(title = "REPLAYGAIN NORMALIZATION", accent = activePalette.accent)
                         Text(
                             "Match track or album loudness with peak protection. Direct Source bypasses all Velora processing.",
                             color = Muted,
@@ -1561,7 +1506,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             }
                         }
                         HorizontalDivider(color = activePalette.panel)
-                        Text("WALKMAN DECK SOUNDS", color = activePalette.accent)
+                        WalkmanSectionLabel(title = "DECK SOUNDS", accent = activePalette.accent)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
