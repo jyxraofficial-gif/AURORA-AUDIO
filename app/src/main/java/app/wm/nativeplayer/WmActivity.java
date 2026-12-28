@@ -1,4 +1,4 @@
-package app.wm.nativeplayer;
+package app.wm.nativeplayer;\n\nimport com.aurora.audio.R;
 
 import android.app.NativeActivity;
 import android.content.Context;
