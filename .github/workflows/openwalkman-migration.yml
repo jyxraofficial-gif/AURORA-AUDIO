@@ -114,7 +114,34 @@ jobs:
           unzip -p "$APK" lib/arm64-v8a/libwm_native.so > "$TMP_DIR/libwm_native.so"
           READELF="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           "$READELF" -lW "$TMP_DIR/libwm_native.so" > "$TMP_DIR/phdr.txt"
-          python3 -c 'import sys; p=sys.argv[1]; loads=[int(x.split()[-1],16) for x in open(p) if x.split() and x.split()[0]=="LOAD"]; print("Verified ELF LOAD alignments:", loads) if loads and min(loads)>=16384 else sys.exit("ELF LOAD alignment is not 16 KB compatible: "+str(loads))' "$TMP_DIR/phdr.txt"
+          python3 - "$TMP_DIR/phdr.txt" <<'PY'
+          import sys
+          from pathlib import Path
+
+          phdr_path = Path(sys.argv[1])
+          phdr_text = phdr_path.read_text()
+          print("===== ELF program headers (readelf -lW) =====", flush=True)
+          print(phdr_text, flush=True)
+
+          alignments = []
+          for line in phdr_text.splitlines():
+              fields = line.split()
+              if fields and fields[0] == "LOAD":
+                  alignment_hex = fields[-1]
+                  alignment = int(alignment_hex, 16)
+                  alignments.append(alignment)
+                  print(f"LOAD alignment: {alignment_hex} ({alignment} bytes)", flush=True)
+
+          if not alignments:
+              print("ERROR: no LOAD segments found in ELF program headers", file=sys.stderr, flush=True)
+              raise SystemExit(1)
+
+          if any(alignment < 16384 for alignment in alignments):
+              print("ERROR: at least one LOAD segment has alignment below 0x4000 (16384 bytes)", file=sys.stderr, flush=True)
+              raise SystemExit(1)
+
+          print("PASS: every LOAD segment is aligned to at least 16 KB", flush=True)
+          PY
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$APK"
       - name: Upload ARM64 debug APK
         uses: actions/upload-artifact@v4
