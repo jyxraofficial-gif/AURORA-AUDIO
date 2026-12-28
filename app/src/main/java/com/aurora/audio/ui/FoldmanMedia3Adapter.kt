@@ -43,11 +43,38 @@ data class FoldmanDeckState(
     }
 }
 
-/** Optional stereo PCM level source. A missing source is deliberately silent, never fatal. */
-fun interface FoldmanAudioLevelSource {
-    fun levels(): Pair<Float, Float>
+/**
+ * Transport bridge for the Foldman mechanical keys. This deliberately delegates to the
+ * already-owned Media3 Player; it does not create or own a playback instance.
+ */
+object FoldmanMedia3Actions {
+    private const val SEEK_STEP_MS = 10_000L
 
-    data object Silent : FoldmanAudioLevelSource {
-        override fun levels(): Pair<Float, Float> = 0f to 0f
+    fun stop(player: Player) {
+        player.pause()
+        player.seekTo(0L)
+    }
+
+    fun rewind(player: Player) {
+        player.seekTo((player.currentPosition - SEEK_STEP_MS).coerceAtLeast(0L))
+    }
+
+    fun playPause(player: Player) {
+        if (player.isPlaying) player.pause() else player.play()
+    }
+
+    fun fastForward(player: Player) {
+        val duration = player.duration
+        val target = player.currentPosition + SEEK_STEP_MS
+        player.seekTo(if (duration > 0L) target.coerceAtMost(duration) else target)
+    }
+
+    fun previous(player: Player) {
+        if (player.hasPreviousMediaItem()) player.seekToPreviousMediaItem()
+        else player.seekTo(0L)
+    }
+
+    fun next(player: Player) {
+        if (player.hasNextMediaItem()) player.seekToNextMediaItem()
     }
 }
