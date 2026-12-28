@@ -82,22 +82,22 @@ fun FoldmanPlayerSurface(
             }
         }
     }
-    var reelPhase by remember { mutableFloatStateOf(0f) }
     var leftVu by remember { mutableFloatStateOf(0f) }
     var rightVu by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(state.isPlaying) {
-        var last = 0L
+    // Reel rotation is derived from the player's real media position, not wall-clock time.
+    // Pausing freezes the tape; seeking and playback-speed changes are reflected by Media3 position.
+    val reelTarget = if (hasTrack) (state.positionMs * 0.036f) % 360f else 0f
+    val reelPhase by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = reelTarget,
+        animationSpec = tween(durationMillis = 240, easing = LinearEasing),
+        label = "tape-position-reels"
+    )
+    LaunchedEffect(state.isPlaying, levels) {
         while (isActive) {
-            withFrameNanos { now ->
-                if (last != 0L && state.isPlaying) {
-                    val dt = ((now - last) / 1_000_000f).coerceAtMost(50f)
-                    reelPhase = (reelPhase + dt * 0.18f) % 360f
-                }
-                last = now
-            }
             val (l, r) = runCatching { levels.levels() }.getOrDefault(0f to 0f)
             leftVu += ((l.coerceIn(0f, 1f) - leftVu) * 0.32f)
             rightVu += ((r.coerceIn(0f, 1f) - rightVu) * 0.32f)
+            withFrameNanos { }
         }
     }
     BoxWithConstraints(modifier.fillMaxWidth()) {
