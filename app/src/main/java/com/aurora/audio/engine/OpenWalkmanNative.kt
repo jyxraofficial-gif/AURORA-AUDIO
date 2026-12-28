@@ -35,6 +35,8 @@ class OpenWalkmanNative private constructor(private var handle: Long) : Closeabl
             handle, config.enabled, config.graphicEqEnabled, config.parametricEqEnabled,
             config.limiterEnabled, config.preampDb, config.outputGainDb,
             config.lowShelfGainDb, config.highShelfGainDb,
+            config.phaseLinearizerEnabled, config.phaseLinearizerType.ordinal,
+            config.vinylCharacterEnabled, config.vinylCharacterMode.ordinal,
             config.bandGainsDb.take(31).toFloatArray(), peq
         )
     }
@@ -85,7 +87,7 @@ class OpenWalkmanNative private constructor(private var handle: Long) : Closeabl
         @JvmStatic private external fun nativePositionMs(handle: Long): Long
         @JvmStatic private external fun nativeIsEnded(handle: Long): Boolean
         @JvmStatic private external fun nativeSetGain(handle: Long, gain: Float): Int
-        @JvmStatic private external fun nativeSetDspConfig(handle: Long, enabled: Boolean, graphic: Boolean, parametric: Boolean, limiter: Boolean, preamp: Float, output: Float, lowShelf: Float, highShelf: Float, bands: FloatArray, peq: FloatArray): Int
+        @JvmStatic private external fun nativeSetDspConfig(handle: Long, enabled: Boolean, graphic: Boolean, parametric: Boolean, limiter: Boolean, preamp: Float, output: Float, lowShelf: Float, highShelf: Float, phaseEnabled: Boolean, phaseType: Int, vinylEnabled: Boolean, vinylMode: Int, bands: FloatArray, peq: FloatArray): Int
         @JvmStatic private external fun nativeMetadataJson(handle: Long): String
     }
 }
