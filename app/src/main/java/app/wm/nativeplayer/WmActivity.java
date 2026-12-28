@@ -342,10 +342,6 @@ public class WmActivity extends NativeActivity {
             @Override
             public void run() {
                 try {
-                    if (!hasAllFilesAccess()) {
-                        requestAllFilesAccess();
-                        return;
-                    }
                     ArrayList<String> needed = new ArrayList<>();
                     String audioPerm = Build.VERSION.SDK_INT >= 33
                         ? "android.permission.READ_MEDIA_AUDIO"
@@ -367,6 +363,8 @@ public class WmActivity extends NativeActivity {
                     }
                     if (!needed.isEmpty()) {
                         requestPermissions(needed.toArray(new String[0]), REQ_ONBOARDING_PERMS);
+                    } else if (!hasAllFilesAccess()) {
+                        requestAllFilesAccess();
                     } else if (!isIgnoringBatteryOptimizations()) {
                         requestIgnoreBatteryOptimizations();
                     }
