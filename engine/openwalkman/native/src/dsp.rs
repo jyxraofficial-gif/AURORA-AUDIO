@@ -178,7 +178,7 @@ mod tests {
         let dsp=DspShared::new();
         dsp.publish(48000,true,false,false,true,0.0,0.0,&[0.0;31],0.0,0.0,&[0.0;20],false,1,false,0);
         let mut c=[BiquadCoeffs::default();FILTERS];
-        let (flags,gain)=dsp.snapshot(&mut c);
+        let (flags,gain,_,_,_,_,_)=dsp.snapshot(&mut c);
         assert_eq!(flags,1|8); assert!((gain-1.0).abs()<1e-6);
         assert!(c.iter().all(|x|(x.b0-1.0).abs()<1e-6 && x.b1.abs()<1e-6));
     }
