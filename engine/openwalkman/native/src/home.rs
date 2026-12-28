@@ -327,9 +327,12 @@ impl App {
                 }
             }
         }
-        let top = if wide { 68. } else if c.h < 620. { 118. } else { 137. };
-        let available = (bottom - top - if wide { 196. } else { 62. }).max(4. * 44.);
-        let step = if wide { (available / 4.).clamp(58., 98.) } else { (available / 4.).clamp(44., 96.) };
+        let top = if wide { 68. } else { 137. };
+        let step = if wide {
+            ((bottom - top - 196.) / 4.).clamp(66., 98.)
+        } else {
+            ((bottom - top - 62.) / 4.).clamp(63., 96.)
+        };
         let counts = self.home_counts();
         let col = (w - 24.) / 2.;
         for (i, (page, key, label)) in [

@@ -2940,27 +2940,9 @@ impl App {
                 }
             }
         } else {
-            if page == Home {
-                // Home is custom-painted rather than composed from egui widgets.
-                // Give it a real egui scroll viewport, translating Canvas and pointer together.
-                let extra_height = if wide { 144. } else { 240. };
-                let scroll = egui::ScrollArea::vertical()
-                    .id_salt("openwalkman-home-scroll")
-                    .auto_shrink([false, false])
-                    .show(ctx, |ui| {
-                        ui.allocate_space(vec2(ui.available_width(), (h + extra_height) * screen.s));
-                    });
-                let scroll_y = scroll.state.offset.y / screen.s.max(0.001);
-                let clip = scroll.inner_rect;
-                let mut home = main.shift(0., -scroll_y);
-                home.h = h + extra_height;
-                home.p = ctx.layer_painter(layer).with_clip_rect(clip);
-                home.bloom = ctx.layer_painter(LayerId::background()).with_clip_rect(clip);
-                home.pane = clip;
-                self.browse(&home, left, page, rail > 0.);
-            } else if matches!(
+            if matches!(
                 page,
-                Library
+                Home | Library
                     | Favorites
                     | HiRes
                     | Albums
