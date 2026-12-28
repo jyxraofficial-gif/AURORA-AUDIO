@@ -418,6 +418,38 @@ mod tests {
     }
 
     #[test]
+    fn render_kernel_applies_live_replay_gain_multiplier_without_reopening() {
+        let ring = Arc::new(PcmRing::with_capacity(8192));
+        let count = Arc::new(AtomicU64::new(0));
+        let volume = Arc::new(AtomicU8::new(120));
+        let mix = Arc::new(AtomicU32::new(1.0f32.to_bits()));
+        let paused = Arc::new(AtomicBool::new(false));
+        let mut kernel = RenderKernel::new(
+            ring.clone(),
+            count,
+            48_000,
+            2,
+            volume,
+            Some(mix.clone()),
+            None,
+            paused,
+        );
+
+        let input = vec![0.5f32; 2048];
+        assert_eq!(ring.push_slice(&input), input.len());
+        let mut output = vec![0.0f32; 1024];
+        kernel.render_into(&mut output, 0.0f32, |x| x);
+        assert!((output[1022] - 0.5).abs() < 1e-3);
+
+        // ReplayGain changes while the track is playing; the callback must slew
+        // toward the new multiplier using only the shared atomic, without a reopen.
+        mix.store(0.5f32.to_bits(), Ordering::Release);
+        assert_eq!(ring.push_slice(&input), input.len());
+        kernel.render_into(&mut output, 0.0f32, |x| x);
+        assert!((output[1022] - 0.25).abs() < 1e-3);
+    }
+
+    #[test]
     fn ring_zero_underruns_under_concurrent_allocator_and_cpu_stress() {
         let ring = Arc::new(PcmRing::with_capacity(65_536));
         let stop_noise = Arc::new(AtomicBool::new(false));
