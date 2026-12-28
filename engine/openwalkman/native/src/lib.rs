@@ -152,7 +152,8 @@ pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeSetG
 pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeSetDspConfig(
     mut env: JNIEnv, _: JClass, h: jlong, enabled: jboolean, graphic: jboolean,
     parametric: jboolean, limiter: jboolean, preamp: jfloat, output: jfloat,
-    low: jfloat, high: jfloat, bands: JFloatArray, peq: JFloatArray
+    low: jfloat, high: jfloat, phase_enabled: jboolean, phase_type: jint,
+    vinyl_enabled: jboolean, vinyl_mode: jint, bands: JFloatArray, peq: JFloatArray
 ) -> jint {
     let mut band_values = [0.0f32; 31];
     let mut peq_values = [0.0f32; 20];
@@ -172,7 +173,8 @@ pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeSetD
     match map.get(&h) {
         Some(p) => {
             p.dsp.publish(p.rate, enabled != 0, graphic != 0, parametric != 0,
-                limiter != 0, preamp, output, &band_values, low, high, &peq_values);
+                limiter != 0, preamp, output, &band_values, low, high, &peq_values,
+                phase_enabled != 0, phase_type.max(0) as u32, vinyl_enabled != 0, vinyl_mode.max(0) as u32);
             0
         }
         None => { fail(&mut env, "Unknown player handle"); -1 }
