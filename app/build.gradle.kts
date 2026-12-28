@@ -20,12 +20,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-
-    // Package only the upstream OpenWalkman runtime assets consumed by Android.
-    // Keep desktop demo tracks, artwork and font bundles out of the APK.
-    sourceSets.getByName("main").assets.srcDir(
-        layout.buildDirectory.dir("generated/openwalkmanAssets")
-    )
 }
 
 val buildOpenWalkmanNative by tasks.registering(Exec::class) {
@@ -44,16 +38,40 @@ val buildOpenWalkmanNative by tasks.registering(Exec::class) {
     outputs.dir("${projectDir}/src/main/jniLibs")
 }
 
-val stageOpenWalkmanAssets by tasks.registering(Copy::class) {
+// Register the copied upstream UI/device files through AGP's Variant API.
+// The generated-source API wires the staging task into Android asset merging.
+val stageOpenWalkmanAssets by tasks.registering(StageOpenWalkmanAssets::class) {
     group = "build"
     description = "Stage the upstream OpenWalkman Android UI and device assets."
-    from(fileTree("${rootDir}/engine/openwalkman/native/assets") {
-        include("ui/**")
-        include("devices/**")
-    })
-    into(layout.buildDirectory.dir("generated/openwalkmanAssets"))
+    sourceDirectory.set(layout.projectDirectory.dir("../engine/openwalkman/native/assets"))
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            stageOpenWalkmanAssets,
+            StageOpenWalkmanAssets::outputDirectory
+        )
+    }
 }
 
 tasks.named("preBuild").configure {
-    dependsOn(buildOpenWalkmanNative, stageOpenWalkmanAssets)
+    dependsOn(buildOpenWalkmanNative)
+}
+
+abstract class StageOpenWalkmanAssets : org.gradle.api.DefaultTask() {
+    @get:org.gradle.api.tasks.InputDirectory
+    abstract val sourceDirectory: org.gradle.api.file.DirectoryProperty
+
+    @get:org.gradle.api.tasks.OutputDirectory
+    abstract val outputDirectory: org.gradle.api.file.DirectoryProperty
+
+    @org.gradle.api.tasks.TaskAction
+    fun stageAssets() {
+        project.copy {
+            from(sourceDirectory.get().asFile)
+            include("ui/**", "devices/**")
+            into(outputDirectory.get().asFile)
+        }
+    }
 }
