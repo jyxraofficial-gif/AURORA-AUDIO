@@ -1597,137 +1597,30 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                         }
                         }
                     } else {
-                        com.aurora.audio.ui.FoldmanPlayerSurface(
-                            modifier = foldmanGestureModifier,
-                            state = FoldmanDeckState.from(player),
-                            artwork = albumArtwork,
-                            accent = activePalette.accent,
-                            levels = remember(player) {
-                                com.aurora.audio.ui.FoldmanDspAudioLevelSource(
-                                    diagnostics = AuroraDspRuntime.diagnostics,
-                                    isPlaying = { player.isPlaying }
-                                )
-                            },
-                            hasTrack = currentSong != null,
-                            onStop = { soundEngine.play(WalkmanSfx.DECK_LATCH); FoldmanMedia3Actions.stop(player) },
-                            onRewind = { soundEngine.play(WalkmanSfx.TRANSPORT); FoldmanMedia3Actions.rewind(player) },
-                            onPlayPause = {
-                                soundEngine.play(WalkmanSfx.DECK_LATCH)
-                                FoldmanMedia3Actions.playPause(player)
-                            },
-                            onFastForward = { soundEngine.play(WalkmanSfx.TRANSPORT); FoldmanMedia3Actions.fastForward(player) },
-                            onPrevious = { soundEngine.play(WalkmanSfx.TRANSPORT); FoldmanMedia3Actions.previous(player) },
-                            onNext = { soundEngine.play(WalkmanSfx.TRANSPORT); FoldmanMedia3Actions.next(player) }
-                        )
-
-                        Spacer(Modifier.height(8.dp))
-                        OpenWalkmanSeekTimeline(
-                            positionFraction = sliderPosition,
-                            elapsedLabel = formatTime(position),
-                            queueLabel = "${(currentIndex + 1).coerceAtLeast(1)} / ${playbackQueue.size.coerceAtLeast(1)}",
-                            durationLabel = formatTime(duration),
-                            accent = activePalette.accent,
-                            muted = Muted,
-                            onProgressChange = { sliderPosition = it },
-                            onDraggingChange = { dragging = it },
-                            onSeek = { fraction ->
-                                if (duration > 0L) {
-                                    soundEngine.play(WalkmanSfx.TRANSPORT)
-                                    player.seekTo((fraction * duration).toLong())
-                                }
-                            },
-                            onQueueClick = { showQueue = true; showAudioStudio = false }
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            TextButton(onClick = { lyricsPicker.launch(arrayOf("text/*", "application/xml", "application/ttml+xml")) }) {
-                                Text("LYRICS", color = activePalette.accent)
-                            }
-                            TextButton(onClick = { showQueue = true; showAudioStudio = false }) {
-                                Text("PLAY QUEUE", color = activePalette.accent)
-                            }
-                            TextButton(onClick = { showAudioStudio = true; showQueue = false }) {
-                                Text("SOUND", color = activePalette.accent)
-                            }
+                        Box(Modifier.fillMaxSize().background(Color(0xFF090A0C))) {
+                            com.aurora.audio.ui.FoldmanPlayerSurface(
+                                modifier = foldmanGestureModifier.fillMaxSize(),
+                                state = FoldmanDeckState.from(player),
+                                artwork = albumArtwork,
+                                accent = activePalette.accent,
+                                levels = remember(player) {
+                                    com.aurora.audio.ui.FoldmanDspAudioLevelSource(
+                                        diagnostics = AuroraDspRuntime.diagnostics,
+                                        isPlaying = { player.isPlaying }
+                                    )
+                                },
+                                hasTrack = currentSong != null,
+                                onStop = { soundEngine.play(WalkmanSfx.DECK_LATCH); FoldmanMedia3Actions.stop(player) },
+                                onRewind = { soundEngine.play(WalkmanSfx.TRANSPORT); FoldmanMedia3Actions.rewind(player) },
+                                onPlayPause = {
+                                    soundEngine.play(WalkmanSfx.DECK_LATCH)
+                                    FoldmanMedia3Actions.playPause(player)
+                                },
+                                onFastForward = { soundEngine.play(WalkmanSfx.TRANSPORT); FoldmanMedia3Actions.fastForward(player) },
+                                onPrevious = { soundEngine.play(WalkmanSfx.TRANSPORT); FoldmanMedia3Actions.previous(player) },
+                                onNext = { soundEngine.play(WalkmanSfx.TRANSPORT); FoldmanMedia3Actions.next(player) }
+                            )
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            TextButton(onClick = {
-                                shuffle = !shuffle
-                                player.shuffleModeEnabled = shuffle
-                            }) { Text(if (shuffle) "SHUFFLE ON" else "SHUFFLE", color = if (shuffle) activePalette.accent else Muted) }
-                            TextButton(onClick = {
-                                repeatMode = when (repeatMode) {
-                                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-                                    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-                                    else -> Player.REPEAT_MODE_OFF
-                                }
-                                player.repeatMode = repeatMode
-                            }) {
-                                Text(
-                                    when (repeatMode) {
-                                        Player.REPEAT_MODE_ALL -> "REPEAT ALL"
-                                        Player.REPEAT_MODE_ONE -> "REPEAT ONE"
-                                        else -> "REPEAT OFF"
-                                    },
-                                    color = if (repeatMode == Player.REPEAT_MODE_OFF) Muted else activePalette.accent
-                                )
-                            }
-                            IconButton(onClick = {
-                                favouriteSongs = if (currentSong.uri in favouriteSongs) favouriteSongs - currentSong.uri else favouriteSongs + currentSong.uri
-                                preferences.edit().putStringSet("favourite_songs", favouriteSongs.toSet()).apply()
-                            }) {
-                                Text(if (currentSong.uri in favouriteSongs) "♥" else "♡", color = activePalette.accent)
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            TextButton(onClick = {
-                                sleepTimerMinutes = when (sleepTimerMinutes) {
-                                    0 -> 15
-                                    15 -> 30
-                                    30 -> 60
-                                    else -> 0
-                                }
-                                context.startService(
-                                    Intent(context, AuroraPlaybackService::class.java)
-                                        .setAction(AuroraPlaybackService.ACTION_SET_SLEEP_TIMER)
-                                        .putExtra(AuroraPlaybackService.EXTRA_SLEEP_MINUTES, sleepTimerMinutes)
-                                )
-                            }) {
-                                Text(
-                                    if (sleepTimerMinutes == 0) "SLEEP OFF" else "SLEEP ${sleepTimerMinutes} MIN",
-                                    color = if (sleepTimerMinutes == 0) Muted else activePalette.accent
-                                )
-                            }
-                            TextButton(onClick = {
-                                val speeds = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
-                                val current = player.playbackParameters.speed
-                                val next = speeds.firstOrNull { it > current + 0.01f } ?: speeds.first()
-                                player.setPlaybackSpeed(next)
-                                playbackSpeed = next
-                            }) {
-                                Text("SPEED ${"%.2gx".format(playbackSpeed)}", color = activePalette.accent)
-                            }
-                        }
-                        Text(
-                            audioTechnicalInfo ?: "LOCAL AUDIO",
-                            modifier = Modifier.fillMaxWidth(),
-                            color = Muted,
-                            fontSize = 9.sp,
-                            letterSpacing = 1.1.sp
-                        )
-
                     }
                 }
             } else {
