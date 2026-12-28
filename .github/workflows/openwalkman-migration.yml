@@ -25,22 +25,30 @@ jobs:
           persist-credentials: true
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Verify runner Android SDK
-        run: |
-          test -n "${ANDROID_HOME:-}"
-          sdkmanager --version
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platform-tools
+            platforms;android-36
+            build-tools;36.0.0
+            ndk;28.2.13676358
 
-      - name: Install Android SDK and NDK packages
+      - name: Verify Android SDK and NDK
         shell: bash
         run: |
           set -euo pipefail
-          yes | sdkmanager --licenses >/dev/null
-          sdkmanager --install "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+          : "${ANDROID_HOME:?Android SDK setup did not export ANDROID_HOME}"
+          command -v sdkmanager
+          sdkmanager --version
+          test -d "$ANDROID_HOME/ndk/28.2.13676358"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
 
       - name: Set up Rust for Android ARM64
         uses: dtolnay/rust-toolchain@stable
@@ -49,12 +57,6 @@ jobs:
 
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
-
-      - name: Export standard Android NDK location
-        shell: bash
-        run: |
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
-          echo "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
 
       - name: Import OpenWalkman upstream source
         env:
@@ -70,6 +72,15 @@ jobs:
         run: |
           chmod +x ./gradlew
           ./gradlew :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Verify APK contains ARM64 native library
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)"
+          test -n "$APK"
+          unzip -l "$APK" | grep -E 'lib/arm64-v8a/libwm_native\.so'
+          echo "Built APK: $APK"
 
       - name: Upload ARM64 debug APK
         uses: actions/upload-artifact@v4
