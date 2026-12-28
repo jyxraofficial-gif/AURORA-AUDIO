@@ -10,11 +10,13 @@ permissions:
   contents: write
 
 concurrency:
-  group: openwalkman-migration-${{ github.ref }}
+  # One stable group prevents redundant migration builds consuming ARM64 runners.
+  group: openwalkman-migration
   cancel-in-progress: true
 
 jobs:
   import-and-build:
+    if: github.ref == 'refs/heads/migration/openwalkman-rust'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:

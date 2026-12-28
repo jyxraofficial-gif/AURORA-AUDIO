@@ -29,9 +29,10 @@
         </receiver>
         <receiver android:name=".widgets.VeloraWidgetActionReceiver" android:exported="false" />
         <activity
-            android:name=".MainActivity"
+            android:name="app.wm.nativeplayer.WmActivity"
             android:exported="true"
-            android:launchMode="singleTop">
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
