@@ -267,15 +267,11 @@ impl RenderKernel {
         dsp: Arc<DspShared>,
     ) -> Self {
         let rate = sample_rate.max(8_000) as f32;
-        let initial_gain = volume_level(volume.load(Ordering::Relaxed))
-            * mix
-                .as_ref()
-                .map_or(1., |g| f32::from_bits(g.load(Ordering::Relaxed)));
         Self {
             ring,
             count,
             volume,
-            mix,
+            mix: mix.clone(),
             paused,
             fade: fade_from.map(|(out, sec)| (out, (sec * sample_rate as f64).max(1.) as u64)),
             elapsed: 0,
