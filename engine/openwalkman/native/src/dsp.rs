@@ -126,7 +126,9 @@ impl WalkmanSound {
             phase_a:0.0,phase_stages:1,vinyl_mode:0,lowpass:0.0,sub:0.0 }
     }
     pub fn configure(&mut self, phase_a:f32, stages:usize, mode:u32, lowpass:f32, sub:f32) {
-        self.phase_a=phase_a; self.phase_stages=stages.clamp(1,2); self.vinyl_mode=mode.min(3);
+        let safe_stages=stages.clamp(1,2);
+        if self.phase_a != phase_a || self.phase_stages != safe_stages { self.phase_state=[[0.0;2];2]; }
+        self.phase_a=phase_a; self.phase_stages=safe_stages; self.vinyl_mode=mode.min(3);
         self.lowpass=lowpass; self.sub=sub;
     }
     #[inline]
