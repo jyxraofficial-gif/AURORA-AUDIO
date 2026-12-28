@@ -38,7 +38,7 @@ val buildOpenWalkmanNative by tasks.registering(Exec::class) {
         "-t", "arm64-v8a",
         "-t", "armeabi-v7a",
         "-t", "x86_64",
-        "-p", "26",
+        "-P", "26",
         "-o", "${projectDir}/src/main/jniLibs",
         "build", "--release"
     )
