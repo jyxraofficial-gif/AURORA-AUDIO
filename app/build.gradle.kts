@@ -24,13 +24,14 @@ android {
 
 val buildOpenWalkmanNative by tasks.registering(Exec::class) {
     group = "build"
-    description = "Build the OpenWalkman Rust engine and Android ARM64 native library."
+    description = "Build the OpenWalkman Rust engine for Android ARM64 and x86_64."
     workingDir(file("${rootDir}/engine/openwalkman/native"))
     environment("CARGO_NDK_PLATFORM", "26")
     environment("RUSTFLAGS", "-C link-arg=-Wl,-z,max-page-size=16384")
     commandLine(
         "cargo", "ndk",
         "-t", "arm64-v8a",
+        "-t", "x86_64",
         "-o", "${projectDir}/src/main/jniLibs",
         "build"
     )
