@@ -50,7 +50,9 @@ jobs:
             exit 1
           fi
           echo "Using SDK manager: $SDKMANAGER"
+          set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null
+          set -o pipefail
           "$SDKMANAGER" --install "platform-tools"
           "$SDKMANAGER" --install "platforms;android-36"
           "$SDKMANAGER" --install "build-tools;36.0.0"
