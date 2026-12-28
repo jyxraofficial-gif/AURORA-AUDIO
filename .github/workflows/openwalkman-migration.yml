@@ -19,7 +19,7 @@ jobs:
   import-and-build:
     if: github.ref == 'refs/heads/migration/openwalkman-rust'
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - name: Check out migration branch
         uses: actions/checkout@v4
@@ -66,21 +66,21 @@ jobs:
           echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/28.2.13676358" >> "$GITHUB_ENV"
           echo "$SDK_ROOT/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
 
-      - name: Set up Rust for Android ARM64
+      - name: Set up Rust for Android ARM64 and x86_64
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android,x86_64-linux-android
 
-      - name: Cache Rust dependencies and ARM64 build outputs
+      - name: Cache Rust dependencies and Android build outputs
         uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             engine/openwalkman/native/target
-          key: ${{ runner.os }}-cargo-arm64-${{ hashFiles('engine/openwalkman/native/Cargo.lock', 'engine/openwalkman/native/Cargo.toml', 'engine/openwalkman/Cargo.toml') }}
+          key: ${{ runner.os }}-cargo-android-dual-${{ hashFiles('engine/openwalkman/native/Cargo.lock', 'engine/openwalkman/native/Cargo.toml', 'engine/openwalkman/Cargo.toml') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-arm64-
+            ${{ runner.os }}-cargo-android-dual-
 
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
@@ -88,7 +88,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build ARM64 debug APK
+      - name: Build dual-ABI debug APK
         run: |
           chmod +x ./gradlew
           BUILD_START=$(date +%s)
@@ -96,14 +96,15 @@ jobs:
           BUILD_END=$(date +%s)
           echo "Gradle assembleDebug wall time: $((BUILD_END - BUILD_START)) seconds" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Verify APK contains ARM64 native library
+      - name: Verify APK contains ARM64 and x86_64 native libraries
         shell: bash
         run: |
           set -euo pipefail
           APK="$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)"
           test -n "$APK"
           unzip -l "$APK" | grep -E 'lib/arm64-v8a/libwm_native\.so'
-          echo "Built APK: $APK"
+          unzip -l "$APK" | grep -E 'lib/x86_64/libwm_native\.so'
+          echo "Built dual-ABI APK: $APK"
 
       - name: Verify 16 KB ELF and APK alignment
         shell: bash
@@ -112,16 +113,18 @@ jobs:
           APK="$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)"
           test -n "$APK"
           TMP_DIR="$(mktemp -d)"
-          unzip -p "$APK" lib/arm64-v8a/libwm_native.so > "$TMP_DIR/libwm_native.so"
           READELF="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
-          "$READELF" -lW "$TMP_DIR/libwm_native.so" > "$TMP_DIR/phdr.txt"
-          python3 - "$TMP_DIR/phdr.txt" <<'PY'
+          for ABI in arm64-v8a x86_64; do
+            unzip -p "$APK" "lib/$ABI/libwm_native.so" > "$TMP_DIR/libwm_native-$ABI.so"
+            "$READELF" -lW "$TMP_DIR/libwm_native-$ABI.so" > "$TMP_DIR/phdr-$ABI.txt"
+            python3 - "$TMP_DIR/phdr-$ABI.txt" "$ABI" <<'PY'
           import sys
           from pathlib import Path
 
           phdr_path = Path(sys.argv[1])
+          abi = sys.argv[2]
           phdr_text = phdr_path.read_text()
-          print("===== ELF program headers (readelf -lW) =====", flush=True)
+          print(f"===== {abi} ELF program headers (readelf -lW) =====", flush=True)
           print(phdr_text, flush=True)
 
           alignments = []
@@ -134,20 +137,65 @@ jobs:
                   print(f"LOAD alignment: {alignment_hex} ({alignment} bytes)", flush=True)
 
           if not alignments:
-              print("ERROR: no LOAD segments found in ELF program headers", file=sys.stderr, flush=True)
+              print(f"ERROR: no LOAD segments found for {abi}", file=sys.stderr, flush=True)
               raise SystemExit(1)
-
           if any(alignment < 16384 for alignment in alignments):
-              print("ERROR: at least one LOAD segment has alignment below 0x4000 (16384 bytes)", file=sys.stderr, flush=True)
+              print(f"ERROR: {abi} has a LOAD segment below 16 KB alignment", file=sys.stderr, flush=True)
               raise SystemExit(1)
-
-          print("PASS: every LOAD segment is aligned to at least 16 KB", flush=True)
+          print(f"PASS: all {abi} LOAD segments meet 16 KB alignment", flush=True)
           PY
+          done
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$APK"
-      - name: Upload ARM64 debug APK
+
+      - name: Smoke test WmActivity on x86_64 Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: |
+            set -u
+            mkdir -p emulator-diagnostics
+            APK="$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)"
+            test -n "$APK"
+            adb wait-for-device
+            adb shell getprop ro.build.fingerprint > emulator-diagnostics/device-fingerprint.txt
+            adb logcat -c
+            INSTALL_STATUS=0
+            adb install -r "$APK" > emulator-diagnostics/install.txt 2>&1 || INSTALL_STATUS=$?
+            START_STATUS=0
+            if [ "$INSTALL_STATUS" -eq 0 ]; then
+              adb shell am force-stop com.aurora.audio
+              adb shell am start -W -n com.aurora.audio/app.wm.nativeplayer.WmActivity > emulator-diagnostics/activity-start.txt 2>&1 || START_STATUS=$?
+              sleep 25
+            else
+              echo "Install failed; activity was not launched." > emulator-diagnostics/activity-start.txt
+            fi
+            adb shell pidof com.aurora.audio > emulator-diagnostics/process-id.txt 2>&1 || true
+            adb shell dumpsys activity activities > emulator-diagnostics/activities.txt 2>&1 || true
+            adb logcat -d -b all -v threadtime > emulator-diagnostics/logcat.txt 2>&1 || true
+            if [ "$INSTALL_STATUS" -ne 0 ] || [ "$START_STATUS" -ne 0 ] || [ ! -s emulator-diagnostics/process-id.txt ]; then
+              echo "FAIL: WmActivity did not remain running after emulator startup."
+              grep -E -i 'FATAL EXCEPTION|Fatal signal|SIGSEGV|AndroidRuntime|UnsatisfiedLinkError|linker|wm_native|libwm_native|panic|Abort message' emulator-diagnostics/logcat.txt | tail -n 240 || true
+              exit 1
+            fi
+            echo "PASS: WmActivity remained alive for 25 seconds on x86_64 emulator."
+            grep -E -i 'FATAL EXCEPTION|Fatal signal|SIGSEGV|AndroidRuntime|UnsatisfiedLinkError|linker|wm_native|libwm_native|panic|Abort message' emulator-diagnostics/logcat.txt | tail -n 240 || true
+
+      - name: Upload emulator startup diagnostics
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: openwalkman-arm64-debug
+          name: openwalkman-emulator-diagnostics
+          path: emulator-diagnostics/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload dual-ABI debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: openwalkman-arm64-x86_64-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
