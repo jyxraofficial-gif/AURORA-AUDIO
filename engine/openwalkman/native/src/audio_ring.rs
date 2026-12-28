@@ -365,14 +365,12 @@ impl RenderKernel {
             let base = frame_idx * stride;
             if stride == 1 {
                 let mut sample = (l + r) * 0.5;
-                if dsp_flags & 1 != 0 { sample = process_dsp(sample, 0, dsp_flags, dsp_gain * *mix_gain, dsp_coeffs, dsp_states, sound); }
+                sample = process_dsp(sample, 0, dsp_flags, dsp_gain * *mix_gain, dsp_coeffs, dsp_states, sound);
                 out[base] = convert(sample * eff_gain);
             } else {
                 let mut left = l; let mut right = r;
-                if dsp_flags & 1 != 0 {
-                    left = process_dsp(left, 0, dsp_flags, dsp_gain * *mix_gain, dsp_coeffs, dsp_states, sound);
-                    right = process_dsp(right, 1, dsp_flags, dsp_gain * *mix_gain, dsp_coeffs, dsp_states, sound);
-                }
+                left = process_dsp(left, 0, dsp_flags, dsp_gain * *mix_gain, dsp_coeffs, dsp_states, sound);
+                right = process_dsp(right, 1, dsp_flags, dsp_gain * *mix_gain, dsp_coeffs, dsp_states, sound);
                 out[base] = convert(left * eff_gain);
                 out[base + 1] = convert(right * eff_gain);
             }
@@ -610,12 +608,12 @@ mod tests {
 
 #[inline]
 fn process_dsp(sample: f32, channel: usize, flags: u32, gain: f32, coeffs: &[BiquadCoeffs; FILTERS], states: &mut [[BiquadState; FILTERS]; 2], sound: &mut WalkmanSound) -> f32 {
-    let mut value = sample * gain;
+    let mut value = if flags & 1 != 0 { sample * gain } else { sample };
     if !value.is_finite() { return 0.0; }
-    if flags & 2 != 0 { for i in 0..33 { value = states[channel][i].process(value, coeffs[i]); } }
-    if flags & 4 != 0 { for i in 33..38 { value = states[channel][i].process(value, coeffs[i]); } }
+    if flags & 1 != 0 && flags & 2 != 0 { for i in 0..33 { value = states[channel][i].process(value, coeffs[i]); } }
+    if flags & 1 != 0 && flags & 4 != 0 { for i in 33..38 { value = states[channel][i].process(value, coeffs[i]); } }
     value = sound.process(value, channel, flags);
-    if flags & 8 != 0 {
+    if flags & 1 != 0 && flags & 8 != 0 {
         let magnitude=value.abs();
         if magnitude>0.9 { let t=((magnitude-0.9)/0.3).clamp(0.0,1.0); let limited=0.9+0.3*(t-t*t+t*t*t/3.0); value=value.signum()*limited.min(1.0); }
     }
