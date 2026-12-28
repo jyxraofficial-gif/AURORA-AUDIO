@@ -1594,12 +1594,10 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                     } else {
                         com.aurora.audio.ui.FoldmanPlayerSurface(
                             modifier = foldmanGestureModifier,
-                            title = currentSong.title,
-                            artist = currentSong.artist,
-                            album = currentSong.album,
+                            state = FoldmanDeckState.from(player),
                             artwork = albumArtwork,
-                            isPlaying = isPlaying,
                             accent = activePalette.accent,
+                            hasTrack = true,
                             onStop = { soundEngine.play(WalkmanSfx.DECK_LATCH); player.pause(); player.seekTo(0L) },
                             onRewind = { soundEngine.play(WalkmanSfx.TRANSPORT); player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L)) },
                             onPlayPause = {
