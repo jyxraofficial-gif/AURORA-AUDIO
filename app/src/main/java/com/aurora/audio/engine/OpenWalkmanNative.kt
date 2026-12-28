@@ -3,6 +3,7 @@ package com.aurora.audio.engine
 import android.content.ContentResolver
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import com.aurora.audio.dsp.DspConfig
 import java.io.Closeable
 import java.io.IOException
 
@@ -20,6 +21,22 @@ class OpenWalkmanNative private constructor(private var handle: Long) : Closeabl
     fun isEnded(): Boolean { check(isOpen); return nativeIsEnded(handle) }
     fun setGain(multiplier: Float) = checkOpen {
         nativeSetGain(handle, if (multiplier.isFinite()) multiplier.coerceIn(0f, 16f) else 1f)
+    }
+    fun setDspConfig(config: DspConfig) = checkOpen {
+        val peq = FloatArray(20)
+        config.parametricEqBands.take(5).forEachIndexed { index, band ->
+            val offset = index * 4
+            peq[offset] = if (band.enabled) 1f else 0f
+            peq[offset + 1] = band.frequencyHz
+            peq[offset + 2] = band.gainDb
+            peq[offset + 3] = band.q
+        }
+        nativeSetDspConfig(
+            handle, config.enabled, config.graphicEqEnabled, config.parametricEqEnabled,
+            config.limiterEnabled, config.preampDb, config.outputGainDb,
+            config.lowShelfGainDb, config.highShelfGainDb,
+            config.bandGainsDb.take(31).toFloatArray(), peq
+        )
     }
     fun metadataJson(): String { check(isOpen); return nativeMetadataJson(handle) }
 
@@ -68,6 +85,7 @@ class OpenWalkmanNative private constructor(private var handle: Long) : Closeabl
         @JvmStatic private external fun nativePositionMs(handle: Long): Long
         @JvmStatic private external fun nativeIsEnded(handle: Long): Boolean
         @JvmStatic private external fun nativeSetGain(handle: Long, gain: Float): Int
+        @JvmStatic private external fun nativeSetDspConfig(handle: Long, enabled: Boolean, graphic: Boolean, parametric: Boolean, limiter: Boolean, preamp: Float, output: Float, lowShelf: Float, highShelf: Float, bands: FloatArray, peq: FloatArray): Int
         @JvmStatic private external fun nativeMetadataJson(handle: Long): String
     }
 }
