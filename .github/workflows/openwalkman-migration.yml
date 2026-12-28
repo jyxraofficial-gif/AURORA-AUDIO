@@ -27,7 +27,7 @@ jobs:
 
       - name: Import OpenWalkman upstream source
         env:
-          OPENWALKMAN_REF: main
+          OPENWALKMAN_COMMIT: cbe6d2b00ecd3d48089c2d7d3a9eb2deb99a33ae
         run: |
           chmod +x scripts/import-openwalkman.sh
           scripts/import-openwalkman.sh
@@ -37,6 +37,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
 
       - name: Install Android SDK and NDK
         shell: bash
@@ -67,6 +68,17 @@ jobs:
         with:
           targets: aarch64-linux-android
 
+      - name: Cache Rust dependencies and ARM64 build outputs
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            engine/openwalkman/native/target
+          key: ${{ runner.os }}-cargo-arm64-${{ hashFiles('engine/openwalkman/native/Cargo.lock', 'engine/openwalkman/native/Cargo.toml', 'engine/openwalkman/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-arm64-
+
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
 
@@ -76,7 +88,10 @@ jobs:
       - name: Build ARM64 debug APK
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          BUILD_START=$(date +%s)
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace --build-cache --parallel
+          BUILD_END=$(date +%s)
+          echo "Gradle assembleDebug wall time: $((BUILD_END - BUILD_START)) seconds" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify APK contains ARM64 native library
         shell: bash
