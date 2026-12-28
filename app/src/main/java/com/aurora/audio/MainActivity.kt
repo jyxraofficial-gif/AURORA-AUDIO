@@ -64,6 +64,7 @@ import androidx.media3.common.Player
 import com.aurora.audio.dsp.AuroraDspRuntime
 import com.aurora.audio.ui.FoldmanPlayerSurface
 import com.aurora.audio.ui.FoldmanDeckState
+import com.aurora.audio.ui.FoldmanMedia3Actions
 import com.aurora.audio.metadata.ReplayGainMode
 import com.aurora.audio.metadata.LrcLyricsParser
 import com.aurora.audio.metadata.TtmlLyricsParser
@@ -1602,15 +1603,15 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             artwork = albumArtwork,
                             accent = activePalette.accent,
                             hasTrack = true,
-                            onStop = { soundEngine.play(WalkmanSfx.DECK_LATCH); player.pause(); player.seekTo(0L) },
-                            onRewind = { soundEngine.play(WalkmanSfx.TRANSPORT); player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L)) },
+                            onStop = { soundEngine.play(WalkmanSfx.DECK_LATCH); FoldmanMedia3Actions.stop(player) },
+                            onRewind = { soundEngine.play(WalkmanSfx.TRANSPORT); FoldmanMedia3Actions.rewind(player) },
                             onPlayPause = {
                                 soundEngine.play(WalkmanSfx.DECK_LATCH)
-                                if (player.isPlaying) player.pause() else player.play()
+                                FoldmanMedia3Actions.playPause(player)
                             },
-                            onFastForward = { soundEngine.play(WalkmanSfx.TRANSPORT); player.seekTo((player.currentPosition + 10_000L).coerceAtMost(player.duration.coerceAtLeast(0L))) },
-                            onPrevious = { soundEngine.play(WalkmanSfx.TRANSPORT); player.seekToPreviousMediaItem() },
-                            onNext = { soundEngine.play(WalkmanSfx.TRANSPORT); player.seekToNextMediaItem() }
+                            onFastForward = { soundEngine.play(WalkmanSfx.TRANSPORT); FoldmanMedia3Actions.fastForward(player) },
+                            onPrevious = { soundEngine.play(WalkmanSfx.TRANSPORT); FoldmanMedia3Actions.previous(player) },
+                            onNext = { soundEngine.play(WalkmanSfx.TRANSPORT); FoldmanMedia3Actions.next(player) }
                         )
 
                         Spacer(Modifier.height(8.dp))
