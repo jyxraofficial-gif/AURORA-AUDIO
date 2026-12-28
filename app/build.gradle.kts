@@ -52,7 +52,7 @@ tasks.named("preBuild").configure {
     dependsOn(buildOpenWalkmanNative)
 }
 
-dependencies {
+dependencies {\n    implementation("androidx.window:window:1.4.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
     androidTestImplementation("androidx.test:runner:1.6.2")
