@@ -11,8 +11,8 @@ use std::{
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, AtomicI8, AtomicU32, AtomicU64, Ordering},
-        mpsc::{self, Receiver, Sender},
-        Arc, Mutex,
+        mpsc::{self, Receiver, Sender, SyncSender},
+        Arc, Mutex, OnceLock,
     },
     thread,
     time::{Duration, Instant},
@@ -28,6 +28,13 @@ static APP_BACKGROUNDED: AtomicBool = AtomicBool::new(false);
 
 /// Updates whether the desktop window is minimized/hidden so the playback engine automatically
 /// expands its lock-free PCM ring cushion from 0.60 s (foreground) to 1.50 s (background/minimized).
+/// Returns the newest requested pause state only when the backend needs a transition.
+/// Keeping this decision separate makes rapid UI updates naturally coalesce to the
+/// final state without dropping a required backend transition.
+fn pending_pause_transition(requested: bool, applied: bool) -> Option<bool> {
+    (requested != applied).then_some(requested)
+}
+
 #[allow(dead_code)]
 pub fn set_app_backgrounded(backgrounded: bool) {
     APP_BACKGROUNDED.store(backgrounded, Ordering::Relaxed);
@@ -245,12 +252,41 @@ pub struct Player {
     job: Option<thread::JoinHandle<()>>,
 }
 
+// Player shutdown can wait for the decoder/audio worker to leave its blocking I/O path.
+// Keep that wait off the UI thread. A single process-wide retirement worker serializes joins,
+// avoiding an unbounded thread-per-track strategy during rapid Next/Shuffle interactions.
+fn retire_player_thread(job: thread::JoinHandle<()>) {
+    static RETIRE_TX: OnceLock<SyncSender<thread::JoinHandle<()>>> = OnceLock::new();
+
+    let tx = RETIRE_TX.get_or_init(|| {
+        let (tx, rx) = mpsc::sync_channel::<thread::JoinHandle<()>>(2);
+        if let Err(error) = thread::Builder::new()
+            .name("wm-player-retirement".into())
+            .spawn(move || {
+                while let Ok(job) = rx.recv() {
+                    let _ = job.join();
+                }
+            })
+        {
+            // If the retirement worker cannot start, the receiver is dropped and subsequent
+            // sends fail; dropping the returned JoinHandle detaches rather than blocking UI.
+            eprintln!("Could not start player retirement worker: {error}");
+        }
+        tx
+    });
+
+    // Never let retirement backlog grow without bound during rapid track changes.
+    // A full/disconnected queue drops the JoinHandle (detaches the already-stopped worker)
+    // rather than blocking the UI thread.
+    let _ = tx.try_send(job);
+}
+
 impl Drop for Player {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
         let _ = self.cmd_tx.send(BgAction::Wake);
-        if let Some(thread) = self.job.take() {
-            let _ = thread.join();
+        if let Some(job) = self.job.take() {
+            retire_player_thread(job);
         }
     }
 }
@@ -271,15 +307,13 @@ impl Player {
         if !paused {
             crate::ambience::playback_starting(self.exclusive_mode);
         }
+        // This atomic is the authoritative latest requested state. The decoder worker
+        // reconciles it with the backend once per loop; rapid UI toggles therefore
+        // overwrite one value instead of enqueueing an unbounded Pause/Play backlog.
         self.paused_flag.store(paused, Ordering::Release);
         if let Ok(mut m) = self.meter.lock() {
             m.paused = paused;
         }
-        let _ = self.cmd_tx.send(if paused {
-            BgAction::Pause
-        } else {
-            BgAction::Play
-        });
     }
     /// Marks this stream as a dying crossfade fade-out tail so it NEVER calls
     /// `auto_advance`, `on_track_live`, or `on_pause_changed`, and never chains another track.
@@ -1384,8 +1418,27 @@ fn run_native_dsd(
     let mut right_planar = vec![0u8; 8192];
 
     while !stop.load(Ordering::Acquire) {
+        // Apply the latest UI-requested state before processing queued non-transport work.
+        // The bounded polling interval also makes a pause/resume responsive while paused.
+        if let Some(requested) =
+            pending_pause_transition(paused_flag.load(Ordering::Acquire), bg_paused)
+        {
+            let cur_sec = meter.lock().map(|m| m.seconds).unwrap_or(track_start_sec);
+            if requested {
+                out.pause();
+            } else {
+                out.resume();
+            }
+            bg_paused = requested;
+            if let Ok(mut m) = meter.lock() {
+                m.paused = requested;
+            }
+            if let Some(cb) = &opts.on_pause_changed {
+                cb(requested, cur_sec);
+            }
+        }
         let act_opt = if bg_paused {
-            match cmd_rx.recv_timeout(Duration::from_millis(200)) {
+            match cmd_rx.recv_timeout(Duration::from_millis(6)) {
                 Ok(a) => Some(a),
                 Err(_) => None,
             }
@@ -2262,9 +2315,37 @@ fn run_single(
     let mut tape_raw_buf: Vec<f32> = Vec::new();
 
     while !stop.load(Ordering::Acquire) {
+        // Reconcile the backend with the latest requested state. No Pause/Play event
+        // backlog is needed: intermediate toggles collapse into this single transition.
+        if let Some(requested) =
+            pending_pause_transition(paused_flag.load(Ordering::Acquire), bg_paused)
+        {
+            let cur_sec = meter.lock().map(|m| m.seconds).unwrap_or(track_start_sec);
+            if requested {
+                bg_paused = true;
+                pause_started = Some(Instant::now());
+                if is_exclusive_out {
+                    output.pause();
+                    hw_paused = true;
+                }
+            } else {
+                if hw_paused {
+                    output.resume();
+                    hw_paused = false;
+                }
+                bg_paused = false;
+                pause_started = None;
+            }
+            if let Ok(mut m) = meter.lock() {
+                m.paused = requested;
+            }
+            if let Some(cb) = &opts.on_pause_changed {
+                cb(requested, cur_sec);
+            }
+        }
         let act_opt = pending_cmd.take().or_else(|| {
             if bg_paused && !tape_scrub_active {
-                cmd_rx.recv_timeout(Duration::from_millis(250)).ok()
+                cmd_rx.recv_timeout(Duration::from_millis(6)).ok()
             } else {
                 cmd_rx.try_recv().ok()
             }
@@ -2621,7 +2702,10 @@ fn run_single(
             #[cfg(windows)]
             Output::Exclusive(_) | Output::AsioPcm(_) => output_rate as u64 * 2,
         };
-        let target_cushion = if is_app_backgrounded() {
+        // A callback underrun is a signal to retain a larger software cushion for
+        // the remainder of this stream. Background playback already uses the same cushion.
+        let underrun_recovery = matches!(&output, Output::Shared(x) if x.ring.underrun_count() > 0);
+        let target_cushion = if is_app_backgrounded() || underrun_recovery {
             (output_rate as u64 * 3) / 2
         } else {
             (output_rate as u64 * 3) / 5
@@ -2823,6 +2907,47 @@ pub fn default_device() -> String {
         .default_output_device()
         .and_then(|d| d.name().ok())
         .unwrap_or_else(|| "No output detected".into())
+}
+
+#[test]
+fn rapid_pause_toggles_coalesce_to_latest_backend_state() {
+    let requested = AtomicBool::new(false);
+    let mut backend_paused = false;
+    let mut transitions = 0usize;
+
+    // Simulate a burst of rapid UI taps while the decoder is busy. No command is
+    // queued per tap; the worker observes only the newest atomic state when it runs.
+    for tap in 0..10_000 {
+        requested.store(tap % 2 == 1, Ordering::Release);
+    }
+
+    if let Some(next) =
+        pending_pause_transition(requested.load(Ordering::Acquire), backend_paused)
+    {
+        backend_paused = next;
+        transitions += 1;
+    }
+
+    assert!(backend_paused, "the final tap requests pause");
+    assert_eq!(transitions, 1, "one backend transition is sufficient");
+    assert_eq!(
+        pending_pause_transition(requested.load(Ordering::Acquire), backend_paused),
+        None,
+        "backend and requested state remain synchronised"
+    );
+
+    // A subsequent burst ending in play must also be applied, not lost.
+    for tap in 0..9_999 {
+        requested.store(tap % 2 == 1, Ordering::Release);
+    }
+    let next = pending_pause_transition(requested.load(Ordering::Acquire), backend_paused);
+    assert_eq!(next, Some(false));
+    backend_paused = next.unwrap();
+    assert!(!backend_paused);
+    assert_eq!(
+        pending_pause_transition(requested.load(Ordering::Acquire), backend_paused),
+        None
+    );
 }
 
 #[test]

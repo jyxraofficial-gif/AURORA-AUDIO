@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 const TRANSFER_COUNT: usize = 50;
 impl App {
     fn home_counts(&mut self) -> [usize; 8] {

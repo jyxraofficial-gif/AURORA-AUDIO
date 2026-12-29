@@ -7,11 +7,13 @@ on:
       - feature/media-session-playback
       - work/velora-playback
       - work/velora-walkman-engine-foldman-ui
+      - fix/velora-five-playback-stability
   pull_request:
     branches:
       - main
       - feature/media-session-playback
       - work/velora-walkman-engine-foldman-ui
+      - migration/openwalkman-rust
 
 permissions:
   contents: read
@@ -37,9 +39,11 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
         with:
-          packages: |
-            platform-tools
-            ndk;28.2.13676358
+          packages: platform-tools
+          accept-android-sdk-licenses: true
+
+      - name: Install Android platform tools and NDK
+        run: sdkmanager "platform-tools" "ndk;28.2.13676358"
 
       - name: Install Android 36 SDK
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
@@ -88,9 +92,11 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
         with:
-          packages: |
-            platform-tools
-            ndk;28.2.13676358
+          packages: platform-tools
+          accept-android-sdk-licenses: true
+
+      - name: Install Android platform tools and NDK
+        run: sdkmanager "platform-tools" "ndk;28.2.13676358"
 
       - name: Install Android 36 SDK
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"

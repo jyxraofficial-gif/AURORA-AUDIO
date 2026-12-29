@@ -38,6 +38,22 @@ public class WmDsdAudioTrack {
     }
 
     /**
+     * Map the mixer-reported format to the small, explicitly supported DoP encoding set.
+     * Android exposes these encoding constants as integers; AudioFormat has no Encoding annotation.
+     */
+    private static int dopContainerEncoding(AudioFormat format) {
+        if (format == null) return AudioFormat.ENCODING_INVALID;
+        switch (format.getEncoding()) {
+            case AudioFormat.ENCODING_PCM_24BIT_PACKED:
+                return AudioFormat.ENCODING_PCM_24BIT_PACKED;
+            case AudioFormat.ENCODING_PCM_32BIT:
+                return AudioFormat.ENCODING_PCM_32BIT;
+            default:
+                return AudioFormat.ENCODING_INVALID;
+        }
+    }
+
+    /**
      * Probes whether a connected USB DAC supports Android 14+ Bit-Perfect DoP at `dopRate`.
      * Returns container bytes (`3` for 24-bit packed, `4` for 32-bit padded) or `0` if unsupported.
      */
@@ -60,7 +76,6 @@ public class WmDsdAudioTrack {
             List<AudioMixerAttributes> supported = am.getSupportedMixerAttributes(usb);
             AudioMixerAttributes chosen = null;
             int containerBytes = 0;
-            int encoding = AudioFormat.ENCODING_INVALID;
 
             // Prefer 32-bit container (24-in-32) or 24-bit packed bit-perfect at exact DoP rate
             for (AudioMixerAttributes attr : supported) {
@@ -75,16 +90,24 @@ public class WmDsdAudioTrack {
                 if (enc == AudioFormat.ENCODING_PCM_24BIT_PACKED) {
                     chosen = attr;
                     containerBytes = 3;
-                    encoding = enc;
                     break;
                 } else if (enc == AudioFormat.ENCODING_PCM_32BIT && chosen == null) {
                     chosen = attr;
                     containerBytes = 4;
-                    encoding = enc;
                 }
             }
 
-            if (chosen == null || containerBytes == 0) {
+            if (chosen == null || containerBytes == 0 || dopRate <= 0
+                    || (channels != 1 && channels != 2)) {
+                return 0;
+            }
+
+            // Reuse the exact format advertised by the selected bit-perfect mixer route.
+            // This preserves the platform's @AudioFormat.Encoding constant contract and
+            // avoids converting a validated encoding into an unannotated integer.
+            AudioFormat selectedFormat = chosen.getFormat();
+            int encoding = dopContainerEncoding(selectedFormat);
+            if (encoding == AudioFormat.ENCODING_INVALID) {
                 return 0;
             }
 
@@ -93,25 +116,16 @@ public class WmDsdAudioTrack {
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                 .build();
 
-            if (!am.setPreferredMixerAttributes(attrs, usb, chosen)) {
-                return 0;
-            }
-
-            AudioFormat format = new AudioFormat.Builder()
-                .setSampleRate(dopRate)
-                .setChannelMask(chMask)
-                .setEncoding(encoding)
-                .build();
-
-            // Retain preference ownership immediately so every fallback clears the OEM override.
+            // Record ownership before applying the OEM mixer override so every failure path
+            // after this point can clear it through close().
             activeUsbDevice = usb;
             activeAttrs = attrs;
             activeAudioManager = am;
-
-            if (dopRate <= 0 || (channels != 1 && channels != 2)) {
+            if (!am.setPreferredMixerAttributes(attrs, usb, chosen)) {
                 close();
                 return 0;
             }
+
             int minBuf = AudioTrack.getMinBufferSize(dopRate, chMask, encoding);
             if (minBuf <= 0) {
                 close();
@@ -126,7 +140,7 @@ public class WmDsdAudioTrack {
 
             AudioTrack track = new AudioTrack.Builder()
                 .setAudioAttributes(attrs)
-                .setAudioFormat(format)
+                .setAudioFormat(selectedFormat)
                 .setBufferSizeInBytes((int) requestedBytes)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build();
