@@ -210,42 +210,8 @@ jobs:
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: |
-            set -eu
-            WORKSPACE="$PWD"
-            DIAG="$WORKSPACE/emulator-diagnostics"
-            mkdir -p "$DIAG"
-            adb devices -l > "$DIAG/adb-devices-before.txt" 2>&1 || true
-            APK="$(find "$WORKSPACE/app/build/outputs/apk/debug" -type f -name '*.apk' -print -quit 2>/dev/null)"
-            if [ -z "$APK" ]; then
-              echo "APK not found under $WORKSPACE/app/build/outputs/apk/debug" > "$DIAG/apk-path-error.txt"
-              find "$WORKSPACE/app/build/outputs" -maxdepth 6 -type f -name '*.apk' -print > "$DIAG/apk-files.txt" 2>&1 || true
-              exit 1
-            fi
-            adb wait-for-device
-            adb shell getprop ro.build.fingerprint > "$DIAG/device-fingerprint.txt"
-            adb shell getprop > "$DIAG/device-properties.txt" 2>&1 || true
-            adb logcat -c
-            INSTALL_STATUS=0
-            adb install -r "$APK" > "$DIAG/install.txt" 2>&1 || INSTALL_STATUS=$?
-            START_STATUS=0
-            if [ "$INSTALL_STATUS" -eq 0 ]; then
-              adb shell am force-stop com.aurora.audio
-              adb shell am start -W -n com.aurora.audio/app.wm.nativeplayer.WmActivity > "$DIAG/activity-start.txt" 2>&1 || START_STATUS=$?
-              sleep 25
-            else
-              echo "Install failed; activity was not launched." > "$DIAG/activity-start.txt"
-            fi
-            adb shell pidof com.aurora.audio > "$DIAG/process-id.txt" 2>&1 || true
-            adb shell dumpsys activity activities > "$DIAG/activities.txt" 2>&1 || true
-            adb logcat -d -b all -v threadtime > "$DIAG/logcat.txt" 2>&1 || true
-            if [ "$INSTALL_STATUS" -ne 0 ] || [ "$START_STATUS" -ne 0 ] || [ ! -s "$DIAG/process-id.txt" ]; then
-              echo "FAIL: WmActivity did not remain running after emulator startup."
-              grep -E -i 'FATAL EXCEPTION|Fatal signal|SIGSEGV|AndroidRuntime|UnsatisfiedLinkError|linker|wm_native|libwm_native|panic|Abort message' "$DIAG/logcat.txt" | tail -n 240 || true
-              exit 1
-            fi
-            echo "PASS: WmActivity remained alive for 25 seconds on x86_64 emulator."
-            grep -E -i 'FATAL EXCEPTION|Fatal signal|SIGSEGV|AndroidRuntime|UnsatisfiedLinkError|linker|wm_native|libwm_native|panic|Abort message' "$DIAG/logcat.txt" | tail -n 240 || true
+          script: >-
+            sh -eu -c 'DIAG="$GITHUB_WORKSPACE/emulator-diagnostics"; mkdir -p "$DIAG"; adb devices -l > "$DIAG/adb-devices-before.txt" 2>&1 || true; APK="$(find "$GITHUB_WORKSPACE/app/build/outputs/apk/debug" -type f -name "*.apk" -print -quit 2>/dev/null)"; if [ -z "$APK" ]; then echo "APK not found under $GITHUB_WORKSPACE/app/build/outputs/apk/debug" > "$DIAG/apk-path-error.txt"; find "$GITHUB_WORKSPACE/app/build/outputs" -maxdepth 6 -type f -name "*.apk" -print > "$DIAG/apk-files.txt" 2>&1 || true; exit 1; fi; adb wait-for-device; adb shell getprop ro.build.fingerprint > "$DIAG/device-fingerprint.txt"; adb shell getprop > "$DIAG/device-properties.txt" 2>&1 || true; adb logcat -c; INSTALL_STATUS=0; adb install -r "$APK" > "$DIAG/install.txt" 2>&1 || INSTALL_STATUS=$?; START_STATUS=0; if [ "$INSTALL_STATUS" -eq 0 ]; then adb shell am force-stop com.aurora.audio; adb shell am start -W -n com.aurora.audio/app.wm.nativeplayer.WmActivity > "$DIAG/activity-start.txt" 2>&1 || START_STATUS=$?; sleep 25; else echo "Install failed; activity was not launched." > "$DIAG/activity-start.txt"; fi; adb shell pidof com.aurora.audio > "$DIAG/process-id.txt" 2>&1 || true; adb shell dumpsys activity activities > "$DIAG/activities.txt" 2>&1 || true; adb logcat -d -b all -v threadtime > "$DIAG/logcat.txt" 2>&1 || true; if [ "$INSTALL_STATUS" -ne 0 ] || [ "$START_STATUS" -ne 0 ] || [ ! -s "$DIAG/process-id.txt" ]; then echo "FAIL: WmActivity did not remain running after emulator startup."; grep -E -i "FATAL EXCEPTION|Fatal signal|SIGSEGV|AndroidRuntime|UnsatisfiedLinkError|linker|wm_native|libwm_native|panic|Abort message" "$DIAG/logcat.txt" | tail -n 240 || true; exit 1; fi; echo "PASS: WmActivity remained alive for 25 seconds on x86_64 emulator."; grep -E -i "FATAL EXCEPTION|Fatal signal|SIGSEGV|AndroidRuntime|UnsatisfiedLinkError|linker|wm_native|libwm_native|panic|Abort message" "$DIAG/logcat.txt" | tail -n 240 || true'
 
       - name: Upload emulator startup diagnostics
         if: always()
