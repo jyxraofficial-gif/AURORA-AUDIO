@@ -1405,6 +1405,14 @@ mod media_transport {
         ToggleShuffle, SetShuffle(bool), CycleRepeat, SetRepeat(u8),
     }
 
+    pub(super) fn take_player_request(pending: &std::sync::atomic::AtomicU8) -> Option<BgCmd> {
+        match pending.swap(0, std::sync::atomic::Ordering::AcqRel) {
+            1 => Some(BgCmd::StartCurrent),
+            2 => Some(BgCmd::StopCurrent),
+            _ => None,
+        }
+    }
+
     #[derive(Debug)]
     pub(super) struct Target {
         pub playing: bool,
@@ -1504,6 +1512,20 @@ mod media_transport {
             assert_eq!(d.current_id(), Some(1));
             assert!(!resolve(&mut d, false, 3.0, &[Prev]).playing);
             assert_eq!(d.current_id(), Some(0));
+        }
+
+        #[test]
+        fn player_request_mailbox_is_latest_wins_and_bounded() {
+            use std::sync::atomic::{AtomicU8, Ordering};
+            let pending = AtomicU8::new(0);
+            pending.store(1, Ordering::Release);
+            pending.store(2, Ordering::Release);
+            pending.store(1, Ordering::Release);
+            assert!(matches!(super::take_player_request(&pending), Some(super::BgCmd::StartCurrent)));
+            assert_eq!(pending.load(Ordering::Acquire), 0);
+            assert!(super::take_player_request(&pending).is_none());
+            pending.store(2, Ordering::Release);
+            assert!(matches!(super::take_player_request(&pending), Some(super::BgCmd::StopCurrent)));
         }
 
         #[test]
@@ -1636,13 +1658,8 @@ impl App {
                             // This delay is on wm-media-supervisor, never WmActivity's
                             // main thread. Repeated gestures overwrite one atomic target.
                             std::thread::sleep(Duration::from_millis(60));
-                            match host.pending_player_state.swap(
-                                0,
-                                std::sync::atomic::Ordering::AcqRel,
-                            ) {
-                                1 => batch.push(BgCmd::StartCurrent),
-                                2 => batch.push(BgCmd::StopCurrent),
-                                _ => {}
+                            if let Some(request) = media_transport::take_player_request(&host.pending_player_state) {
+                                batch.push(request);
                             }
                         }
                     }
