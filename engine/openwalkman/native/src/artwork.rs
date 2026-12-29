@@ -482,17 +482,41 @@ mod tests {
     }
     #[test]
     fn bundled_sony_peripherals_resolve_cleanly() {
-        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
-        for (query, color, expect_sub) in [
-            ("WH-1000XM6", 0, "wh_1000xm6_black.webp"),
-            ("Headphones (WH-1000XM5 Stereo)", 2, "wh_1000xm5_silver.webp"),
-            ("WF-1000XM5", 0, "wf_1000xm5_black.webp"),
-            ("WH-CH720N", 0, "wh_ch700n_black.webp"),
-            ("ULT FIELD 1", 4, "ult_field_1_blue.webp"),
-            ("ULT WEAR", 0, "wh_xb910n_black.webp"),
-            ("LinkBuds S", 1, "linkbuds_s_white.webp"),
-            ("LE_SRS-XB43", 0, "srs_xb43_black.webp"),
-        ] {
+        // Android-target tests execute on the emulator, where CARGO_MANIFEST_DIR is
+        // the build host's path and is not mounted. Stage the exact compile-time
+        // bundled assets into a device-local temporary directory before exercising
+        // the same filesystem lookup used by the application.
+        let assets = std::env::temp_dir().join(format!(
+            "wm-artwork-assets-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let devices = assets.join("devices");
+        fs::create_dir_all(&devices).expect("create temporary bundled-device asset directory");
+        fs::write(
+            devices.join("index.json"),
+            include_bytes!("../assets/devices/index.json"),
+        )
+        .expect("stage bundled Sony device index");
+
+        let fixtures: [(&str, u8, &str, &[u8]); 8] = [
+            ("WH-1000XM6", 0, "wh_1000xm6_black.webp", &include_bytes!("../assets/devices/wh_1000xm6_black.webp")[..]),
+            ("Headphones (WH-1000XM5 Stereo)", 2, "wh_1000xm5_silver.webp", &include_bytes!("../assets/devices/wh_1000xm5_silver.webp")[..]),
+            ("WF-1000XM5", 0, "wf_1000xm5_black.webp", &include_bytes!("../assets/devices/wf_1000xm5_black.webp")[..]),
+            ("WH-CH720N", 0, "wh_ch700n_black.webp", &include_bytes!("../assets/devices/wh_ch700n_black.webp")[..]),
+            ("ULT FIELD 1", 4, "ult_field_1_blue.webp", &include_bytes!("../assets/devices/ult_field_1_blue.webp")[..]),
+            ("ULT WEAR", 0, "wh_xb910n_black.webp", &include_bytes!("../assets/devices/wh_xb910n_black.webp")[..]),
+            ("LinkBuds S", 1, "linkbuds_s_white.webp", &include_bytes!("../assets/devices/linkbuds_s_white.webp")[..]),
+            ("LE_SRS-XB43", 0, "srs_xb43_black.webp", &include_bytes!("../assets/devices/srs_xb43_black.webp")[..]),
+        ];
+        for (_, _, filename, bytes) in fixtures {
+            fs::write(devices.join(filename), bytes).expect("stage bundled Sony image");
+        }
+
+        for (query, color, expect_sub, _) in fixtures {
             let p = lookup_bundled_file(&assets, query, color)
                 .unwrap_or_else(|| panic!("expected bundled Sony image for {query}"));
             assert!(
@@ -502,5 +526,6 @@ mod tests {
             );
             assert!(decode(&fs::read(&p).unwrap()).is_some());
         }
+        let _ = fs::remove_dir_all(assets);
     }
 }
