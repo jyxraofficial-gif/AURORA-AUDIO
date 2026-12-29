@@ -390,8 +390,16 @@ impl WinitApp for GlowWinitApp<'_> {
             running
                 .integration
                 .save(running.app.as_mut(), window.as_deref());
-            running.app.on_exit(Some(running.painter.borrow().gl()));
-            running.painter.borrow_mut().destroy();
+
+            if window.is_some() {
+                // A live surface keeps the GL context current, so GL cleanup is safe.
+                running.app.on_exit(Some(running.painter.borrow().gl()));
+                running.painter.borrow_mut().destroy();
+            } else {
+                // Android suspension has already made the GL context non-current.
+                // Do not issue GL calls against a detached surface during process teardown.
+                running.app.on_exit(None);
+            }
         }
     }
 
