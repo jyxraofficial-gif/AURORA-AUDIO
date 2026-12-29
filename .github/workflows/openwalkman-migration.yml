@@ -262,6 +262,13 @@ jobs:
               adb shell ls -la /data/anr > "$DIAG/anr-list.txt" 2>&1 || true
               mkdir -p "$DIAG/native-crash"
               grep -E -i "FATAL EXCEPTION|Fatal signal|SIGSEGV|SIGABRT|AndroidRuntime|UnsatisfiedLinkError|libwm_native|ecolor|assertion failed|panic|Abort message" "$DIAG/logcat.txt" > "$DIAG/native-crash/native-crash-logcat.txt" || true
+              grep -E -i "REASON_CRASH_NATIVE|native crash|tombstone|debuggerd|SIGABRT|SIGSEGV" "$DIAG/logcat.txt" > "$DIAG/native-crash/native-crash-signatures.txt" || true
+              adb shell dumpsys activity exit-info com.aurora.audio > "$DIAG/native-crash/exit-info.txt" 2>&1 || true
+              PID="$(adb shell pidof com.aurora.audio 2>/dev/null | tr -d '\r' || true)"
+              if [[ -n "$PID" ]]; then adb shell debuggerd -b "$PID" > "$DIAG/native-crash/debuggerd.txt" 2>&1 || true; fi
+              find "$GITHUB_WORKSPACE" -type f \( -name '*.so' -o -name '*.sym' -o -name '*.map' -o -name '*.mapping' \) -print > "$DIAG/native-crash/symbol-mapping-files.txt" 2>&1 || true
+              echo "Match tombstone BuildId to the unstripped native library; debug R8 mapping may not exist." > "$DIAG/native-crash/symbol-mapping-notes.txt"
+              if [[ -f app/build/outputs/mapping/debug/mapping.txt ]]; then cp app/build/outputs/mapping/debug/mapping.txt "$DIAG/native-crash/"; fi
             }
             trap collect_diagnostics EXIT
             adb devices -l > "$DIAG/adb-devices-before.txt" 2>&1
