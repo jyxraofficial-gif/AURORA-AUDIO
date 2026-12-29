@@ -34,4 +34,4 @@ chmod +x "$RUNNER"
 export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$LINKER"
 export CARGO_TARGET_X86_64_LINUX_ANDROID_RUNNER="$RUNNER"
 echo "Running Android-target native tests; no Linux host wm-native test is scheduled."
-cargo test --manifest-path engine/openwalkman/native/Cargo.toml --target x86_64-linux-android --lib --locked
+cargo test --manifest-path engine/openwalkman/native/Cargo.toml --target x86_64-linux-android --lib --offline
