@@ -304,9 +304,12 @@ impl Player {
         if let Ok(mut m) = self.meter.lock() {
             m.paused = paused;
         }
-        // paused_flag is the authoritative, coalesced state. Queue only a wake-up:
-        // rapid taps cannot accumulate stale Play/Pause commands behind decoder I/O.
-        let _ = self.cmd_tx.send(BgAction::Wake);
+        // Keep the worker's backend pause state in step with the atomic/UI state.
+        let _ = self.cmd_tx.send(if paused {
+            BgAction::Pause
+        } else {
+            BgAction::Play
+        });
     }
     /// Marks this stream as a dying crossfade fade-out tail so it NEVER calls
     /// `auto_advance`, `on_track_live`, or `on_pause_changed`, and never chains another track.
