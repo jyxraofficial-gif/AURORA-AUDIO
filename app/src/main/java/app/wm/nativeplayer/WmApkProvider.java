@@ -23,6 +23,15 @@ public class WmApkProvider extends ContentProvider {
         return true;
     }
 
+    private File resolveCrashLog(Uri uri) throws FileNotFoundException {
+        Context ctx = getContext();
+        if (ctx == null || uri == null || !"crash-log".equals(uri.getLastPathSegment()))
+            throw new FileNotFoundException("Crash log unavailable");
+        File target = new File(ctx.getFilesDir(), "velora_crash.txt");
+        if (!target.isFile()) throw new FileNotFoundException("Crash log missing");
+        return target;
+    }
+
     private File resolveApk(Uri uri) throws FileNotFoundException {
         Context ctx = getContext();
         if (ctx == null || uri == null) {
@@ -42,19 +51,19 @@ public class WmApkProvider extends ContentProvider {
 
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
-        File target = resolveApk(uri);
+        File target = "crash-log".equals(uri.getLastPathSegment()) ? resolveCrashLog(uri) : resolveApk(uri);
         return ParcelFileDescriptor.open(target, ParcelFileDescriptor.MODE_READ_ONLY);
     }
 
     @Override
     public String getType(Uri uri) {
-        return "application/vnd.android.package-archive";
+        return "crash-log".equals(uri.getLastPathSegment()) ? "text/plain" : "application/vnd.android.package-archive";
     }
 
     @Override
     public Cursor query(Uri uri, String[] projection, String selection, String[] selectionArgs, String sortOrder) {
         try {
-            File f = resolveApk(uri);
+            File f = "crash-log".equals(uri.getLastPathSegment()) ? resolveCrashLog(uri) : resolveApk(uri);
             String[] cols = (projection != null && projection.length > 0)
                 ? projection
                 : new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE};

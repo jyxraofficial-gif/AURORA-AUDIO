@@ -47,6 +47,29 @@ mod xm;
 use eframe::egui;
 use std::path::PathBuf;
 
+static CRASH_CONTEXT: std::sync::OnceLock<std::sync::Mutex<String>> = std::sync::OnceLock::new();
+pub fn set_crash_context(context: impl Into<String>) {
+    if let Ok(mut current) = CRASH_CONTEXT.get_or_init(|| std::sync::Mutex::new(String::new())).lock() { *current = context.into(); }
+}
+fn crash_context() -> String {
+    CRASH_CONTEXT.get_or_init(|| std::sync::Mutex::new("state unavailable".into())).lock()
+        .map(|s| s.clone()).unwrap_or_else(|_| "state lock poisoned".into())
+}
+fn append_bounded_crash_report(path: &std::path::Path, report: &[u8]) {
+    use std::io::{Read, Write};
+    const MAX: usize = 256 * 1024;
+    let _ = std::fs::create_dir_all(path.parent().unwrap_or_else(|| std::path::Path::new(".")));
+    let mut old = Vec::new();
+    if let Ok(mut file) = std::fs::File::open(path) { let _ = file.read_to_end(&mut old); }
+    let report = if report.len() > MAX { &report[report.len()-MAX..] } else { report };
+    let keep = MAX.saturating_sub(report.len());
+    if old.len() > keep { old.drain(..old.len()-keep); }
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).write(true).truncate(true).open(path) {
+        let _ = file.write_all(&old); let _ = file.write_all(report); let _ = file.flush(); let _ = file.sync_data();
+    }
+}
+
+
 #[cfg(target_os = "linux")]
 fn output_codec() -> Option<String> {
     let pactl = |args: &[&str]| {
@@ -203,23 +226,20 @@ fn android_main(app: winit::platform::android::activity::AndroidApp) {
     // NativeActivity enters android_main directly; run() is not called on Android.
     // Install the same durable panic diagnostics here so startup panics are not silent.
     let crash_dir = app.internal_data_path().unwrap_or_else(std::env::temp_dir);
-    let panic_log_dir = crash_dir.clone();
+    let panic_log_path = crash_dir.join("velora_crash.txt");
+    let previous_panic_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        let timestamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+        let location = info.location().map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column())).unwrap_or_else(|| "unknown".into());
+        let payload = info.payload().downcast_ref::<&str>().copied()
+            .or_else(|| info.payload().downcast_ref::<String>().map(String::as_str)).unwrap_or("non-string panic payload");
         let report = format!(
-            "OpenWalkman native panic\\nthread: {:?}\\n{info}\\n{:?}\\n",
-            std::thread::current().name(),
-            std::backtrace::Backtrace::force_capture()
+            "\\n===== RUST PANIC @ unix:{timestamp} =====\\nmessage: {payload}\\nlocation: {location}\\nthread: {:?}\\nrecent_app_state: {}\\nbacktrace:\\n{:?}\\n",
+            std::thread::current().name(), crash_context(), std::backtrace::Backtrace::force_capture()
         );
         eprintln!("{report}");
-        let _ = fs::create_dir_all(&panic_log_dir);
-        if let Ok(mut file) = fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(panic_log_dir.join("crash.log"))
-        {
-            use std::io::Write as _;
-            let _ = file.write_all(report.as_bytes());
-        }
+        append_bounded_crash_report(&panic_log_path, report.as_bytes());
+        previous_panic_hook(info);
     }));
 
     struct ActivityGuard;

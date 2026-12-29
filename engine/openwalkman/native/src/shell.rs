@@ -1878,6 +1878,7 @@ impl App {
         }
     }
     fn tasks(&mut self, ctx: &Context) {
+        crate::set_crash_context(format!("page={:?}; track_id={}; position={:.2}s; playing={}", self.page, self.id, self.position, self.is_playing()));
         self.pump_fonts(ctx);
         self.pump_connect(ctx);
         if self.shell.artist_art.poll() {

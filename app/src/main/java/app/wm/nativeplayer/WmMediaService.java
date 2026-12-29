@@ -337,6 +337,7 @@ public class WmMediaService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
+        WmActivity.installCrashHandler(getApplicationContext());
         createChannel(this);
         audio = getSystemService(AudioManager.class);
         focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)

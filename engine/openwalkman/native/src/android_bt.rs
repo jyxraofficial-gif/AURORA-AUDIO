@@ -140,6 +140,11 @@ fn java<T>(op: impl FnOnce(&mut JNIEnv, &JObject) -> JNIResult<T>) -> Result<T, 
         "Bluetooth access unavailable. Check Nearby devices permission and pairing.".into()
     })
 }
+pub fn share_crash_log() -> bool {
+    java_process(|e, app_ctx, cls| {
+        e.call_static_method(cls, "shareCrashLog", "(Landroid/content/Context;)Z", &[JValue::Object(app_ctx)])?.z()
+    }).unwrap_or(false)
+}
 pub fn haptic() {
     let _ = java(|e, a| {
         let window = e

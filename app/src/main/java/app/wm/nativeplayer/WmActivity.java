@@ -17,6 +17,9 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
 import java.net.HttpURLConnection;
 import java.net.Inet4Address;
 import java.net.InetAddress;
@@ -49,6 +52,73 @@ public class WmActivity extends NativeActivity {
     private static volatile String PENDING_APK_NAME = null;
     private static WifiManager.MulticastLock MULTICAST_LOCK = null;
     private static final Object MULTICAST_GUARD = new Object();
+    private static final Object CRASH_LOG_LOCK = new Object();
+    private static volatile boolean CRASH_HANDLER_INSTALLED = false;
+    private static final int MAX_CRASH_LOG_BYTES = 256 * 1024;
+
+    public static void installCrashHandler(Context context) {
+        synchronized (CRASH_LOG_LOCK) {
+            if (CRASH_HANDLER_INSTALLED) return;
+            final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+            Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+                try {
+                    StringWriter trace = new StringWriter();
+                    error.printStackTrace(new PrintWriter(trace));
+                    String entry = "\n===== JAVA UNCAUGHT EXCEPTION @ "
+                        + new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSZ", java.util.Locale.US).format(new java.util.Date())
+                        + " =====\nthread: " + thread.getName() + "\n" + trace + "\n";
+                    appendCrashLog(context.getApplicationContext(), entry);
+                } catch (Throwable ignored) {
+                } finally {
+                    if (previous != null) previous.uncaughtException(thread, error);
+                }
+            });
+            CRASH_HANDLER_INSTALLED = true;
+        }
+    }
+
+    private static void appendCrashLog(Context context, String entry) {
+        synchronized (CRASH_LOG_LOCK) {
+            try {
+                File file = new File(context.getFilesDir(), "velora_crash.txt");
+                byte[] old = file.isFile() ? java.nio.file.Files.readAllBytes(file.toPath()) : new byte[0];
+                byte[] added = entry.getBytes(StandardCharsets.UTF_8);
+                int keep = Math.max(0, MAX_CRASH_LOG_BYTES - Math.min(added.length, MAX_CRASH_LOG_BYTES));
+                int start = Math.max(0, old.length - keep);
+                int addStart = Math.max(0, added.length - MAX_CRASH_LOG_BYTES);
+                try (FileOutputStream out = new FileOutputStream(file, false)) {
+                    out.write(old, start, old.length - start);
+                    out.write(added, addStart, added.length - addStart);
+                    out.flush();
+                    out.getFD().sync();
+                }
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    public static boolean shareCrashLog(Context rawContext) {
+        if (rawContext == null) return false;
+        Context context = rawContext.getApplicationContext();
+        File log = new File(context.getFilesDir(), "velora_crash.txt");
+        if (!log.isFile() || log.length() == 0) {
+            android.widget.Toast.makeText(context, "No crash logs recorded", android.widget.Toast.LENGTH_SHORT).show();
+            return false;
+        }
+        try {
+            Uri uri = Uri.parse("content://" + WmApkProvider.AUTHORITY + "/crash-log");
+            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain");
+            send.putExtra(Intent.EXTRA_STREAM, uri);
+            send.putExtra(Intent.EXTRA_SUBJECT, "Velora crash log");
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            send.setClipData(android.content.ClipData.newUri(context.getContentResolver(), "Velora crash log", uri));
+            context.startActivity(Intent.createChooser(send, "Share Velora crash log")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION));
+            return true;
+        } catch (Throwable error) {
+            android.widget.Toast.makeText(context, "Unable to share crash log", android.widget.Toast.LENGTH_SHORT).show();
+            return false;
+        }
+    }
 
     private static native void nativeWakeMediaController();
     private static native void nativeStopAmbience();
@@ -150,6 +220,7 @@ public class WmActivity extends NativeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        installCrashHandler(getApplicationContext());
         FOREGROUND = false;
         RUNNING = true;
         handleLaunchIntent(getIntent());

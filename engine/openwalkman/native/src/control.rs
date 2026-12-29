@@ -1557,6 +1557,21 @@ impl App {
         }
         y += 58.;
 
+        // Local crash diagnostics; no network service or third-party SDK.
+        let crash_feel = b.feel(Id::new("share-crash-log"), 16., y, 328., 48., GOLD);
+        b.surface_glow(16., y + 24., 328., 46., crash_feel, false, GOLD);
+        b.weight("SST Medium").glow_label(24. + crash_feel.hover * 1.5, y + 18., 230., 14.0,
+            mix(WHITE, GOLD, crash_feel.glow * 0.82), GOLD, crash_feel.glow, "Share Crash Log", false);
+        b.weight("SST Bold").label(250., y + 24., 76., 11.5, mix(DIM, GOLD, crash_feel.glow), "SHARE ›", true);
+        if crash_feel.clicked {
+            #[cfg(target_os = "android")]
+            if crate::android_bt::share_crash_log() { self.notice("Opening crash log share sheet"); }
+            else { self.notice("No crash logs recorded"); }
+            #[cfg(not(target_os = "android"))]
+            self.notice("Crash log sharing is available on Android");
+        }
+        y += 58.;
+
         // Section 5: About Walkman & Sony Corporation Attribution
         b.hairline_h(20., y, 320., 26);
         y += 18.;
