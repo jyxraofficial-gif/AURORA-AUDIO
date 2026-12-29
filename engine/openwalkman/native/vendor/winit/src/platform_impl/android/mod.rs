@@ -167,6 +167,9 @@ pub struct EventLoop<T: 'static> {
     user_events_receiver: PeekableReceiver<T>, // must wake looper whenever something gets sent
     loop_running: bool,                        // Dispatched `NewEvents<Init>`
     running: bool,
+    // Android may keep the Activity alive while its ANativeWindow is detached.
+    // Never dispatch UI work until InitWindow confirms a replacement is attached.
+    window_attached: bool,
     pending_redraw: bool,
     cause: StartCause,
     ignore_volume_keys: bool,
@@ -216,6 +219,7 @@ impl<T: 'static> EventLoop<T> {
             user_events_receiver: PeekableReceiver::from_recv(user_events_receiver),
             loop_running: false,
             running: false,
+            window_attached: false,
             pending_redraw: false,
             cause: StartCause::Init,
             ignore_volume_keys: attributes.ignore_volume_keys,
@@ -240,10 +244,19 @@ impl<T: 'static> EventLoop<T> {
 
             match event {
                 MainEvent::InitWindow { .. } => {
-                    callback(event::Event::Resumed, self.window_target());
+                    // InitWindow can be observed before the native window is queryable
+                    // on some Android lifecycle transitions. Resume only once it exists.
+                    self.window_attached = self.android_app.native_window().is_some();
+                    if self.window_attached {
+                        callback(event::Event::Resumed, self.window_target());
+                    }
                 },
                 MainEvent::TerminateWindow { .. } => {
-                    callback(event::Event::Suspended, self.window_target());
+                    if self.window_attached {
+                        self.window_attached = false;
+                        self.pending_redraw = false;
+                        callback(event::Event::Suspended, self.window_target());
+                    }
                 },
                 MainEvent::WindowResized { .. } => resized = true,
                 MainEvent::RedrawNeeded { .. } => pending_redraw = true,
@@ -339,29 +352,34 @@ impl<T: 'static> EventLoop<T> {
         // a borrow of `self` while iterating
         let android_app = self.android_app.clone();
 
-        // Process input events
-        match android_app.input_events_iter() {
-            Ok(mut input_iter) => loop {
-                let read_event =
-                    input_iter.next(|event| self.handle_input_event(&android_app, event, callback));
+        // NativeWindow can disappear independently of Activity foreground state.
+        // Re-check it before touching input, user events, or the GL redraw path.
+        let window_available = self.running
+            && self.window_attached
+            && self.android_app.native_window().is_some();
+        if window_available {
+            // Process input only while a live native window is attached.
+            match android_app.input_events_iter() {
+                Ok(mut input_iter) => loop {
+                    let read_event = input_iter.next(|event| {
+                        self.handle_input_event(&android_app, event, callback)
+                    });
+                    if !read_event {
+                        break;
+                    }
+                },
+                Err(err) => {
+                    tracing::warn!("Failed to get input events iterator: {err:?}");
+                },
+            }
 
-                if !read_event {
-                    break;
-                }
-            },
-            Err(err) => {
-                tracing::warn!("Failed to get input events iterator: {err:?}");
-            },
-        }
-
-        // Empty the user event buffer
-        {
+            // Keep queued UI events pending while detached; deliver after reattachment.
             while let Ok(event) = self.user_events_receiver.try_recv() {
                 callback(crate::event::Event::UserEvent(event), self.window_target());
             }
         }
 
-        if self.running {
+        if window_available {
             if resized {
                 let size = if let Some(native_window) = self.android_app.native_window().as_ref() {
                     let width = native_window.width() as _;
@@ -378,7 +396,7 @@ impl<T: 'static> EventLoop<T> {
             }
 
             pending_redraw |= self.redraw_flag.get_and_reset();
-            if pending_redraw {
+            if pending_redraw && self.android_app.native_window().is_some() {
                 pending_redraw = false;
                 let event = event::Event::WindowEvent {
                     window_id: window::WindowId(WindowId),
@@ -391,7 +409,10 @@ impl<T: 'static> EventLoop<T> {
         // This is always the last event we dispatch before poll again
         callback(event::Event::AboutToWait, self.window_target());
 
-        self.pending_redraw = pending_redraw;
+        // Preserve redraw requests while detached so the first valid attached frame
+        // can repaint the latest UI state after eframe has recreated its GL surface.
+        self.pending_redraw = pending_redraw
+            || (!window_available && self.redraw_flag.get_and_reset());
     }
 
     fn handle_input_event<F>(
