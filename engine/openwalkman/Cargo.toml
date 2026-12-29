@@ -17,4 +17,5 @@ symphonia = { version = "0.5.5", features = ["all"] }
 opt-level = "s"
 lto = true
 strip = true
-panic = "abort"
+# Keep panic unwinding available to guarded native/JNI entrypoints.
+panic = "unwind"

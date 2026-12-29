@@ -51,6 +51,8 @@ opt-level=3
 lto="thin"
 codegen-units=1
 strip=true
+# JNI and AAudio callbacks use catch_unwind; abort mode bypasses those guards.
+panic="unwind"
 
 [package.metadata.android]
 package="app.wm.nativeplayer"

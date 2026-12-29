@@ -41,6 +41,9 @@ pub struct AndroidAudioStream {
 
 impl Drop for AndroidAudioStream {
     fn drop(&mut self) {
+        // Non-blocking stop before AudioStream's owner closes the native handle.
+        // Never wait for an AAudio callback while holding a route/UI thread.
+        let _ = self.stream.request_pause();
         let _ = self.stream.request_stop();
     }
 }
@@ -134,47 +137,46 @@ impl AndroidAudioStream {
         let cb_count = count.clone();
         let mut kernel: Option<RenderKernel> = None;
 
+        let callback_failed = failed.clone();
         let err_flag = failed.clone();
         let stream = builder
             .data_callback(Box::new(move |stream, data: *mut c_void, num_frames: i32| {
-                if num_frames <= 0 || data.is_null() {
-                    return AudioCallbackResult::Continue;
-                }
-                let ch = stream.channel_count().max(1) as usize;
-                let sr = stream.sample_rate().max(8_000) as u32;
-                let k = kernel.get_or_insert_with(|| {
-                    RenderKernel::new(
-                        cb_ring.clone(),
-                        cb_count.clone(),
-                        sr,
-                        ch,
-                        volume.clone(),
-                        mix.clone(),
-                        fade_from.clone(),
-                        paused.clone(),
-                    )
-                });
-                let sample_count = (num_frames as usize).saturating_mul(ch);
-                match fmt {
-                    AudioFormat::PCM_Float => {
-                        let out = unsafe {
-                            std::slice::from_raw_parts_mut(data.cast::<f32>(), sample_count)
-                        };
-                        k.render_into(out, 0.0f32, |x| x);
+                let rendered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    if num_frames <= 0 || data.is_null() { return; }
+                    let channels = stream.channel_count();
+                    let sample_rate = stream.sample_rate();
+                    if channels <= 0 || sample_rate <= 0 {
+                        callback_failed.store(true, Ordering::Release);
+                        return;
                     }
-                    _ => {
-                        let out = unsafe {
-                            std::slice::from_raw_parts_mut(data.cast::<i16>(), sample_count)
-                        };
-                        k.render_into(out, 0i16, |x| {
-                            (x.clamp(-1.0, 1.0) * 32767.0).round() as i16
-                        });
+                    let ch = channels as usize;
+                    let sr = sample_rate as u32;
+                    let k = kernel.get_or_insert_with(|| RenderKernel::new(
+                        cb_ring.clone(), cb_count.clone(), sr, ch,
+                        volume.clone(), mix.clone(), fade_from.clone(), paused.clone(),
+                    ));
+                    let sample_count = (num_frames as usize).saturating_mul(ch);
+                    match fmt {
+                        AudioFormat::PCM_Float => {
+                            let out = unsafe { std::slice::from_raw_parts_mut(data.cast::<f32>(), sample_count) };
+                            k.render_into(out, 0.0f32, |x| x);
+                        }
+                        _ => {
+                            let out = unsafe { std::slice::from_raw_parts_mut(data.cast::<i16>(), sample_count) };
+                            k.render_into(out, 0i16, |x| (x.clamp(-1.0, 1.0) * 32767.0).round() as i16);
+                        }
                     }
+                }));
+                if rendered.is_err() {
+                    // Never unwind through AAudio's C callback trampoline.
+                    callback_failed.store(true, Ordering::Release);
+                    AudioCallbackResult::Stop
+                } else {
+                    AudioCallbackResult::Continue
                 }
-                AudioCallbackResult::Continue
             }))
             .error_callback(Box::new(move |_stream, _err| {
-                err_flag.store(true, Ordering::Relaxed);
+                err_flag.store(true, Ordering::Release);
             }))
             .open_stream()
             .map_err(|e| format!("AAudio open error: {e:?}"))?;

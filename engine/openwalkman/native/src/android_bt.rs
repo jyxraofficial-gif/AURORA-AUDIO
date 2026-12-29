@@ -893,12 +893,14 @@ pub extern "system" fn Java_app_wm_nativeplayer_WmActivity_nativeWakeMediaContro
     _env: jni::JNIEnv,
     _class: jni::objects::JClass,
 ) {
-    if let Some(w) = MEDIA_WAKE.get() {
-        if let Ok(mut seq) = w.0.lock() {
-            *seq = seq.wrapping_add(1);
-            w.1.notify_all();
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if let Some(w) = MEDIA_WAKE.get() {
+            if let Ok(mut seq) = w.0.lock() {
+                *seq = seq.wrapping_add(1);
+                w.1.notify_all();
+            }
         }
-    }
+    }));
 }
 
 fn epoch_ms() -> u64 {
@@ -940,8 +942,10 @@ pub extern "system" fn Java_app_wm_nativeplayer_WmActivity_nativeOnResume(
     _env: jni::JNIEnv,
     _class: jni::objects::JClass,
 ) {
-    ACTIVITY_FOREGROUND.store(true, Ordering::Release);
-    crate::sfx::foreground(true);
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        ACTIVITY_FOREGROUND.store(true, Ordering::Release);
+        crate::sfx::foreground(true);
+    }));
 }
 
 #[no_mangle]
@@ -949,10 +953,12 @@ pub extern "system" fn Java_app_wm_nativeplayer_WmActivity_nativeStopAmbience(
     _env: jni::JNIEnv,
     _class: jni::objects::JClass,
 ) {
-    ACTIVITY_FOREGROUND.store(false, Ordering::Release);
-    crate::sfx::foreground(false);
-    crate::ambience::stop_burst();
-    crate::ambience::interrupt_fast();
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        ACTIVITY_FOREGROUND.store(false, Ordering::Release);
+        crate::sfx::foreground(false);
+        crate::ambience::stop_burst();
+        crate::ambience::interrupt_fast();
+    }));
 }
 
 pub fn can_start_ambience() -> bool {

@@ -103,30 +103,48 @@ public class WmDsdAudioTrack {
                 .setEncoding(encoding)
                 .build();
 
+            // Retain preference ownership immediately so every fallback clears the OEM override.
+            activeUsbDevice = usb;
+            activeAttrs = attrs;
+            activeAudioManager = am;
+
+            if (dopRate <= 0 || (channels != 1 && channels != 2)) {
+                close();
+                return 0;
+            }
             int minBuf = AudioTrack.getMinBufferSize(dopRate, chMask, encoding);
-            int bufBytes = Math.max(minBuf * 4, dopRate * channels * containerBytes / 4);
+            if (minBuf <= 0) {
+                close();
+                return 0;
+            }
+            long requestedBytes = Math.max((long) minBuf * 4L,
+                (long) dopRate * channels * containerBytes / 4L);
+            if (requestedBytes > Integer.MAX_VALUE) {
+                close();
+                return 0;
+            }
 
             AudioTrack track = new AudioTrack.Builder()
                 .setAudioAttributes(attrs)
                 .setAudioFormat(format)
-                .setBufferSizeInBytes(bufBytes)
+                .setBufferSizeInBytes((int) requestedBytes)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build();
 
             if (track.getState() != AudioTrack.STATE_INITIALIZED) {
                 track.release();
-                am.clearPreferredMixerAttributes(attrs, usb);
+                close();
                 return 0;
             }
-
-            track.setPreferredDevice(usb);
+            if (!track.setPreferredDevice(usb)) {
+                track.release();
+                close();
+                return 0;
+            }
+            activeTrack = track;
             track.setVolume(1.0f);
             track.play();
 
-            activeTrack = track;
-            activeUsbDevice = usb;
-            activeAttrs = attrs;
-            activeAudioManager = am;
             activeContainerBytes = containerBytes;
             return containerBytes;
         } catch (Throwable ignored) {
