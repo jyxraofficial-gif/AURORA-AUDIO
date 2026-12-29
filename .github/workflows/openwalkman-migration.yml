@@ -148,7 +148,6 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$APK"
 
       - name: Smoke test WmActivity on x86_64 Android emulator
-        if: ${{ false }} # Phone-first validation: user will live-test the APK.
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
