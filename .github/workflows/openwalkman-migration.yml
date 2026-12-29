@@ -147,6 +147,34 @@ jobs:
           done
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$APK"
 
+      - name: Verify JNI symbols, Java compilation and manifest SDK bounds
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)"
+          test -n "$APK"
+          # assembleDebug compiles WmMediaService.java; run its Java compile task explicitly
+          # as a separately visible check so a javac failure is easy to identify in Actions.
+          ./gradlew :app:compileDebugJavaWithJavac --no-daemon
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          BADGING="$("$AAPT" dump badging "$APK")"
+          echo "$BADGING" | grep -F "sdkVersion:'26'"
+          echo "$BADGING" | grep -F "targetSdkVersion:'36'"
+          READELF="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          TMP_SO="$(mktemp)"
+          unzip -p "$APK" lib/arm64-v8a/libwm_native.so > "$TMP_SO"
+          SYMBOLS="$("$READELF" -Ws "$TMP_SO")"
+          for SYMBOL in \
+            Java_app_wm_nativeplayer_WmActivity_nativeWakeMediaController \
+            Java_app_wm_nativeplayer_WmActivity_nativeOnResume \
+            Java_app_wm_nativeplayer_WmActivity_nativeStopAmbience; do
+            echo "$SYMBOLS" | grep -F "$SYMBOL"
+          done
+          rm -f "$TMP_SO"
+          # Keep the Android 14 mixer API gated; older devices must use PCM fallback.
+          grep -F 'Build.VERSION.SDK_INT < 34' app/src/main/java/app/wm/nativeplayer/WmDsdAudioTrack.java
+          echo "PASS: javac, exported JNI symbols, and manifest minSdk=26 targetSdk=36."
+ 
       - name: Smoke test WmActivity on x86_64 Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
