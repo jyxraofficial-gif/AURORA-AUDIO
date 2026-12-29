@@ -867,7 +867,7 @@ impl App {
                 304.,
                 11.4,
                 if exclusive_override.is_some() && fx.dsee_ultimate {
-                    GOLD.gamma_multiply(0.85)
+                    GOLD.safe_gamma_multiply(0.85)
                 } else {
                     DIM
                 },
@@ -2191,7 +2191,7 @@ impl App {
                 c.p.circle_stroke(
                     c.at(stage_cx, stage_cy),
                     rad * c.s,
-                    Stroke::new(sw, GOLD.gamma_multiply(0.62 * fade)),
+                    Stroke::new(sw, GOLD.safe_gamma_multiply(0.62 * fade)),
                 );
             }
         } else if done {
@@ -2199,7 +2199,7 @@ impl App {
             c.p.circle_stroke(
                 c.at(stage_cx, stage_cy),
                 44. * c.s,
-                Stroke::new(1.4 * c.s, GOLD.gamma_multiply(0.42)),
+                Stroke::new(1.4 * c.s, GOLD.safe_gamma_multiply(0.42)),
             );
         } else {
             c.p.circle_stroke(
@@ -2228,7 +2228,7 @@ impl App {
             core_r * c.s,
             Stroke::new(
                 1.2 * c.s,
-                GOLD.gamma_multiply(if running || done { 0.85 } else { 0.45 }),
+                GOLD.safe_gamma_multiply(if running || done { 0.85 } else { 0.45 }),
             ),
         );
         if done {
@@ -3059,7 +3059,7 @@ impl App {
         c.p.rect_stroke(
             c.rect(cx + 18., input_y, cw - 36., 38.),
             10. * c.s,
-            Stroke::new(1.0 * c.s, GOLD.gamma_multiply(0.55)),
+            Stroke::new(1.0 * c.s, GOLD.safe_gamma_multiply(0.55)),
             StrokeKind::Inside,
         );
         let name_ref = match &mut dlg {
@@ -3369,7 +3369,7 @@ impl App {
                             &mut discs,
                             pt,
                             dr,
-                            mix(GOLD, WHITE, 0.32 * energy).gamma_multiply((0.24 + 0.76 * energy).min(1.)),
+                            mix(GOLD, WHITE, 0.32 * energy).safe_gamma_multiply((0.24 + 0.76 * energy).min(1.)),
                         );
                     }
                 }
@@ -3451,7 +3451,7 @@ impl App {
             c.p.rect_stroke(
                 card,
                 18. * c.s,
-                Stroke::new(1.1 * c.s, GOLD.gamma_multiply(0.45)),
+                Stroke::new(1.1 * c.s, GOLD.safe_gamma_multiply(0.45)),
                 StrokeKind::Inside,
             );
             if matches!(state, crate::updater::UpdateState::Installing)
@@ -3544,7 +3544,7 @@ impl App {
         c.p.rect_stroke(
             c.rect(cx + cw * 0.5 - 82., cy + 111., 164., 24.),
             12. * c.s,
-            Stroke::new(0.85 * c.s, GOLD.gamma_multiply(0.55)),
+            Stroke::new(0.85 * c.s, GOLD.safe_gamma_multiply(0.55)),
             StrokeKind::Inside,
         );
         c.weight("SST Bold")
@@ -3589,7 +3589,7 @@ impl App {
             c.fill(track_x, track_y, 2.5, track_h, 1.25, rgba(28));
             let thumb_h = (track_h * (note_h / (text_h + 18.))).clamp(22., track_h);
             let thumb_y = track_y + (track_h - thumb_h) * (note_scroll / max_scroll);
-            c.fill(track_x, thumb_y, 2.5, thumb_h, 1.25, GOLD.gamma_multiply(0.78));
+            c.fill(track_x, thumb_y, 2.5, thumb_h, 1.25, GOLD.safe_gamma_multiply(0.78));
             if note_scroll > 3.0 {
                 c.fill(
                     note_x + 2.,
