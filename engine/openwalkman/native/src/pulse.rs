@@ -1,4 +1,3 @@
-use super::draw::{safe_alpha_u8, safe_color_factor, SafeColorMultiply};
 /// Annular-culled glowing-dot wavefront generator using the pre-baked FX atlas.
 /// Visits only the active ring band between `inner_r` and `outer_r` (skipping the hollow interior
 /// and exterior in O(1)), emitting 4-vertex AA disc + Gaussian halo quads into batched meshes.
