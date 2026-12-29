@@ -79,10 +79,10 @@ sleep 2
 export ANDROID_I_WANT_MY_TCG=yes
 
 echo "Launching emulator with forced software TCG (ANDROID_I_WANT_MY_TCG=yes; no KVM dependency)."
-echo "Flags: -avd $AVD_NAME -port 5554 -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel off -memory 2048 -cores 2"
+echo "Flags: -avd $AVD_NAME -port 5554 -no-window -gpu off -no-snapshot-load -no-snapshot-save -no-audio -no-boot-anim -accel off -memory 2048 -cores 2 -no-metrics"
 (
   set +e
-  "$EMULATOR" -avd "$AVD_NAME" -port 5554 -no-window -gpu swiftshader_indirect \
+  "$EMULATOR" -avd "$AVD_NAME" -port 5554 -no-window -gpu off \\
     -no-snapshot -noaudio -no-boot-anim -accel off -memory 2048 -cores 2 \
     >"$EMULATOR_LOG" 2>&1
   emulator_status=$?
