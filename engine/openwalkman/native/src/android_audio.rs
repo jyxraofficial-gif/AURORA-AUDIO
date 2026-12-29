@@ -41,9 +41,9 @@ pub struct AndroidAudioStream {
 
 impl Drop for AndroidAudioStream {
     fn drop(&mut self) {
-        // Non-blocking stop before AudioStream's owner closes the native handle.
-        // Never wait for an AAudio callback while holding a route/UI thread.
-        let _ = self.stream.request_pause();
+        // Request stop exactly once. Calling pause immediately before stop can race
+        // AAudio's asynchronous PAUSING transition and produce safeStop_l warnings.
+        // AudioStream closes its native handle when this owner is dropped.
         let _ = self.stream.request_stop();
     }
 }

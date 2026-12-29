@@ -135,6 +135,9 @@ pub struct App {
     route: String,
     codec: String,
     lines: Vec<Line>,
+    lyrics_tx: std::sync::mpsc::Sender<(u64, Song)>,
+    lyrics_rx: std::sync::mpsc::Receiver<(u64, Vec<Line>)>,
+    lyrics_generation: u64,
     icons: HashMap<String, TextureHandle>,
     icon_blurs: HashMap<String, BlurredTexture>,
     page: Page,
@@ -447,11 +450,21 @@ impl App {
             "repeat": restored_repeat,
             "shuffled": restored_shuffled,
         }));
-        let lines = if has_session {
-            lib.songs.get(id).map(Song::lyrics).unwrap_or_default()
-        } else {
-            Vec::new()
-        };
+        // Sidecar probing and parsing can touch slow external storage. Keep it
+        // off the UI thread and only publish the newest generation's result.
+        let (lyrics_tx, lyrics_jobs) = std::sync::mpsc::channel::<(u64, Song)>();
+        let (lyrics_done_tx, lyrics_rx) = std::sync::mpsc::channel::<(u64, Vec<Line>)>();
+        let _ = std::thread::Builder::new().name("wm-lyrics-loader".into()).spawn(move || {
+            while let Ok((mut generation, mut song)) = lyrics_jobs.recv() {
+                while let Ok((next_generation, next_song)) = lyrics_jobs.try_recv() {
+                    generation = next_generation;
+                    song = next_song;
+                }
+                let lines = song.lyrics();
+                if lyrics_done_tx.send((generation, lines)).is_err() { break; }
+            }
+        });
+        let lines = Vec::new();
         let mut shell = Shell::new(ctx, &lib, &mut opts);
         shell.font_rx = font_rx;
         let initial = if shell.ready { Home } else { Welcome };
@@ -479,6 +492,9 @@ impl App {
             route: String::new(),
             codec: String::new(),
             lines,
+            lyrics_tx,
+            lyrics_rx,
+            lyrics_generation: 0,
             icons: HashMap::new(),
             icon_blurs: HashMap::new(),
             page: initial,
@@ -507,6 +523,9 @@ impl App {
             lyric_scroll: 0.,
             manual_until: 0.,
         };
+        if app.has_session {
+            app.request_lyrics();
+        }
         if let Ok(target) = std::env::var("WM_PREVIEW") {
             match target.as_str() {
                 "control" | "wide-control" | "xm-demo" | "nc-opt" => app.shell.sound_tab = 2,
@@ -1034,6 +1053,13 @@ impl App {
         match self.lib.songs.get(self.id) {
             Some(song) => song,
             None => Self::empty_song(),
+        }
+    }
+    fn request_lyrics(&mut self) {
+        self.lyrics_generation = self.lyrics_generation.wrapping_add(1);
+        self.lines.clear();
+        if let Some(song) = self.lib.songs.get(self.id) {
+            let _ = self.lyrics_tx.send((self.lyrics_generation, song.clone()));
         }
     }
     fn notice(&mut self, text: impl Into<String>) {
@@ -2363,7 +2389,7 @@ impl App {
         }
         self.has_session = true;
         if self.lines.is_empty() {
-            self.lines = self.song().lyrics();
+            self.request_lyrics();
         }
         self.sync_bg_deck();
         // Android output transitions are executed by the single media supervisor.
@@ -2563,7 +2589,7 @@ impl App {
             self.id = id;
             self.change = self.time;
             self.dir = if msg["op"] == "prev" { -1. } else { 1. };
-            self.lines = self.song().lyrics();
+            self.request_lyrics();
             self.manual_until = 0.;
         }
         self.route.clear();
@@ -2723,7 +2749,7 @@ impl App {
                 song.words = Some(path);
             }
             if index == self.id {
-                self.lines = self.song().lyrics();
+                self.request_lyrics();
                 if added.is_empty() {
                     self.goto(Lyrics);
                 }
@@ -2747,7 +2773,7 @@ impl App {
                 };
                 if let Some(found) = crate::lyrics::sidecar_for_song(&path, &title, &artist) {
                     self.lib.songs[self.id].words = Some(found.clone());
-                    self.lines = self.song().lyrics();
+                    self.request_lyrics();
                     self.save();
                     let name = found
                         .file_name()
@@ -2784,6 +2810,11 @@ impl App {
         }
     }
     fn tick(&mut self) {
+        while let Ok((generation, lines)) = self.lyrics_rx.try_recv() {
+            if generation == self.lyrics_generation {
+                self.lines = lines;
+            }
+        }
         #[cfg(target_os = "linux")]
         if matches!(self.page, Info | Devices | Headphones)
             && self.opts.device.is_empty()
@@ -2877,7 +2908,7 @@ impl App {
                     self.shell.analysis = None;
                     self.change = self.time;
                     self.dir = 1.;
-                    self.lines = self.song().lyrics();
+                    self.request_lyrics();
                     self.manual_until = 0.;
                 }
             }

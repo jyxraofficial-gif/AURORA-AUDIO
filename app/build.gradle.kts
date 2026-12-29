@@ -16,6 +16,14 @@ android {
         versionName = "1.0"
     }
 
+    buildTypes {
+        getByName("debug") { isDebuggable = true }
+        getByName("release") {
+            isDebuggable = false
+            isMinifyEnabled = false
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

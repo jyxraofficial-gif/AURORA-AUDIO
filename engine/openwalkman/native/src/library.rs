@@ -17,6 +17,7 @@ const COVER_MAX_PX: u32 = if cfg!(any(target_os = "android", target_os = "ios"))
 };
 const COVER_CACHE_CAP: usize = 64;
 
+#[derive(Clone)]
 pub struct Song {
     pub path: PathBuf,
     pub info: Value,

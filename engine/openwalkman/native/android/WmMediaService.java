@@ -62,6 +62,16 @@ public class WmMediaService extends Service {
     private static boolean showControls;
     private static boolean startPending;
 
+    // MediaSession can deliver duplicate transport callbacks during one hardware
+    // button gesture. Serialize track transitions through one short latest-wins
+    // window, then suppress an immediate duplicate callback after dispatch.
+    private static final long TRANSITION_COALESCE_MS = 75L;
+    private static final long TRANSITION_DUPLICATE_MS = 180L;
+    private static String pendingTransitionCommand;
+    private static Runnable pendingTransition;
+    private static String lastTransitionCommand;
+    private static long lastTransitionAt;
+
     private static final class State {
         final long trackId, position, duration, measuredAt;
         final String title, artist, album, format;
@@ -250,6 +260,30 @@ public class WmMediaService extends Service {
         });
     }
 
+    private static void enqueueTransition(String command) {
+        long now = SystemClock.elapsedRealtime();
+        if (pendingTransition != null) {
+            pendingTransitionCommand = command;
+            return;
+        }
+        if (command.equals(lastTransitionCommand)
+                && now - lastTransitionAt < TRANSITION_DUPLICATE_MS) {
+            Log.d(TAG, "Coalesced duplicate media transition: " + command);
+            return;
+        }
+        pendingTransitionCommand = command;
+        pendingTransition = () -> {
+            String selected = pendingTransitionCommand;
+            pendingTransitionCommand = null;
+            pendingTransition = null;
+            if (selected == null) return;
+            lastTransitionCommand = selected;
+            lastTransitionAt = SystemClock.elapsedRealtime();
+            WmActivity.enqueueMediaCommand(selected);
+        };
+        MAIN.postDelayed(pendingTransition, TRANSITION_COALESCE_MS);
+    }
+
     static void dispatch(Context context, String command) {
         Context ctx = context.getApplicationContext();
         if (!WmActivity.isNativeReady() && !WmActivity.isRunning()) {
@@ -278,7 +312,11 @@ public class WmMediaService extends Service {
             // alive. Restore the session even for a paused skip or mode change.
             start(ctx, play);
         }
-        WmActivity.enqueueMediaCommand(command);
+        if ("next".equals(command) || "prev".equals(command)) {
+            enqueueTransition(command);
+        } else {
+            WmActivity.enqueueMediaCommand(command);
+        }
     }
 
     static void dismissPaused() {

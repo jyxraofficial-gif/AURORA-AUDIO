@@ -162,13 +162,38 @@ jobs:
           fi
           echo "PASS: only SafeColorMultiply's guarded gamma_multiply call is present."
 
-      - name: Build dual-ABI debug APK
+      - name: Build dual-ABI debug and release APKs
         run: |
           chmod +x ./gradlew
           BUILD_START=$(date +%s)
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace --build-cache --parallel
+          ./gradlew :app:assembleDebug :app:assembleRelease --no-daemon --stacktrace --build-cache --parallel
           BUILD_END=$(date +%s)
-          echo "Gradle assembleDebug wall time: $((BUILD_END - BUILD_START)) seconds" >> "$GITHUB_STEP_SUMMARY"
+          echo "Gradle debug+release build wall time: $((BUILD_END - BUILD_START)) seconds" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify release APK is not debuggable
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find app/build/outputs/apk/release -name '*.apk' -print -quit)"
+          test -n "$APK"
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          XML="$("$AAPT" dump xmltree "$APK" AndroidManifest.xml)"
+          printf '%s\n' "$XML" | grep -F 'E: application'
+          if printf '%s\n' "$XML" | grep -E 'android:debuggable.*=(true|0x1)([^0-9a-f]|$)'; then
+            echo "::error::Release APK manifest is debuggable."
+            exit 1
+          fi
+          echo "PASS: release APK manifest does not enable android:debuggable."
+
+      - name: Verify release APK contains ARM64 and x86_64 native libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find app/build/outputs/apk/release -name '*.apk' -print -quit)"
+          test -n "$APK"
+          unzip -l "$APK" | grep -E 'lib/arm64-v8a/libwm_native\.so'
+          unzip -l "$APK" | grep -E 'lib/x86_64/libwm_native\.so'
+          echo "Built dual-ABI release APK: $APK"
 
       - name: Verify APK contains ARM64 and x86_64 native libraries
         shell: bash
@@ -290,11 +315,13 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Upload dual-ABI debug APK
+      - name: Upload dual-ABI debug and release APKs
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: openwalkman-arm64-x86_64-debug
-          path: app/build/outputs/apk/debug/*.apk
+          name: openwalkman-arm64-x86_64-debug-release
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
