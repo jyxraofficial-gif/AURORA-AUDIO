@@ -531,7 +531,7 @@ impl App {
                             line_w,
                             1.0,
                             0.5,
-                            GOLD.gamma_multiply(0.72 * u),
+                            GOLD.safe_gamma_multiply(0.72 * u),
                         );
                     }
                     ov.weight("SST Medium").glow_label(
