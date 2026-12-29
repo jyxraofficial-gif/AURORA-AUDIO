@@ -265,11 +265,13 @@ fn normalize_device_keys(raw: &str) -> Vec<String> {
             cleaned = rest.trim().to_owned();
         }
     }
-    for suffix in [" stereo", " hands-free ag audio", " hands-free", " avrcp transport"] {
+    for suffix in ["_image", " stereo", " hands-free ag audio", " hands-free", " avrcp transport"] {
         if let Some(rest) = cleaned.strip_suffix(suffix) {
             cleaned = rest.trim().to_owned();
         }
     }
+    // Catalog/UI identifiers can use slash-separated model names such as WH/1000XM6_image.
+    cleaned = cleaned.replace('/', "-");
     let mut keys = Vec::new();
     let mut push = |s: String| {
         if !s.is_empty() && !keys.contains(&s) {
