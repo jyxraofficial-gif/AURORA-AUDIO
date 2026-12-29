@@ -1619,7 +1619,7 @@ impl Canvas {
         let rect = self.rect(x, y, w, h);
         let rad = (r * self.s).clamp(1., rect.height().min(rect.width()) * 0.5);
         // Clean subtle idle perimeter border
-        let idle_a = (26. * (1. - glow.clamp(0., 1.) * 0.5) * self.opacity) as u8;
+        let idle_a = safe_alpha_u8((26.0 / 255.0) * (1.0 - safe_color_factor(glow) * 0.5) * safe_color_factor(self.opacity));
         if idle_a > 1 {
             self.p.rect_stroke(
                 rect,
