@@ -1,4 +1,3 @@
-use super::draw::SafeColorMultiply;
 impl App {
     fn refresh_control(&mut self) {
         self.shell.next_read = self.time + 4.;
