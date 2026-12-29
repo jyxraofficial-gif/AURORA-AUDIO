@@ -127,6 +127,11 @@ struct Viewport {
 
 // ----------------------------------------------------------------------------
 
+/// Whether a background egui repaint may be dispatched to the native event loop.
+fn surface_allows_repaint(surface_gate: &AtomicBool) -> bool {
+    surface_gate.load(Ordering::Acquire)
+}
+
 impl<'app> GlowWinitApp<'app> {
     pub fn new(
         event_loop: &EventLoop<UserEvent>,
@@ -254,7 +259,7 @@ impl<'app> GlowWinitApp<'app> {
             integration
                 .egui_ctx
                 .set_request_repaint_callback(move |info| {
-                    if !surface_gate.load(Ordering::Acquire) {
+                    if !surface_allows_repaint(&surface_gate) {
                         log::trace!("dropping repaint request while Android surface is detached");
                         return;
                     }
@@ -1635,11 +1640,8 @@ fn save_screenshot_and_exit(
 
 #[cfg(test)]
 mod surface_repaint_tests {
-    use std::sync::atomic::{AtomicBool, Ordering};
-
-    fn repaint_allowed(surface_attached: &AtomicBool) -> bool {
-        surface_attached.load(Ordering::Acquire)
-    }
+    use super::surface_allows_repaint;
+    use std::sync::atomic::AtomicBool;
 
     #[test]
     fn background_repaints_are_dropped_while_suspended_and_resume_once_attached() {
@@ -1648,7 +1650,7 @@ mod surface_repaint_tests {
         let playing = true;
 
         surface_attached.store(false, Ordering::Release);
-        assert!(!repaint_allowed(&surface_attached), "suspended surface must reject repaint");
+        assert!(!surface_allows_repaint(&surface_attached), "suspended surface must reject repaint");
         assert!(playing, "suspending UI must not stop playback");
 
         // Reattachment opens the gate; the host's Resumed path schedules a fresh frame
