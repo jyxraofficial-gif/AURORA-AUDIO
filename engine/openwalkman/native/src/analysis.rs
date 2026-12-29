@@ -17,7 +17,12 @@ pub fn analyze(path: &Path, duration: f64, bits: u16) -> Result<Analysis, String
     let mut peaks = vec![];
     let mut rate = 0;
     let mut mask = 0u32;
-    for pos in [0., 0.15, 0.34, 0.5, 0.72, 0.88] {
+    // Sample sixteen points across the track so peak history remains useful even
+    // when each decoder seek yields only one FFT frame (including mono sources).
+    for pos in [
+        0.00, 0.06, 0.12, 0.18, 0.24, 0.30, 0.36, 0.42,
+        0.48, 0.54, 0.60, 0.66, 0.72, 0.78, 0.84, 0.90,
+    ] {
         let Ok((mut stream, info)) =
             Stream::new(File::open(path).map_err(|e| e.to_string())?, duration * pos)
         else {
