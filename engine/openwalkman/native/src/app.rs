@@ -60,6 +60,9 @@ struct AndroidAudioHost {
     ui_ctx: std::sync::Arc<std::sync::Mutex<Option<Context>>>,
     connect: std::sync::Mutex<Option<std::sync::Arc<crate::connect::ConnectHost>>>,
     tape_active: std::sync::atomic::AtomicBool,
+    // 0 = no request, 1 = start/restart current deck target, 2 = stop current player.
+    // UI writes are latest-wins; the media supervisor consumes them off the UI thread.
+    pending_player_state: std::sync::atomic::AtomicU8,
     supervisor_started: std::sync::Once,
 }
 
@@ -79,9 +82,23 @@ fn android_audio_host() -> &'static AndroidAudioHost {
             ui_ctx: std::sync::Arc::new(std::sync::Mutex::new(None)),
             connect: std::sync::Mutex::new(None),
             tape_active: std::sync::atomic::AtomicBool::new(false),
+            pending_player_state: std::sync::atomic::AtomicU8::new(0),
             supervisor_started: std::sync::Once::new(),
         }
     })
+}
+
+#[cfg(target_os = "android")]
+fn request_android_player_state(playing: bool) {
+    let host = android_audio_host();
+    host.pending_player_state.store(
+        if playing { 1 } else { 2 },
+        std::sync::atomic::Ordering::Release,
+    );
+    if let Ok(mut seq) = host.media_wake.0.lock() {
+        *seq = seq.wrapping_add(1);
+        host.media_wake.1.notify_one();
+    }
 }
 
 #[cfg(target_os = "android")]
@@ -879,7 +896,14 @@ impl App {
         if let Ok(guard) = self.player.lock() {
             if let Some(p) = guard.as_ref() {
                 if let Ok(m) = p.meter.lock() {
-                    if !m.ended && m.error.is_none() && m.seconds.is_finite() {
+                    // A just-selected track may still have the previous Player attached
+                    // while the supervisor retires it. Never persist the old track's
+                    // position against the new UI track id.
+                    if m.track_id == Some(self.id)
+                        && !m.ended
+                        && m.error.is_none()
+                        && m.seconds.is_finite()
+                    {
                         self.position = m.seconds;
                     }
                 }
@@ -1134,8 +1158,18 @@ impl App {
         self.player.lock().ok().is_some_and(|g| g.is_some())
     }
     fn stop_player(&mut self) {
-        let old = self.player.lock().ok().and_then(|mut g| g.take());
-        drop(old);
+        // Player::drop joins the decoder/AAudio worker. Never run that join on
+        // Android's UI thread: the media supervisor retires it after a short
+        // coalescing window and only then opens the next output stream.
+        #[cfg(target_os = "android")]
+        {
+            request_android_player_state(false);
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let old = self.player.lock().ok().and_then(|mut g| g.take());
+            drop(old);
+        }
     }
     fn set_player(&mut self, p: Player) {
         let old = self.player.lock().ok().and_then(|mut g| g.replace(p));
@@ -1348,6 +1382,7 @@ mod media_transport {
     #[allow(dead_code)]
     pub(super) enum BgCmd {
         Play, Pause, Toggle, Next, Prev, SeekMs(i64),
+        StartCurrent, StopCurrent,
         ToggleShuffle, SetShuffle(bool), CycleRepeat, SetRepeat(u8),
     }
 
@@ -1387,6 +1422,16 @@ mod media_transport {
                         target.reposition = true;
                         d.queue_dirty = true;
                     }
+                }
+                StartCurrent => {
+                    target.playing = true;
+                    target.seconds = d.saved_position;
+                    target.reposition = true;
+                }
+                StopCurrent => {
+                    target.playing = false;
+                    target.seconds = d.saved_position;
+                    target.reposition = true;
                 }
                 ToggleShuffle => d.toggle_shuffle(),
                 SetShuffle(v) => d.set_shuffle(v),
@@ -1440,6 +1485,21 @@ mod media_transport {
             assert_eq!(d.current_id(), Some(1));
             assert!(!resolve(&mut d, false, 3.0, &[Prev]).playing);
             assert_eq!(d.current_id(), Some(0));
+        }
+
+        #[test]
+        fn ui_player_state_commands_use_latest_deck_position_and_restart_once() {
+            let mut d = deck();
+            d.saved_position = 17.25;
+            let started = resolve(&mut d, false, 88.0, &[StartCurrent]);
+            assert!(started.playing && started.reposition);
+            assert_eq!(started.seconds, 17.25);
+            let stopped = resolve(&mut d, true, 88.0, &[StopCurrent]);
+            assert!(!stopped.playing && stopped.reposition);
+            assert_eq!(stopped.seconds, 17.25);
+            let latest = resolve(&mut d, false, 88.0, &[StartCurrent, StopCurrent, StartCurrent]);
+            assert!(latest.playing && latest.reposition);
+            assert_eq!(latest.seconds, 17.25);
         }
 
         #[test]
@@ -1544,6 +1604,23 @@ impl App {
                                         batch.push(BgCmd::SeekMs(ms));
                                     }
                                 }
+                            }
+                        }
+                    }
+                    #[cfg(target_os = "android")]
+                    {
+                        let host = android_audio_host();
+                        if host.pending_player_state.load(std::sync::atomic::Ordering::Acquire) != 0 {
+                            // This delay is on wm-media-supervisor, never WmActivity's
+                            // main thread. Repeated gestures overwrite one atomic target.
+                            std::thread::sleep(Duration::from_millis(60));
+                            match host.pending_player_state.swap(
+                                0,
+                                std::sync::atomic::Ordering::AcqRel,
+                            ) {
+                                1 => batch.push(BgCmd::StartCurrent),
+                                2 => batch.push(BgCmd::StopCurrent),
+                                _ => {}
                             }
                         }
                     }
@@ -2231,31 +2308,39 @@ impl App {
             self.lines = self.song().lyrics();
         }
         self.sync_bg_deck();
-        let mut play_opts = self.opts.clone();
-        play_opts.iem_limited = self.shell.ceiling < 120;
-        let s = self.song();
-        let info = BgTrackInfo {
-            id: self.id,
-            path: s.path.clone(),
-            bits: s.bits(),
-            title: s.text("title").to_owned(),
-            artist: s.text("artist").to_owned(),
-            album: s.text("album").to_owned(),
-            format: s.label().to_owned(),
-            duration: s.duration(),
-            cover_path: s.cover.clone(),
-        };
-        #[cfg(windows)]
-        let win_tx = self.shell.win_media.as_ref().map(|b| b.clone_sender());
-        let p = Self::build_player_from_deck(
-            &info,
-            self.position,
-            play_opts,
-            self.shell.bg_deck.clone(),
+        // Android output transitions are executed by the single media supervisor.
+        // The 60 ms latest-wins window collapses rapid skip/swipe bursts into one
+        // retirement and one new Player/AAudio stream for the final deck target.
+        #[cfg(target_os = "android")]
+        request_android_player_state(true);
+        #[cfg(not(target_os = "android"))]
+        {
+            let mut play_opts = self.opts.clone();
+            play_opts.iem_limited = self.shell.ceiling < 120;
+            let s = self.song();
+            let info = BgTrackInfo {
+                id: self.id,
+                path: s.path.clone(),
+                bits: s.bits(),
+                title: s.text("title").to_owned(),
+                artist: s.text("artist").to_owned(),
+                album: s.text("album").to_owned(),
+                format: s.label().to_owned(),
+                duration: s.duration(),
+                cover_path: s.cover.clone(),
+            };
             #[cfg(windows)]
-            win_tx,
-        );
-        self.set_player(p);
+            let win_tx = self.shell.win_media.as_ref().map(|b| b.clone_sender());
+            let p = Self::build_player_from_deck(
+                &info,
+                self.position,
+                play_opts,
+                self.shell.bg_deck.clone(),
+                #[cfg(windows)]
+                win_tx,
+            );
+            self.set_player(p);
+        }
         self.route.clear();
         self.shell.last_autosave_at = self.time;
         self.shell.last_autosave_pos = self.position;
