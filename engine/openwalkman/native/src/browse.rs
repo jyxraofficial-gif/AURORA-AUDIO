@@ -1,3 +1,4 @@
+use super::draw::SafeColorMultiply;
 impl App {
     fn rail(&mut self, c: &Canvas, w: f32) {
         // Containerless sidebar with a single subtle feathered hairline divider on the right edge.
@@ -415,7 +416,7 @@ impl App {
                 c.p.circle_stroke(
                     c.at(68., 29.),
                     15. * c.s,
-                    Stroke::new(0.85 * c.s, GOLD.gamma_multiply(0.45)),
+                    Stroke::new(0.85 * c.s, GOLD.safe_gamma_multiply(0.45)),
                 );
                 title_x = 91.;
             }
@@ -693,7 +694,7 @@ impl App {
                     c.p.rect_stroke(
                         c.rect(16., top, 126., 24.),
                         12. * c.s,
-                        Stroke::new(0.75 * c.s, GOLD.gamma_multiply(0.55)),
+                        Stroke::new(0.75 * c.s, GOLD.safe_gamma_multiply(0.55)),
                         StrokeKind::Inside,
                     );
                     c.weight("SST Medium").label(
@@ -1400,7 +1401,7 @@ impl App {
                 area.p.rect_stroke(
                     area.rect(13., slot_top + 4., cw - 4., height - 8.),
                     10. * area.s,
-                    Stroke::new(0.9 * area.s, GOLD.gamma_multiply(0.32 * lift)),
+                    Stroke::new(0.9 * area.s, GOLD.safe_gamma_multiply(0.32 * lift)),
                     StrokeKind::Inside,
                 );
             }
