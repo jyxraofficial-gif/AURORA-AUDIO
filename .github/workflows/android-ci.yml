@@ -13,6 +13,7 @@ on:
       - main
       - feature/media-session-playback
       - work/velora-walkman-engine-foldman-ui
+      - migration/openwalkman-rust
 
 permissions:
   contents: read
