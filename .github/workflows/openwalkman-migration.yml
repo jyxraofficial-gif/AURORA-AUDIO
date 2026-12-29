@@ -52,6 +52,31 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Initialize emulator diagnostics
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p emulator-diagnostics/native-crash
+          {
+            echo "OpenWalkman emulator diagnostics"
+            echo "Run ID: ${GITHUB_RUN_ID}"
+            echo "Run attempt: ${GITHUB_RUN_ATTEMPT}"
+            echo "Commit: ${GITHUB_SHA}"
+            echo "Branch: ${GITHUB_REF_NAME}"
+            echo "Job started: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "Status: workflow initialized; detailed device logs will be appended if emulator starts."
+          } > emulator-diagnostics/README.txt
+          : > emulator-diagnostics/logcat.txt
+          : > emulator-diagnostics/native-crash/native-crash-signatures.txt
+          echo "Native symbols: match tombstone BuildId to unstripped libwm_native.so; capture R8 mapping when generated." > emulator-diagnostics/native-crash/symbol-mapping-notes.txt
+
+      - name: Install native test system dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y pkg-config libasound2-dev
+
       - name: Set up Java 17
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
         with:
