@@ -191,7 +191,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: |
-            set -euo pipefail
+            set -eu
             WORKSPACE="$PWD"
             DIAG="$WORKSPACE/emulator-diagnostics"
             mkdir -p "$DIAG"
