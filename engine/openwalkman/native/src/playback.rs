@@ -345,7 +345,7 @@ impl Player {
             meter.clone(),
             dsp.clone(),
         );
-        let job = thread::Builder::new()
+        let job = match thread::Builder::new()
             .name("wm-audio-decode".into())
             .spawn(move || {
                 if exclusive_mode {
@@ -363,8 +363,17 @@ impl Player {
                         meter.error = Some(friendly_audio_error(msg));
                     }
                 }
-            })
-            .expect("spawn audio decoder thread");
+            }) {
+            Ok(job) => Some(job),
+            Err(error) => {
+                let message = format!("Could not start audio decoder thread: {error}");
+                eprintln!("{message}");
+                if let Ok(mut state) = meter.lock() {
+                    state.error = Some(message);
+                }
+                None
+            }
+        };
         Self {
             stop,
             is_tail,
@@ -372,7 +381,7 @@ impl Player {
             exclusive_mode,
             tape_scrub,
             meter,
-            job: Some(job),
+            job,
             mix,
             dsp,
             cmd_tx,
