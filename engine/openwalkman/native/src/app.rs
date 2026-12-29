@@ -63,6 +63,7 @@ struct AndroidAudioHost {
     // 0 = no request, 1 = start/restart current deck target, 2 = stop current player.
     // UI writes are latest-wins; the media supervisor consumes them off the UI thread.
     pending_player_state: std::sync::atomic::AtomicU8,
+    retired_players: std::sync::Mutex<Vec<Player>>,
     supervisor_started: std::sync::Once,
 }
 
@@ -83,9 +84,22 @@ fn android_audio_host() -> &'static AndroidAudioHost {
             connect: std::sync::Mutex::new(None),
             tape_active: std::sync::atomic::AtomicBool::new(false),
             pending_player_state: std::sync::atomic::AtomicU8::new(0),
+            retired_players: std::sync::Mutex::new(Vec::new()),
             supervisor_started: std::sync::Once::new(),
         }
     })
+}
+
+#[cfg(target_os = "android")]
+fn retire_android_player(player: Player) {
+    let host = android_audio_host();
+    if let Ok(mut retired) = host.retired_players.lock() {
+        retired.push(player);
+    }
+    if let Ok(mut seq) = host.media_wake.0.lock() {
+        *seq = seq.wrapping_add(1);
+        host.media_wake.1.notify_one();
+    }
 }
 
 #[cfg(target_os = "android")]
@@ -1610,6 +1624,9 @@ impl App {
                     #[cfg(target_os = "android")]
                     {
                         let host = android_audio_host();
+                        let retired = host.retired_players.lock()
+                            .map(|mut q| std::mem::take(&mut *q)).unwrap_or_default();
+                        drop(retired);
                         if host.pending_player_state.load(std::sync::atomic::Ordering::Acquire) != 0 {
                             // This delay is on wm-media-supervisor, never WmActivity's
                             // main thread. Repeated gestures overwrite one atomic target.
@@ -1764,6 +1781,7 @@ impl App {
                                         connect.apply_optimistic_remote_mirror(|s| s.position_s = pos_s);
                                         connect.send_session_cmd(RemoteCmd::Seek { position_s: pos_s });
                                     }
+                                    BgCmd::StartCurrent | BgCmd::StopCurrent => {}
                                     BgCmd::ToggleShuffle => {
                                         cur_shuf = !cur_shuf;
                                         let v = cur_shuf;
@@ -2293,7 +2311,14 @@ impl App {
         }
     }
     fn start(&mut self) {
-        self.shell.tail = None;
+        #[cfg(target_os = "android")]
+        if let Some((tail, _)) = self.shell.tail.take() {
+            retire_android_player(tail);
+        } else {
+            self.shell.tail = None;
+        }
+        #[cfg(not(target_os = "android"))]
+        { self.shell.tail = None; }
         self.stop_player();
         if self.lib.songs.is_empty() {
             return;
@@ -2359,7 +2384,14 @@ impl App {
         self.toggle_local();
     }
     fn toggle_local(&mut self) {
-        self.shell.tail = None;
+        #[cfg(target_os = "android")]
+        if let Some((tail, _)) = self.shell.tail.take() {
+            retire_android_player(tail);
+        } else {
+            self.shell.tail = None;
+        }
+        #[cfg(not(target_os = "android"))]
+        { self.shell.tail = None; }
         self.pulse = self.time;
         if self.shell.connect_incoming_stream.is_some() {
             if self.is_playing() {
@@ -2471,7 +2503,14 @@ impl App {
             return;
         }
         self.has_session = true;
-        self.shell.tail = None;
+        #[cfg(target_os = "android")]
+        if let Some((tail, _)) = self.shell.tail.take() {
+            retire_android_player(tail);
+        } else {
+            self.shell.tail = None;
+        }
+        #[cfg(not(target_os = "android"))]
+        { self.shell.tail = None; }
         self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
         self.q = self.queue.update(&msg);
         let id = self.q["id"].as_u64().unwrap_or(0) as usize;
@@ -2852,7 +2891,14 @@ impl App {
             }
         }
         if !self.is_playing() {
-            self.shell.tail = None;
+            #[cfg(target_os = "android")]
+            if let Some((tail, _)) = self.shell.tail.take() {
+                retire_android_player(tail);
+            } else {
+                self.shell.tail = None;
+            }
+            #[cfg(not(target_os = "android"))]
+            { self.shell.tail = None; }
         }
         if ended {
             if self.shell.connect_shared_queue.is_some() {
@@ -2879,11 +2925,22 @@ impl App {
             self.shell.last_autosave_pos = self.position;
             self.save();
         }
-        if let Some((old, duration)) = &self.shell.tail {
+        let tail_finished = self.shell.tail.as_ref().is_some_and(|(old, duration)| {
             let tail_ended = old.meter.lock().map(|meter| meter.ended).unwrap_or(false);
-            if self.position >= *duration || tail_ended {
+            self.position >= *duration || tail_ended
+        });
+        if tail_finished {
+            #[cfg(target_os = "android")]
+            if let Some((tail, _)) = self.shell.tail.take() {
+                retire_android_player(tail);
+            } else {
                 self.shell.tail = None;
             }
+            #[cfg(not(target_os = "android"))]
+            { self.shell.tail = None; }
+        }
+        if let Some((old, duration)) = &self.shell.tail {
+            let _ = (old, duration);
             if self.route.contains("Direct") {
                 self.route = self.route.replace("Direct", "Crossfade")
             } else if !self.route.is_empty() {
