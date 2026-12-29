@@ -1,4 +1,4 @@
-use super::draw::SafeColorMultiply;
+use super::draw::{safe_alpha_u8, safe_color_factor, SafeColorMultiply};
 use super::*;
 impl App {
     pub(super) fn choose_output(&mut self, c: &Canvas) {
@@ -1285,7 +1285,7 @@ impl App {
                                 255,
                                 215,
                                 134,
-                                (255.0 * eff_fade).round().clamp(0.0, 255.0) as u8,
+                                safe_alpha_u8(eff_fade),
                             ),
                         );
                     } else {
@@ -1315,7 +1315,7 @@ impl App {
                             (last_r, lc.rows[last_r].x_max + blur_span * 0.85)
                         } else {
                             let c_int = count.floor() as usize;
-                            let c_frac = count.fract() as f32;
+                            let c_frac = if count.is_finite() { count.fract() as f32 } else { 0.0 };
                             let mut found = (0usize, lc.rows[0].x_min);
                             for (ri, rspan) in lc.rows.iter().enumerate() {
                                 if c_int < rspan.char_end || ri + 1 == lc.rows.len() {
@@ -1478,14 +1478,14 @@ impl App {
                                         255,
                                         215,
                                         134,
-                                        (255.0 * eff_fade) as u8,
+                                        safe_alpha_u8(eff_fade),
                                     )
                                 } else if ri > active_row {
                                     Color32::from_rgba_unmultiplied(
                                         255,
                                         255,
                                         255,
-                                        (118.0 * eff_fade) as u8,
+                                        safe_alpha_u8(eff_fade * (118.0 / 255.0)),
                                     )
                                 } else {
                                     elrc_sweep_vertex_color(v.pos.x, sweep_x, blur_span, eff_fade)
@@ -1562,7 +1562,7 @@ pub(super) fn elrc_sweep_vertex_color(vx: f32, sweep_x: f32, blur_span: f32, fad
     let r = (sung_r + (255.0 - sung_r) * s).round().clamp(0.0, 255.0) as u8;
     let g = (sung_g + (255.0 - sung_g) * s).round().clamp(0.0, 255.0) as u8;
     let b = (sung_b + (255.0 - sung_b) * s).round().clamp(0.0, 255.0) as u8;
-    let a = ((255.0 + (118.0 - 255.0) * s) * fade).round().clamp(0.0, 255.0) as u8;
+    let a = safe_alpha_u8(((255.0 + (118.0 - 255.0) * s) / 255.0) * safe_color_factor(fade));
     Color32::from_rgba_unmultiplied(r, g, b, a)
 }
 impl eframe::App for App {
@@ -1753,7 +1753,7 @@ impl eframe::App for App {
                 tc.p.rect_filled(
                     pill_rect.expand(2.5 * tc.s).translate(vec2(0., 3. * tc.s)),
                     (rad + 2.5) * tc.s,
-                    Color32::from_black_alpha((118. * alpha) as u8),
+                    Color32::from_black_alpha(safe_alpha_u8((118.0 / 255.0) * safe_color_factor(alpha))),
                 );
                 tc.fill(
                     px,
@@ -1768,7 +1768,7 @@ impl eframe::App for App {
                     rad * tc.s,
                     Stroke::new(
                         1.0 * tc.s,
-                        Color32::from_rgba_unmultiplied(245, 206, 121, (148. * alpha) as u8),
+                        Color32::from_rgba_unmultiplied(245, 206, 121, safe_alpha_u8((148.0 / 255.0) * safe_color_factor(alpha))),
                     ),
                     StrokeKind::Inside,
                 );
