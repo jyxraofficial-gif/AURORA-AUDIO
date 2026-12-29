@@ -200,7 +200,6 @@ jobs:
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
         with:
-          shell: bash
           working-directory: ${{ github.workspace }}
           api-level: 35
           arch: x86_64
