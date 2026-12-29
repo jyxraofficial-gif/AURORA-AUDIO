@@ -6,7 +6,7 @@ use super::{
 };
 use eframe::egui::*;
 use serde_json::{json, Value};
-use std::{collections::HashMap, path::PathBuf, time::Duration};
+use std::{collections::{HashMap, HashSet}, path::PathBuf, time::Duration};
 use wm_player::queue::Queue as PlayOrder;
 #[path = "views.rs"]
 mod views;
@@ -1203,7 +1203,8 @@ impl App {
             // Rebuilding every track entry on every sync caused avoidable allocation/copy work
             // during rapid Next/Shuffle bursts. Only evict IDs no longer present and populate
             // newly referenced tracks; queue order/index remain the authoritative snapshot.
-            deck.tracks.retain(|id, _| order.contains(id) || original.contains(id));
+            let retained_ids: HashSet<usize> = order.iter().chain(original.iter()).copied().collect();
+            deck.tracks.retain(|id, _| retained_ids.contains(id));
             for &tid in order.iter().chain(original.iter()) {
                 if deck.tracks.contains_key(&tid) {
                     continue;
