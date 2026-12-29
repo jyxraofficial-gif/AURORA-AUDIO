@@ -64,9 +64,15 @@ jobs:
           "$SDKMANAGER" --install "build-tools;36.0.0"
           "$SDKMANAGER" --install "ndk;28.2.13676358"
           test -d "$SDK_ROOT/ndk/28.2.13676358"
+          NDK_ROOT="$SDK_ROOT/ndk/28.2.13676358"
+          test -x "$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/28.2.13676358" >> "$GITHUB_ENV"
-          echo "$SDK_ROOT/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
+          # cargo-ndk and Gradle tooling must resolve the same pinned NDK.
+          # Override runner-provided stale ANDROID_NDK_ROOT values explicitly.
+          echo "ANDROID_NDK_HOME=$NDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK_ROOT" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$NDK_ROOT" >> "$GITHUB_ENV"
+          echo "$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
 
       - name: Set up Rust for Android ARM64 and x86_64
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
@@ -177,11 +183,24 @@ jobs:
           grep -F 'Build.VERSION.SDK_INT < 34' app/src/main/java/app/wm/nativeplayer/WmDsdAudioTrack.java
           echo "PASS: javac, exported JNI symbols, and manifest minSdk=26 targetSdk=36."
  
+      - name: Verify pinned NDK environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          EXPECTED="$ANDROID_HOME/ndk/28.2.13676358"
+          test -d "$EXPECTED"
+          test "$ANDROID_NDK_HOME" = "$EXPECTED"
+          test "$ANDROID_NDK_ROOT" = "$EXPECTED"
+          test "$NDK_HOME" = "$EXPECTED"
+          "$EXPECTED/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" --version
+          echo "PASS: all Android NDK environment variables resolve to $EXPECTED."
+
       - name: Smoke test WmActivity on x86_64 Android emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
         with:
+          shell: bash
           working-directory: ${{ github.workspace }}
           api-level: 35
           arch: x86_64
