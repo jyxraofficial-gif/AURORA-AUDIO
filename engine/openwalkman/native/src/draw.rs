@@ -8,10 +8,11 @@ use std::{
 /// Keeps opacity multipliers finite and inside ecolor's valid [0, 1] range.
 /// This is deliberately not a brightness/gain helper: values above one are opacity-clamped.
 pub(super) fn safe_color_factor(factor: f32) -> f32 {
-    if factor.is_finite() {
-        factor.clamp(0.0, 1.0)
-    } else {
+    // clamp preserves the sign bit of -0.0; canonicalize non-positive inputs first.
+    if !factor.is_finite() || factor <= 0.0 {
         0.0
+    } else {
+        factor.min(1.0)
     }
 }
 
