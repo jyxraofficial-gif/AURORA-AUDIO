@@ -241,7 +241,7 @@ fn android_main(app: winit::platform::android::activity::AndroidApp) {
         let payload = info.payload().downcast_ref::<&str>().copied()
             .or_else(|| info.payload().downcast_ref::<String>().map(String::as_str)).unwrap_or("non-string panic payload");
         let report = format!(
-            "\\n===== RUST PANIC @ unix:{timestamp} =====\\nmessage: {payload}\\nlocation: {location}\\nthread: {:?}\\nrecent_app_state: {}\\nbacktrace:\\n{:?}\\n",
+            "\n===== RUST PANIC @ unix:{timestamp} =====\nmessage: {payload}\nlocation: {location}\nthread: {:?}\nrecent_app_state: {}\nbacktrace:\n{:?}\n",
             std::thread::current().name(), crash_context(), std::backtrace::Backtrace::force_capture()
         );
         eprintln!("{report}");
