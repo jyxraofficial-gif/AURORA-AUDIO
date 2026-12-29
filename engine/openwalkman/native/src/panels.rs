@@ -1,4 +1,3 @@
-use super::draw::SafeColorMultiply;
 
 /// Shared boundary guard for animation clocks, phases, and opacity multipliers.
 /// Non-finite/negative values become zero; finite values are capped at the caller's bound.
