@@ -3,25 +3,6 @@ use std::{
     collections::HashMap,
     hash::{Hash, Hasher},
     sync::{Arc, Mutex},
-    #[test]
-    fn finite_factor_rejects_non_finite_and_negative_values_without_clipping_boosts() {
-        assert_eq!(finite_factor(f32::NAN), 0.0);
-        assert_eq!(finite_factor(f32::INFINITY), 0.0);
-        assert_eq!(finite_factor(f32::NEG_INFINITY), 0.0);
-        assert_eq!(finite_factor(-0.5), 0.0);
-        assert_eq!(finite_factor(0.75), 0.75);
-        assert_eq!(finite_factor(1.45), 1.45);
-    }
-
-    #[test]
-    fn finite_alpha_is_bounded_and_finite() {
-        assert_eq!(finite_alpha(f32::NAN), 0.0);
-        assert_eq!(finite_alpha(f32::INFINITY), 0.0);
-        assert_eq!(finite_alpha(-0.5), 0.0);
-        assert_eq!(finite_alpha(0.4), 0.4);
-        assert_eq!(finite_alpha(1.5), 1.0);
-    }
-
 };
 
 pub const WHITE: Color32 = Color32::WHITE;
@@ -2463,4 +2444,23 @@ mod tests {
         assert!((expanded.center().x - 100.0).abs() < 1e-4);
         assert!((expanded.center().y - 200.0).abs() < 1e-4);
     }
+    #[test]
+    fn finite_factor_rejects_non_finite_and_negative_values_without_clipping_boosts() {
+        assert_eq!(finite_factor(f32::NAN), 0.0);
+        assert_eq!(finite_factor(f32::INFINITY), 0.0);
+        assert_eq!(finite_factor(f32::NEG_INFINITY), 0.0);
+        assert_eq!(finite_factor(-0.5), 0.0);
+        assert_eq!(finite_factor(0.75), 0.75);
+        assert_eq!(finite_factor(1.45), 1.45);
+    }
+
+    #[test]
+    fn finite_alpha_is_bounded_and_finite() {
+        assert_eq!(finite_alpha(f32::NAN), 0.0);
+        assert_eq!(finite_alpha(f32::INFINITY), 0.0);
+        assert_eq!(finite_alpha(-0.5), 0.0);
+        assert_eq!(finite_alpha(0.4), 0.4);
+        assert_eq!(finite_alpha(1.5), 1.0);
+    }
+
 }
