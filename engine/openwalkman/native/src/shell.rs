@@ -14,9 +14,14 @@ fn ease(v: f32) -> f32 {
 }
 fn job<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Receiver<T> {
     let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = tx.send(f());
-    });
+    // A worker-thread creation failure must not panic the NativeActivity.
+    // Dropping the sender leaves the receiver disconnected; existing polling
+    // paths already treat a disconnected worker as a failed background job.
+    let _ = std::thread::Builder::new()
+        .name("wm-background-job".into())
+        .spawn(move || {
+            let _ = tx.send(f());
+        });
     rx
 }
 #[derive(Clone, Copy)]
@@ -2182,9 +2187,13 @@ impl App {
         }
         let (tx, rx) = mpsc::channel();
         let total = info.asset_size;
-        std::thread::spawn(move || {
-            crate::updater::download_and_launch(info, tx);
-        });
+        // If Android cannot allocate another worker, close the channel so
+        // pump_updates reports a failed download instead of crashing the app.
+        let _ = std::thread::Builder::new()
+            .name("wm-update-download".into())
+            .spawn(move || {
+                crate::updater::download_and_launch(info, tx);
+            });
         self.shell.update_dl_rx = Some(rx);
         self.shell.update_status = crate::updater::UpdateState::Downloading {
             downloaded: 0,
@@ -2632,7 +2641,11 @@ impl App {
             faders.push(tail_p.fader());
         }
         if !faders.is_empty() {
-            std::thread::spawn(move || {
+            // Fade-out is best-effort during shutdown; thread exhaustion must
+            // never turn an ordinary quit action into a process panic.
+            let _ = std::thread::Builder::new()
+                .name("wm-quit-fade".into())
+                .spawn(move || {
                 let starts: Vec<f32> = faders
                     .iter()
                     .map(|f| f32::from_bits(f.load(Ordering::Relaxed)))
