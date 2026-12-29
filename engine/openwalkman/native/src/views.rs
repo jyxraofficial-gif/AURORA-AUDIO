@@ -1,3 +1,4 @@
+use super::draw::SafeColorMultiply;
 use super::*;
 impl App {
     pub(super) fn choose_output(&mut self, c: &Canvas) {
@@ -274,7 +275,7 @@ impl App {
             b.p.rect_stroke(
                 b.rect(14., y, 332., 30.),
                 12. * b.s,
-                Stroke::new(0.75 * b.s, GOLD.gamma_multiply(0.55)),
+                Stroke::new(0.75 * b.s, GOLD.safe_gamma_multiply(0.55)),
                 StrokeKind::Inside,
             );
             b.glow_text(180., y + 15., 11.4, GOLD, GOLD, lf.glow, msg);
@@ -361,7 +362,7 @@ impl App {
             28.,
             stage_h + 38.,
             8.,
-            GOLD.gamma_multiply(if active_eq { 0.10 } else { 0.04 }),
+            GOLD.safe_gamma_multiply(if active_eq { 0.10 } else { 0.04 }),
         );
 
         // Subtle horizontal dB reference lines (+10, +5, 0, -5, -10)
@@ -386,7 +387,7 @@ impl App {
             pts.push(b.at(x, ky));
         }
         let curve_col = if active_eq && self.opts.fx.eq_on {
-            GOLD.gamma_multiply(0.55)
+            GOLD.safe_gamma_multiply(0.55)
         } else {
             rgba(72)
         };
@@ -421,7 +422,7 @@ impl App {
             if active_eq && self.opts.fx.eq_on && val.abs() > 0.05 {
                 let top_bar = y_knob.min(y_zero);
                 let h_bar = (y_knob - y_zero).abs();
-                b.fill(x - 1.4, top_bar, 2.8, h_bar, 1.4, GOLD.gamma_multiply(0.75));
+                b.fill(x - 1.4, top_bar, 2.8, h_bar, 1.4, GOLD.safe_gamma_multiply(0.75));
             }
             let band_feel = b.feel(
                 Id::new(("eq-band", i)),
@@ -1243,7 +1244,7 @@ impl App {
                         g,
                         if line_feel.glow > 0.02 {
                             mix(rgba(base_a as u8), GOLD, line_feel.glow * 0.72)
-                                .gamma_multiply(fade)
+                                .safe_gamma_multiply(fade)
                         } else {
                             rgba(base_a as u8)
                         },
@@ -1471,7 +1472,7 @@ impl App {
                                 .extend(row.visuals.mesh.indices.iter().map(|idx| idx + base_v));
                             for (vi, v) in row.visuals.mesh.vertices.iter().enumerate() {
                                 let col = if !row.visuals.glyph_vertex_range.contains(&vi) {
-                                    v.color.gamma_multiply(eff_fade)
+                                    v.color.safe_gamma_multiply(eff_fade)
                                 } else if ri < active_row || fully_sung {
                                     Color32::from_rgba_unmultiplied(
                                         255,
