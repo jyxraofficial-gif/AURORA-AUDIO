@@ -835,7 +835,7 @@ impl App {
                         app.shell.ambience.defer(app.time);
                         app.id = cur_id;
                         app.has_session = true;
-                        app.lines = app.lib.songs[cur_id].lyrics();
+                        app.request_lyrics();
                         app.q = app.queue.update(&json!({
                             "op": "restore",
                             "items": original,
