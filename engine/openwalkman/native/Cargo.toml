@@ -85,6 +85,7 @@ max_sdk_version=32
 name="android.permission.MANAGE_EXTERNAL_STORAGE"
 
 [patch.crates-io]
+eframe = { path = "vendor/eframe" }
 egui_glow = { path = "vendor/egui_glow" }
 egui-winit = { path = "vendor/egui-winit" }
 winit = { path = "vendor/winit" }

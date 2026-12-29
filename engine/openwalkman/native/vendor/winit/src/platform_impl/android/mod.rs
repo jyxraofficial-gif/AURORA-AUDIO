@@ -617,7 +617,11 @@ impl<T: 'static> EventLoop<T> {
         self.pending_redraw |= self.redraw_flag.get_and_reset();
 
         timeout =
-            if self.running && (self.pending_redraw || self.user_events_receiver.has_incoming()) {
+            if self.running
+                && self.window_attached
+                && self.android_app.native_window().is_some()
+                && (self.pending_redraw || self.user_events_receiver.has_incoming())
+            {
                 // If we already have work to do then we don't want to block on the next poll
                 Some(Duration::ZERO)
             } else {
@@ -648,6 +652,8 @@ impl<T: 'static> EventLoop<T> {
                     // We also ignore wake ups while suspended.
                     self.pending_redraw |= self.redraw_flag.get_and_reset();
                     if !self.running
+                        || !self.window_attached
+                        || self.android_app.native_window().is_none()
                         || (!self.pending_redraw && !self.user_events_receiver.has_incoming())
                     {
                         return;
