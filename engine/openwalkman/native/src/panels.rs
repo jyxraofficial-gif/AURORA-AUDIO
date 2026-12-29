@@ -1,3 +1,30 @@
+/// Keeps the acoustic-calibration animation clock finite and non-negative.
+fn sanitize_acoustic_elapsed(elapsed: f32) -> f32 {
+    if elapsed.is_finite() {
+        elapsed.max(0.0)
+    } else {
+        0.0
+    }
+}
+
+/// Returns a finite ring phase in [0, 1] for the acoustic calibration animation.
+fn acoustic_ring_phase(elapsed: f32, ring: usize) -> f32 {
+    let elapsed = sanitize_acoustic_elapsed(elapsed);
+    let phase = (elapsed * 0.55 + ring as f32 / 3.0).fract();
+    if phase.is_finite() {
+        phase.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
+/// Returns a finite opacity multiplier suitable for ecolor's gamma_multiply.
+fn acoustic_ring_fade(elapsed: f32, ring: usize) -> f32 {
+    (1.0 - acoustic_ring_phase(elapsed, ring))
+        .powf(1.35)
+        .clamp(0.0, 1.0)
+}
+
 impl App {
     fn choice(&self, c: &Canvas, y: f32, label: &str, on: bool) -> bool {
         let feel = c.feel(Id::new(("choice-row", label)), 15., y - 20., 330., 40., GOLD);
@@ -2153,12 +2180,14 @@ impl App {
         // Animated Acoustic Calibration Stage (60-120 FPS concentric Walkman Gold sonar)
         let stage_cx = cx + cw * 0.5;
         let stage_cy = cy + 128.;
-        let elapsed = (self.time - self.shell.nc_opt_started_at).max(0.) as f32;
+        let elapsed = sanitize_acoustic_elapsed(
+            (self.time - self.shell.nc_opt_started_at).max(0.) as f32,
+        );
         if running {
             for ring in 0..3 {
-                let p = (elapsed * 0.55 + ring as f32 / 3.0).fract();
+                let p = acoustic_ring_phase(elapsed, ring);
                 let rad = 26. + p * 44.;
-                let fade = (1.0 - p).powf(1.35);
+                let fade = acoustic_ring_fade(elapsed, ring);
                 let sw = (1.6 - 0.7 * p) * c.s;
                 c.glow_stroke_circle(c.at(stage_cx, stage_cy), rad * c.s, sw, GOLD, 0.48 * fade);
                 c.p.circle_stroke(
@@ -3863,5 +3892,52 @@ impl App {
         } else if cancel || (c.clicked && !card.contains(c.at(c.pointer.x, c.pointer.y))) {
             self.dismiss_modal();
         }
+    }
+}
+
+
+#[cfg(test)]
+mod acoustic_animation_tests {
+    use super::{acoustic_ring_fade, acoustic_ring_phase, sanitize_acoustic_elapsed};
+
+    #[test]
+    fn acoustic_elapsed_rejects_non_finite_and_negative_values() {
+        for elapsed in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1.0] {
+            assert_eq!(sanitize_acoustic_elapsed(elapsed), 0.0);
+        }
+    }
+
+    #[test]
+    fn acoustic_elapsed_preserves_zero_large_and_normal_values() {
+        assert_eq!(sanitize_acoustic_elapsed(0.0), 0.0);
+        assert_eq!(sanitize_acoustic_elapsed(f32::MAX), f32::MAX);
+        assert_eq!(sanitize_acoustic_elapsed(12.5), 12.5);
+    }
+
+    #[test]
+    fn acoustic_ring_phase_and_fade_are_finite_and_bounded() {
+        for elapsed in [
+            f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            -10.0,
+            0.0,
+            f32::MAX,
+            12.5,
+        ] {
+            for ring in 0..3 {
+                let phase = acoustic_ring_phase(elapsed, ring);
+                let fade = acoustic_ring_fade(elapsed, ring);
+                assert!(phase.is_finite() && (0.0..=1.0).contains(&phase));
+                assert!(fade.is_finite() && (0.0..=1.0).contains(&fade));
+            }
+        }
+    }
+
+    #[test]
+    fn acoustic_ring_fade_has_expected_zero_elapsed_value() {
+        assert_eq!(acoustic_ring_phase(0.0, 0), 0.0);
+        assert_eq!(acoustic_ring_fade(0.0, 0), 1.0);
+        assert_eq!(acoustic_ring_fade(-1.0, 0), 1.0);
     }
 }
