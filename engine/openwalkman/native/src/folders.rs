@@ -46,7 +46,10 @@ pub fn scan_all(
     known: HashSet<PathBuf>,
 ) -> Receiver<Result<Vec<Song>, String>> {
     let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
+    let worker_tx = tx.clone();
+    let scan = thread::Builder::new()
+        .name("wm-library-scan".into())
+        .spawn(move || {
         let mut paths = vec![];
         let mut readable = 0usize;
         for root in &roots {
@@ -56,7 +59,7 @@ pub fn scan_all(
             }
         }
         if readable == 0 {
-            let _ = tx.send(Err("Music folder unavailable".into()));
+            let _ = worker_tx.send(Err("Music folder unavailable".into()));
             return;
         }
         paths.sort();
@@ -65,13 +68,16 @@ pub fn scan_all(
         for path in paths {
             if !known.contains(&path) {
                 let _ = db.decode_file(&path);
-                if db.songs.len() >= 48 && tx.send(Ok(std::mem::take(&mut db.songs))).is_err() {
+                if db.songs.len() >= 48 && worker_tx.send(Ok(std::mem::take(&mut db.songs))).is_err() {
                     return;
                 }
             }
         }
-        let _ = tx.send(Ok(db.songs));
+        let _ = worker_tx.send(Ok(db.songs));
     });
+    if let Err(error) = scan {
+        let _ = tx.send(Err(format!("Could not start music scan: {error}")));
+    }
     rx
 }
 #[test]

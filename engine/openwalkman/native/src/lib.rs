@@ -205,12 +205,21 @@ fn android_main(app: winit::platform::android::activity::AndroidApp) {
     let crash_dir = app.internal_data_path().unwrap_or_else(std::env::temp_dir);
     let panic_log_dir = crash_dir.clone();
     std::panic::set_hook(Box::new(move |info| {
-        let _ = fs::create_dir_all(&panic_log_dir);
-        let _ = fs::write(
-            panic_log_dir.join("crash.log"),
-            format!("{info}\\n{:?}\\n", std::backtrace::Backtrace::force_capture()),
+        let report = format!(
+            "OpenWalkman native panic\\nthread: {:?}\\n{info}\\n{:?}\\n",
+            std::thread::current().name(),
+            std::backtrace::Backtrace::force_capture()
         );
-        eprintln!("OpenWalkman native panic: {info}");
+        eprintln!("{report}");
+        let _ = fs::create_dir_all(&panic_log_dir);
+        if let Ok(mut file) = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(panic_log_dir.join("crash.log"))
+        {
+            use std::io::Write as _;
+            let _ = file.write_all(report.as_bytes());
+        }
     }));
 
     struct ActivityGuard;
