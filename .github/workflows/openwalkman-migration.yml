@@ -136,11 +136,40 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
 
-      - name: Run OpenWalkman native unit tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          cargo test --manifest-path engine/openwalkman/native/Cargo.toml --lib --locked
+      - name: Compile and run OpenWalkman native unit tests on Android x86_64
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
+        with:
+          working-directory: ${{ github.workspace }}
+          api-level: 35
+          arch: x86_64
+          profile: pixel_2
+          cores: 2
+          ram-size: 2048M
+          heap-size: 512M
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            NDK_CLANG="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android35-clang"
+            test -x "$NDK_CLANG"
+            export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$NDK_CLANG"
+            RUNNER="$RUNNER_TEMP/wm-android-test-runner"
+            cat > "$RUNNER" <<'RUNNER_EOF'
+            #!/usr/bin/env bash
+            set -euo pipefail
+            binary="$1"
+            shift
+            remote="/data/local/tmp/wm-native-tests"
+            adb push "$binary" "$remote" >/dev/null
+            adb shell chmod 755 "$remote"
+            adb shell "$remote" "$@"
+            RUNNER_EOF
+            chmod +x "$RUNNER"
+            export CARGO_TARGET_X86_64_LINUX_ANDROID_RUNNER="$RUNNER"
+            cargo test --manifest-path engine/openwalkman/native/Cargo.toml --target x86_64-linux-android --lib --locked
 
       - name: Lint unapproved ecolor color multipliers
         shell: bash
