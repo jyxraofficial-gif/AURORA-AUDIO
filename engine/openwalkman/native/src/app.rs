@@ -2458,8 +2458,8 @@ impl App {
         }
         self.sync_bg_deck();
         // Android output transitions are executed by the single media supervisor.
-        // The 60 ms latest-wins window collapses rapid skip/swipe bursts into one
-        // retirement and one new Player/AAudio stream for the final deck target.
+        // It consumes each pending UI transition on wake, retiring the previous
+        // Player once before opening the final target for that gesture.
         #[cfg(target_os = "android")]
         request_android_player_state(true);
         #[cfg(not(target_os = "android"))]

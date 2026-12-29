@@ -55,13 +55,13 @@ impl Drop for AndroidAudioStream {
     }
 }
 
-const AAudio_TEARDOWN_BUDGET: std::time::Duration = std::time::Duration::from_millis(350);
+const AAUDIO_TEARDOWN_BUDGET: std::time::Duration = std::time::Duration::from_millis(350);
 
 fn settle_aaudio_stream(stream: &AudioStream) {
-    use crate::app::aaudio_teardown::{next_action, Action, State};
+    use crate::app::aaudio_teardown::{next_action, Action};
     use std::time::Instant;
 
-    let deadline = Instant::now() + AAudio_TEARDOWN_BUDGET;
+    let deadline = Instant::now() + AAUDIO_TEARDOWN_BUDGET;
     let mut state = stream.state();
     let mut stop_requested = false;
 
