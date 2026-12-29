@@ -1,4 +1,3 @@
-use super::draw::{safe_alpha_u8, safe_color_factor, SafeColorMultiply};
 use super::*;
 impl App {
     pub(super) fn choose_output(&mut self, c: &Canvas) {
