@@ -12,7 +12,7 @@
 use crate::audio_ring::{PcmRing, RenderKernel};
 use ndk::audio::{
     AudioCallbackResult, AudioDirection, AudioFormat, AudioPerformanceMode, AudioSharingMode,
-    AudioStream, AudioStreamBuilder,
+    AudioStream, AudioStreamBuilder, AudioStreamState,
 };
 use std::{
     ffi::c_void,
@@ -32,7 +32,7 @@ pub fn boost_audio_thread() {
 }
 
 pub struct AndroidAudioStream {
-    stream: AudioStream,
+    stream: Option<AudioStream>,
     pub ring: Arc<PcmRing>,
     pub count: Arc<AtomicU64>,
     pub failed: Arc<AtomicBool>,
@@ -41,10 +41,74 @@ pub struct AndroidAudioStream {
 
 impl Drop for AndroidAudioStream {
     fn drop(&mut self) {
-        // Request stop exactly once. Calling pause immediately before stop can race
-        // AAudio's asynchronous PAUSING transition and produce safeStop_l warnings.
-        // AudioStream closes its native handle when this owner is dropped.
-        let _ = self.stream.request_stop();
+        // The stream is !Send and is dropped on its owning audio worker. Wait briefly
+        // for asynchronous transitions, request stop only from an active state, then
+        // let ndk's close path perform the framework callback shutdown/join.
+        if let Some(stream) = self.stream.take() {
+            settle_aaudio_stream(&stream);
+            // ndk 0.9's AudioStream::drop wraps AAudioStream_close in unwrap(). Keep
+            // that upstream panic from unwinding through Player teardown. The native
+            // close path is still invoked exactly once; no callback context is copied
+            // or retained separately from the stream wrapper.
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(stream)));
+        }
+    }
+}
+
+const AAudio_TEARDOWN_BUDGET: std::time::Duration = std::time::Duration::from_millis(350);
+
+fn settle_aaudio_stream(stream: &AudioStream) {
+    use crate::app::aaudio_teardown::{next_action, Action, State};
+    use std::time::Instant;
+
+    let deadline = Instant::now() + AAudio_TEARDOWN_BUDGET;
+    let mut state = stream.state();
+    let mut stop_requested = false;
+
+    loop {
+        let timed_out = Instant::now() >= deadline;
+        match next_action(map_aaudio_state(state), stop_requested, timed_out) {
+            Action::Close => return,
+            Action::RequestStop => {
+                stop_requested = true;
+                if stream.request_stop().is_err() {
+                    return;
+                }
+                state = stream.state();
+            }
+            Action::Wait => {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    return;
+                }
+                let timeout_ns = remaining.as_nanos().min(i64::MAX as u128) as i64;
+                match stream.wait_for_state_change(state, timeout_ns) {
+                    Ok(next) => state = next,
+                    Err(_) => return,
+                }
+            }
+        }
+    }
+}
+
+fn map_aaudio_state(state: AudioStreamState) -> crate::app::aaudio_teardown::State {
+    use crate::app::aaudio_teardown::State as S;
+    match state {
+        AudioStreamState::Starting => S::Starting,
+        AudioStreamState::Started => S::Started,
+        AudioStreamState::Pausing => S::Pausing,
+        AudioStreamState::Paused => S::Paused,
+        AudioStreamState::Flushing => S::Flushing,
+        AudioStreamState::Flushed => S::Flushed,
+        AudioStreamState::Stopping => S::Stopping,
+        AudioStreamState::Stopped => S::Stopped,
+        AudioStreamState::Disconnected => S::Disconnected,
+        AudioStreamState::Closing => S::Closing,
+        AudioStreamState::Closed => S::Closed,
+        AudioStreamState::Open => S::Open,
+        AudioStreamState::Uninitialized => S::Uninitialized,
+        AudioStreamState::Unknown => S::Unknown,
+        _ => S::Unknown,
     }
 }
 
@@ -198,7 +262,7 @@ impl AndroidAudioStream {
         }
 
         Ok(Self {
-            stream,
+            stream: Some(stream),
             ring,
             count,
             failed,
@@ -207,12 +271,15 @@ impl AndroidAudioStream {
     }
 
     pub fn play(&self) -> Result<(), String> {
-        self.stream
+        self.stream.as_ref()
+            .ok_or_else(|| "AAudio stream is already closing".to_owned())?
             .request_start()
             .map_err(|e| format!("AAudio start error: {e:?}"))
     }
 
     pub fn pause(&self) {
-        let _ = self.stream.request_pause();
+        if let Some(stream) = self.stream.as_ref() {
+            let _ = stream.request_pause();
+        }
     }
 }

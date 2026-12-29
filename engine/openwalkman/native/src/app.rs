@@ -8,6 +8,70 @@ use eframe::egui::*;
 use serde_json::{json, Value};
 use std::{collections::HashMap, path::PathBuf, time::Duration};
 use wm_player::queue::Queue as PlayOrder;
+// Small, platform-independent AAudio teardown policy so its transition rules are
+// exercised by the regular native unit-test job as well as Android builds.
+pub(crate) mod aaudio_teardown {
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub(crate) enum State {
+        Uninitialized, Unknown, Open, Starting, Started, Pausing, Paused,
+        Flushing, Flushed, Stopping, Stopped, Closing, Closed, Disconnected,
+    }
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub(crate) enum Action { RequestStop, Wait, Close }
+
+    pub(crate) fn next_action(state: State, stop_requested: bool, timed_out: bool) -> Action {
+        if timed_out { return Action::Close; }
+        match state {
+            State::Starting | State::Started if !stop_requested => Action::RequestStop,
+            State::Starting | State::Started | State::Pausing | State::Flushing
+            | State::Stopping | State::Unknown => Action::Wait,
+            State::Uninitialized | State::Open | State::Paused | State::Flushed
+            | State::Stopped | State::Closing | State::Closed | State::Disconnected => Action::Close,
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::{next_action, Action, State};
+
+        #[test]
+        fn started_stopping_stopped_requests_stop_once_then_closes() {
+            assert_eq!(next_action(State::Started, false, false), Action::RequestStop);
+            assert_eq!(next_action(State::Stopping, true, false), Action::Wait);
+            assert_eq!(next_action(State::Stopped, true, false), Action::Close);
+            assert_eq!(next_action(State::Stopping, true, false), Action::Wait);
+        }
+
+        #[test]
+        fn pausing_waits_for_paused_before_close_without_stop_request() {
+            assert_eq!(next_action(State::Pausing, false, false), Action::Wait);
+            assert_eq!(next_action(State::Paused, false, false), Action::Close);
+        }
+
+        #[test]
+        fn pausing_close_path_never_issues_request_stop() {
+            let first = next_action(State::Pausing, false, false);
+            let settled = next_action(State::Paused, false, false);
+            assert_eq!(first, Action::Wait);
+            assert_eq!(settled, Action::Close);
+        }
+
+        #[test]
+        fn already_paused_or_stopped_closes_without_stop_request() {
+            for state in [State::Paused, State::Stopped, State::Open, State::Flushed] {
+                assert_eq!(next_action(state, false, false), Action::Close, "{state:?}");
+            }
+        }
+
+        #[test]
+        fn timeout_closes_without_retaining_stream_or_reissuing_stop() {
+            assert_eq!(next_action(State::Pausing, false, true), Action::Close);
+            assert_eq!(next_action(State::Stopping, true, true), Action::Close);
+        }
+    }
+}
+
 #[path = "views.rs"]
 mod views;
 include!("shell.rs");
@@ -1692,9 +1756,9 @@ impl App {
                             .map(|mut q| std::mem::take(&mut *q)).unwrap_or_default();
                         drop(retired);
                         if host.pending_player_state.load(std::sync::atomic::Ordering::Acquire) != 0 {
-                            // This delay is on wm-media-supervisor, never WmActivity's
-                            // main thread. Repeated gestures overwrite one atomic target.
-                            std::thread::sleep(Duration::from_millis(60));
+                            // Consume UI player transitions immediately. The mailbox still
+                            // coalesces only requests that arrive before this supervisor
+                            // wake; there is no extra 60 ms debounce suppressing distinct taps.
                             if let Some(request) = media_transport::take_player_request(&host.pending_player_state) {
                                 batch.push(request);
                             }
@@ -2378,6 +2442,7 @@ impl App {
         }
         #[cfg(not(target_os = "android"))]
         { self.shell.tail = None; }
+        #[cfg(not(target_os = "android"))]
         self.stop_player();
         if self.lib.songs.is_empty() {
             return;
@@ -2581,7 +2646,11 @@ impl App {
         self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
         self.q = self.queue.update(&msg);
         let id = self.q["id"].as_u64().unwrap_or(0) as usize;
-        self.stop_player();
+        // A playing selection is retired exactly once by start()/the media
+        // supervisor. Only a non-playing selection needs an explicit stop request.
+        if !play || self.q["stop"] == true {
+            self.stop_player();
+        }
         if self.id != id && id < self.lib.songs.len() {
             self.shell.graph = None;
             self.shell.analysis = None;
