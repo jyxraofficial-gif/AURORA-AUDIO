@@ -2347,7 +2347,7 @@ mod tests {
     #[test]
     fn safe_gamma_multiply_sanitizes_all_boundary_factors_before_ecolor() {
         let base = Color32::from_rgb(220, 180, 120);
-        let zero = base.gamma_multiply(0.0);
+        let zero = base.safe_gamma_multiply(0.0);
 
         for factor in [
             f32::NAN,
