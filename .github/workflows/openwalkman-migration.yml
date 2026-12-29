@@ -96,6 +96,28 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
 
+      - name: Run OpenWalkman native unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --manifest-path engine/openwalkman/native/Cargo.toml --lib --locked
+
+      - name: Lint unapproved ecolor color multipliers
+        shell: bash
+        run: |
+          set -euo pipefail
+          SOURCE_DIR="engine/openwalkman/native/src"
+          MATCHES="$(rg -n --glob '*.rs' '(^|[^[:alnum:]_])(gamma_multiply|linear_multiply|multiply)[[:space:]]*\\(' "$SOURCE_DIR" || true)"
+          if [[ -n "$MATCHES" ]]; then
+            UNAPPROVED="$(printf '%s\\n' "$MATCHES" | grep -vE 'draw\\.rs:[0-9]+:.*self\\.gamma_multiply\\(safe_color_factor\\(factor\\)\\)' || true)"
+            if [[ -n "$UNAPPROVED" ]]; then
+              echo "::error::Unapproved ecolor multiplier call(s) found:"
+              printf '%s\\n' "$UNAPPROVED"
+              exit 1
+            fi
+          fi
+          echo "PASS: only SafeColorMultiply's guarded gamma_multiply call is present."
+
       - name: Build dual-ABI debug APK
         run: |
           chmod +x ./gradlew
@@ -210,8 +232,48 @@ jobs:
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: >-
-            sh -eu -c 'DIAG="$GITHUB_WORKSPACE/emulator-diagnostics"; mkdir -p "$DIAG"; adb devices -l > "$DIAG/adb-devices-before.txt" 2>&1 || true; APK="$(find "$GITHUB_WORKSPACE/app/build/outputs/apk/debug" -type f -name "*.apk" -print -quit 2>/dev/null)"; if [ -z "$APK" ]; then echo "APK not found under $GITHUB_WORKSPACE/app/build/outputs/apk/debug" > "$DIAG/apk-path-error.txt"; find "$GITHUB_WORKSPACE/app/build/outputs" -maxdepth 6 -type f -name "*.apk" -print > "$DIAG/apk-files.txt" 2>&1 || true; exit 1; fi; adb wait-for-device; adb shell getprop ro.build.fingerprint > "$DIAG/device-fingerprint.txt"; adb shell getprop > "$DIAG/device-properties.txt" 2>&1 || true; adb logcat -c; INSTALL_STATUS=0; adb install -r "$APK" > "$DIAG/install.txt" 2>&1 || INSTALL_STATUS=$?; START_STATUS=0; if [ "$INSTALL_STATUS" -eq 0 ]; then adb shell am force-stop com.aurora.audio; adb shell am start -W -n com.aurora.audio/app.wm.nativeplayer.WmActivity > "$DIAG/activity-start.txt" 2>&1 || START_STATUS=$?; sleep 25; else echo "Install failed; activity was not launched." > "$DIAG/activity-start.txt"; fi; adb shell pidof com.aurora.audio > "$DIAG/process-id.txt" 2>&1 || true; adb shell dumpsys activity activities > "$DIAG/activities.txt" 2>&1 || true; adb logcat -d -b all -v threadtime > "$DIAG/logcat.txt" 2>&1 || true; if [ "$INSTALL_STATUS" -ne 0 ] || [ "$START_STATUS" -ne 0 ] || [ ! -s "$DIAG/process-id.txt" ]; then echo "FAIL: WmActivity did not remain running after emulator startup."; grep -E -i "FATAL EXCEPTION|Fatal signal|SIGSEGV|AndroidRuntime|UnsatisfiedLinkError|linker|wm_native|libwm_native|panic|Abort message" "$DIAG/logcat.txt" | tail -n 240 || true; exit 1; fi; echo "PASS: WmActivity remained alive for 25 seconds on x86_64 emulator."; grep -E -i "FATAL EXCEPTION|Fatal signal|SIGSEGV|AndroidRuntime|UnsatisfiedLinkError|linker|wm_native|libwm_native|panic|Abort message" "$DIAG/logcat.txt" | tail -n 240 || true'
+          script: |
+            set -euo pipefail
+            DIAG="$GITHUB_WORKSPACE/emulator-diagnostics"
+            mkdir -p "$DIAG"
+            collect_diagnostics() {
+              adb logcat -d -b all -v threadtime > "$DIAG/logcat.txt" 2>&1 || true
+              adb root > "$DIAG/adb-root.txt" 2>&1 || true
+              adb shell ls -la /data/tombstones > "$DIAG/tombstones-list.txt" 2>&1 || true
+              mkdir -p "$DIAG/tombstones"
+              adb pull /data/tombstones "$DIAG/tombstones" > "$DIAG/tombstones-pull.txt" 2>&1 || true
+              adb shell ls -la /data/anr > "$DIAG/anr-list.txt" 2>&1 || true
+              mkdir -p "$DIAG/native-crash"
+              grep -E -i "FATAL EXCEPTION|Fatal signal|SIGSEGV|SIGABRT|AndroidRuntime|UnsatisfiedLinkError|libwm_native|ecolor|assertion failed|panic|Abort message" "$DIAG/logcat.txt" > "$DIAG/native-crash/native-crash-logcat.txt" || true
+            }
+            trap collect_diagnostics EXIT
+            adb devices -l > "$DIAG/adb-devices-before.txt" 2>&1
+            APK="$(find "$GITHUB_WORKSPACE/app/build/outputs/apk/debug" -type f -name '*.apk' -print -quit)"
+            if [[ -z "$APK" ]]; then
+              echo "APK not found under app/build/outputs/apk/debug" > "$DIAG/apk-path-error.txt"
+              find "$GITHUB_WORKSPACE/app/build/outputs" -maxdepth 6 -type f -name '*.apk' -print > "$DIAG/apk-files.txt" 2>&1 || true
+              exit 1
+            fi
+            adb wait-for-device
+            adb shell getprop ro.build.fingerprint > "$DIAG/device-fingerprint.txt"
+            adb shell getprop > "$DIAG/device-properties.txt" 2>&1 || true
+            adb logcat -c
+            adb install -r "$APK" > "$DIAG/install.txt" 2>&1
+            adb shell am force-stop com.aurora.audio
+            adb shell am start -W -n com.aurora.audio/app.wm.nativeplayer.WmActivity > "$DIAG/activity-start.txt" 2>&1
+            sleep 25
+            adb shell pidof com.aurora.audio > "$DIAG/process-id.txt"
+            adb shell dumpsys activity activities > "$DIAG/activities.txt" 2>&1
+            if [[ ! -s "$DIAG/process-id.txt" ]]; then
+              echo "FAIL: WmActivity did not remain running after emulator startup."
+              exit 1
+            fi
+            collect_diagnostics
+            if grep -E -i "assertion failed: 0\\.0 <= factor|ecolor.*gamma_multiply.*panicked|gamma_multiply.*ecolor.*panicked" "$DIAG/logcat.txt"; then
+              echo "::error::ecolor gamma_multiply panic found in emulator logcat."
+              exit 1
+            fi
+            echo "PASS: WmActivity remained alive for 25 seconds; no ecolor gamma_multiply panic in logcat."
 
       - name: Upload emulator startup diagnostics
         if: always()
