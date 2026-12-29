@@ -1460,7 +1460,7 @@ impl Canvas {
                         &mut fx_mesh,
                         pos2(px, py),
                         0.92 + f * 1.65,
-                        GOLD.gamma_multiply(0.105 * f),
+                        GOLD.safe_gamma_multiply(0.105 * f),
                     );
                 }
             }
@@ -1499,7 +1499,7 @@ impl Canvas {
                                 &mut fx_mesh,
                                 pos,
                                 (1.45 + 1.15 * a) * (0.45 + 0.55 * free),
-                                GOLD.gamma_multiply(0.32 * a * a * free * free),
+                                GOLD.safe_gamma_multiply(0.32 * a * a * free * free),
                             );
                         }
                     }
