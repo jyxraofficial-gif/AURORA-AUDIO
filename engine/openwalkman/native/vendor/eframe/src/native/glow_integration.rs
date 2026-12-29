@@ -99,6 +99,9 @@ struct GlutinWindowContext {
     window_from_viewport: ViewportIdMap<WindowId>,
 
     focused_viewport: Option<ViewportId>,
+
+    /// False from Android surface teardown until a valid window and GL surface are recreated.
+    surface_attached: bool,
 }
 
 struct Viewport {
@@ -352,6 +355,9 @@ impl WinitApp for GlowWinitApp<'_> {
     fn window(&self, window_id: WindowId) -> Option<Arc<Window>> {
         let running = self.running.as_ref()?;
         let glutin = running.glutin.borrow();
+        if !glutin.surface_attached {
+            return None;
+        }
         let viewport_id = *glutin.viewport_from_window.get(&window_id)?;
         if let Some(viewport) = glutin.viewports.get(&viewport_id) {
             viewport.window.clone()
@@ -361,9 +367,9 @@ impl WinitApp for GlowWinitApp<'_> {
     }
 
     fn window_id_from_viewport_id(&self, id: ViewportId) -> Option<WindowId> {
-        self.running
-            .as_ref()
-            .and_then(|r| r.glutin.borrow().window_from_viewport.get(&id).copied())
+        let running = self.running.as_ref()?;
+        let glutin = running.glutin.borrow();
+        glutin.surface_attached.then(|| glutin.window_from_viewport.get(&id).copied()).flatten()
     }
 
     fn save(&mut self) {
@@ -409,6 +415,9 @@ impl WinitApp for GlowWinitApp<'_> {
         window_id: WindowId,
     ) -> Result<EventResult> {
         if let Some(running) = &mut self.running {
+            if !running.glutin.borrow().surface_attached {
+                return Ok(EventResult::Wait);
+            }
             running.run_ui_and_paint(event_loop, window_id)
         } else {
             Ok(EventResult::Wait)
@@ -419,17 +428,32 @@ impl WinitApp for GlowWinitApp<'_> {
         log::debug!("Event::Resumed");
 
         let running = if let Some(running) = &mut self.running {
-            // Not the first resume event. Create all outstanding windows.
-            running
-                .glutin
-                .borrow_mut()
-                .initialize_all_windows(event_loop);
+            // Resumed can be delivered more than once. Reuse a valid surface, and only
+            // recreate missing Android window/surface state after suspension.
+            let mut glutin = running.glutin.borrow_mut();
+            let root_ready = glutin.viewports.get(&ViewportId::ROOT).is_some_and(|viewport| {
+                viewport.window.is_some() && viewport.gl_surface.is_some()
+            });
+            if !glutin.surface_attached || !root_ready {
+                glutin.surface_attached = false;
+                glutin.initialize_all_windows(event_loop);
+                let root_ready = glutin.viewports.get(&ViewportId::ROOT).is_some_and(|viewport| {
+                    viewport.window.is_some() && viewport.gl_surface.is_some()
+                });
+                if !root_ready {
+                    return Ok(EventResult::Wait);
+                }
+                glutin.surface_attached = true;
+            }
+            drop(glutin);
             running
         } else {
             // First resume event. Create our root window etc.
             self.init_run_state(event_loop)?
         };
-        let window_id = running.glutin.borrow().window_from_viewport[&ViewportId::ROOT];
+        let Some(window_id) = running.glutin.borrow().window_from_viewport.get(&ViewportId::ROOT).copied() else {
+            return Ok(EventResult::Wait);
+        };
         Ok(EventResult::RepaintNow(window_id))
     }
 
@@ -1081,9 +1105,13 @@ impl GlutinWindowContext {
             max_texture_side: None,
             window_from_viewport,
             focused_viewport: Some(ViewportId::ROOT),
+            surface_attached: false,
         };
 
         slf.initialize_window(ViewportId::ROOT, event_loop)?;
+        slf.surface_attached = slf.viewports.get(&ViewportId::ROOT).is_some_and(|viewport| {
+            viewport.window.is_some() && viewport.gl_surface.is_some()
+        });
 
         Ok(slf)
     }
@@ -1218,16 +1246,23 @@ impl GlutinWindowContext {
 
     /// only applies for android. but we basically drop surface + window and make context not current
     fn on_suspend(&mut self) -> Result {
-        log::debug!("received suspend event. dropping window and surface");
+        // Close the dispatch/render gate before releasing any Android native handles.
+        self.surface_attached = false;
+        log::debug!("received suspend event. detaching GL context and dropping window/surface handles");
+
+        // Make the context non-current while its surface is still alive, then release every
+        // per-viewport surface/window/winit state before returning to Android.
+        if let Some(current) = self.current_gl_context.take() {
+            self.not_current_gl_context = Some(current.make_not_current()?);
+        }
+
+        self.viewport_from_window.clear();
+        self.window_from_viewport.clear();
+        self.focused_viewport = None;
         for viewport in self.viewports.values_mut() {
             viewport.gl_surface = None;
             viewport.window = None;
-        }
-        if let Some(current) = self.current_gl_context.take() {
-            log::debug!("context is current, so making it non-current");
-            self.not_current_gl_context = Some(current.make_not_current()?);
-        } else {
-            log::debug!("context is already not current??? could be duplicate suspend event");
+            viewport.egui_winit = None;
         }
         Ok(())
     }
@@ -1239,7 +1274,10 @@ impl GlutinWindowContext {
     }
 
     fn window_opt(&self, viewport_id: ViewportId) -> Option<Arc<Window>> {
-        self.viewport(viewport_id).window.clone()
+        if !self.surface_attached {
+            return None;
+        }
+        self.viewports.get(&viewport_id)?.window.clone()
     }
 
     fn window(&self, viewport_id: ViewportId) -> Arc<Window> {
