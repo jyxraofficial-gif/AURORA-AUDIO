@@ -5,12 +5,24 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-/// Keeps untrusted animation/color multipliers finite and non-negative before they reach ecolor.
+/// Keeps untrusted animation/color multipliers finite and within ecolor's valid range.
 pub(super) fn safe_color_factor(factor: f32) -> f32 {
     if factor.is_finite() {
-        factor.max(0.0)
+        factor.clamp(0.0, 1.0)
     } else {
         0.0
+    }
+}
+
+/// The only approved gateway for opacity multipliers passed to ecolor.
+pub(super) trait SafeColorMultiply {
+    fn safe_gamma_multiply(self, factor: f32) -> Self;
+}
+
+impl SafeColorMultiply for Color32 {
+    #[inline]
+    fn safe_gamma_multiply(self, factor: f32) -> Self {
+        self.gamma_multiply(safe_color_factor(factor))
     }
 }
 
