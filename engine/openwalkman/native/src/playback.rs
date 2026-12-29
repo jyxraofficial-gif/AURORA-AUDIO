@@ -11,8 +11,8 @@ use std::{
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, AtomicI8, AtomicU32, AtomicU64, Ordering},
-        mpsc::{self, Receiver, Sender},
-        Arc, Mutex, OnceLock, SyncSender,
+        mpsc::{self, Receiver, Sender, SyncSender},
+        Arc, Mutex, OnceLock,
     },
     thread,
     time::{Duration, Instant},
