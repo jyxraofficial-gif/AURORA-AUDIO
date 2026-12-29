@@ -77,10 +77,10 @@ cat "$AVD_INI"
 sleep 2
 
 echo "Launching emulator with software TCG (no KVM dependency)."
-echo "Flags: -avd $AVD_NAME -port 5554 -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -accel off -memory 2048 -cores 2"
+echo "Flags: -avd $AVD_NAME -port 5554 -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel off -memory 2048 -cores 2"
 (
   set +e
-  "$EMULATOR" -avd "$AVD_NAME" -port 5554 -no-window -gpu swiftshader \
+  "$EMULATOR" -avd "$AVD_NAME" -port 5554 -no-window -gpu swiftshader_indirect \
     -no-snapshot -noaudio -no-boot-anim -accel off -memory 2048 -cores 2 \
     >"$EMULATOR_LOG" 2>&1
   emulator_status=$?
