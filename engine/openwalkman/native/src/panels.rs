@@ -3337,7 +3337,7 @@ impl App {
             if local < dur {
                 let age = local / dur;
                 if !age.is_finite() {
-                    continue;
+                    return;
                 }
                 let age = age.clamp(0.0, 1.0);
                 let wave_r = far * (1. - (1. - age).powi(3));
@@ -3348,7 +3348,7 @@ impl App {
                     || crest_w <= 0.0
                     || stage.s <= 0.0
                 {
-                    continue;
+                    return;
                 }
                 let mut halos = epaint::Mesh::with_texture(stage.fx);
                 let mut discs = epaint::Mesh::with_texture(stage.fx);
