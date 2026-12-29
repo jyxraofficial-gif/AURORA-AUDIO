@@ -3337,10 +3337,20 @@ impl App {
             let local = t % cycle;
             if local < dur {
                 let age = local / dur;
+                if !age.is_finite() {
+                    continue;
+                }
+                let age = age.clamp(0.0, 1.0);
                 let wave_r = far * (1. - (1. - age).powi(3));
                 let echo_r = (wave_r - far * 0.18).max(0.);
                 let decay = (1. - ease((age - 0.20) / 0.80)) * ease(age * 8.5);
                 let crest_w = (pitch * 3.1).max(far * 0.11);
+                if ![wave_r, echo_r, decay, crest_w, stage.s].iter().all(|v| v.is_finite())
+                    || crest_w <= 0.0
+                    || stage.s <= 0.0
+                {
+                    continue;
+                }
                 let mut halos = epaint::Mesh::with_texture(stage.fx);
                 let mut discs = epaint::Mesh::with_texture(stage.fx);
                 let cols = ((cw * stage.s) / pitch) as i32 + 2;
@@ -3351,9 +3361,20 @@ impl App {
                     for gx in 0..cols {
                         let pt = pos2(x0 + (gx as f32 + 0.5) * pitch, y0 + (gy as f32 + 0.5) * pitch);
                         let dist = (pt - logo_center).length();
-                        let m1 = (1. - (dist - wave_r).abs() / crest_w).clamp(0., 1.);
-                        let m2 = (1. - (dist - echo_r).abs() / (crest_w * 0.82)).clamp(0., 1.) * 0.45;
-                        let energy = (m1 * m1 + m2 * m2).min(1.) * decay;
+                        if !dist.is_finite() {
+                            continue;
+                        }
+                        let m1_raw = 1.0 - (dist - wave_r).abs() / crest_w;
+                        let m2_raw = 1.0 - (dist - echo_r).abs() / (crest_w * 0.82);
+                        if !m1_raw.is_finite() || !m2_raw.is_finite() {
+                            continue;
+                        }
+                        let m1 = m1_raw.clamp(0.0, 1.0);
+                        let m2 = m2_raw.clamp(0.0, 1.0) * 0.45;
+                        let energy = (m1 * m1 + m2 * m2).min(1.0) * decay;
+                        if !energy.is_finite() || energy < 0.0 {
+                            continue;
+                        }
                         if energy < 0.02 {
                             continue;
                         }
