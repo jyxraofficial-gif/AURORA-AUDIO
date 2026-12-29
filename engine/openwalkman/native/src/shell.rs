@@ -9,7 +9,8 @@ const PC: bool = cfg!(any(windows, target_os = "linux"));
 #[allow(dead_code)]
 const MOBILE: bool = cfg!(any(target_os = "android", target_os = "ios"));
 fn ease(v: f32) -> f32 {
-    let t = v.clamp(0., 1.);
+    // f32::clamp preserves NaN; keep malformed animation inputs out of color/opacity math.
+    let t = safe_color_factor(v).min(1.0);
     t * t * t * (10. + t * (-15. + 6. * t))
 }
 fn job<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Receiver<T> {
