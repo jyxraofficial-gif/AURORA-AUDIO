@@ -370,6 +370,17 @@ fn encode_last_played(
     })
 }
 
+#[cfg(target_os = "android")]
+impl Drop for App {
+    fn drop(&mut self) {
+        // The crossfade tail owns a Player too; retire it rather than letting
+        // App destruction join the decoder on Android's UI thread.
+        if let Some((tail, _)) = self.shell.tail.take() {
+            retire_android_player(tail);
+        }
+    }
+}
+
 impl App {
     pub fn new(
         ctx: &Context,
