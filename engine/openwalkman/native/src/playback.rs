@@ -2918,7 +2918,7 @@ fn rapid_pause_toggles_coalesce_to_latest_backend_state() {
     // Simulate a burst of rapid UI taps while the decoder is busy. No command is
     // queued per tap; the worker observes only the newest atomic state when it runs.
     for tap in 0..10_000 {
-        requested.store(tap % 2 == 0, Ordering::Release);
+        requested.store(tap % 2 == 1, Ordering::Release);
     }
 
     if let Some(next) =
@@ -2938,7 +2938,7 @@ fn rapid_pause_toggles_coalesce_to_latest_backend_state() {
 
     // A subsequent burst ending in play must also be applied, not lost.
     for tap in 0..9_999 {
-        requested.store(tap % 2 == 0, Ordering::Release);
+        requested.store(tap % 2 == 1, Ordering::Release);
     }
     let next = pending_pause_transition(requested.load(Ordering::Acquire), backend_paused);
     assert_eq!(next, Some(false));
