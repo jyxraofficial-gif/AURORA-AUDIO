@@ -100,6 +100,8 @@ jobs:
           yes | "$SDKMANAGER" --licenses >/dev/null
           set -o pipefail
           "$SDKMANAGER" --install "platform-tools"
+          "$SDKMANAGER" --install "emulator"
+          "$SDKMANAGER" --install "system-images;android-35;default;x86_64"
           "$SDKMANAGER" --install "platforms;android-36"
           "$SDKMANAGER" --install "build-tools;36.0.0"
           "$SDKMANAGER" --install "ndk;28.2.13676358"
@@ -137,24 +139,10 @@ jobs:
         uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
 
       - name: Compile and run OpenWalkman native unit tests on Android x86_64
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
-        env:
-          ANDROID_I_WANT_MY_TCG: "yes"
-        with:
-          working-directory: ${{ github.workspace }}
-          api-level: 35
-          arch: x86_64
-          profile: pixel_2
-          cores: 2
-          ram-size: 2048M
-          heap-size: 512M
-          emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          disable-animations: true
-          script: |
-            set -eu
-            echo "Starting Android x86_64 native test script"
-            sh scripts/run-openwalkman-android-tests.sh
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash scripts/run-openwalkman-android-emulator-ci.sh
 
       - name: Lint unapproved ecolor color multipliers
         shell: bash
