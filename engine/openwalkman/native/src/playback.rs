@@ -1477,7 +1477,9 @@ fn run_native_dsd(
         };
         while let Some(&(boundary, _)) = pending_switches.front() {
             if played >= boundary {
-                let (_, next_track) = pending_switches.pop_front().unwrap();
+                let Some((_, next_track)) = pending_switches.pop_front() else {
+                    break;
+                };
                 if is_tail.load(Ordering::Acquire) {
                     if let Ok(mut m) = meter.lock() {
                         m.ended = true;
@@ -1798,7 +1800,9 @@ fn run_native_dsd_remaster(
         };
         while let Some(&(boundary, _)) = pending_switches.front() {
             if played >= boundary {
-                let (_, next_track) = pending_switches.pop_front().unwrap();
+                let Some((_, next_track)) = pending_switches.pop_front() else {
+                    break;
+                };
                 if is_tail.load(Ordering::Acquire) {
                     if let Ok(mut m) = meter.lock() {
                         m.ended = true;
@@ -2570,7 +2574,9 @@ fn run_single(
         };
         while let Some(&(boundary, _)) = pending_switches.front() {
             if played >= boundary {
-                let (_, next_track) = pending_switches.pop_front().unwrap();
+                let Some((_, next_track)) = pending_switches.pop_front() else {
+                    break;
+                };
                 if is_tail.load(Ordering::Acquire) {
                     // Dying crossfade tail reached the end of its own track: stop cleanly!
                     if let Ok(mut meter_state) = meter.lock() {
