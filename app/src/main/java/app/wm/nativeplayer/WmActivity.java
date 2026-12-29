@@ -53,6 +53,8 @@ public class WmActivity extends NativeActivity {
     private static WifiManager.MulticastLock MULTICAST_LOCK = null;
     private static final Object MULTICAST_GUARD = new Object();
     private static final Object CRASH_LOG_LOCK = new Object();
+    private static final Object MEDIA_COMMAND_GUARD = new Object();
+    private static final int MAX_PENDING_MEDIA_COMMANDS = 64;
     private static volatile boolean CRASH_HANDLER_INSTALLED = false;
     private static final int MAX_CRASH_LOG_BYTES = 256 * 1024;
 
@@ -205,7 +207,14 @@ public class WmActivity extends NativeActivity {
         if (!WmMediaButtonReceiver.isCommand(cmd)) {
             return;
         }
-        MEDIA_COMMANDS.add(cmd);
+        synchronized (MEDIA_COMMAND_GUARD) {
+            // Keep a broken/stalled native bridge from accumulating an unbounded queue.
+            // Drop the oldest pending event first so recent explicit transport intent wins.
+            while (MEDIA_COMMANDS.size() >= MAX_PENDING_MEDIA_COMMANDS) {
+                MEDIA_COMMANDS.poll();
+            }
+            MEDIA_COMMANDS.add(cmd);
+        }
         try {
             nativeWakeMediaController();
         } catch (UnsatisfiedLinkError loadingNativeActivity) {
@@ -214,7 +223,9 @@ public class WmActivity extends NativeActivity {
     }
 
     public static String pollMediaCommand() {
-        return MEDIA_COMMANDS.poll();
+        synchronized (MEDIA_COMMAND_GUARD) {
+            return MEDIA_COMMANDS.poll();
+        }
     }
 
     @Override
