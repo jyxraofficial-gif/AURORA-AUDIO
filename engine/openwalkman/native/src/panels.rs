@@ -1,7 +1,10 @@
-/// Keeps the acoustic-calibration animation clock finite and non-negative.
-fn sanitize_acoustic_elapsed(elapsed: f32) -> f32 {
-    if elapsed.is_finite() {
-        elapsed.max(0.0)
+use super::draw::SafeColorMultiply;
+
+/// Shared boundary guard for animation clocks, phases, and opacity multipliers.
+/// Non-finite/negative values become zero; finite values are capped at the caller's bound.
+fn finite_nonnegative(value: f32, upper_bound: f32) -> f32 {
+    if value.is_finite() && value >= 0.0 && upper_bound.is_finite() && upper_bound >= 0.0 {
+        value.max(0.0).min(upper_bound)
     } else {
         0.0
     }
@@ -9,20 +12,14 @@ fn sanitize_acoustic_elapsed(elapsed: f32) -> f32 {
 
 /// Returns a finite ring phase in [0, 1] for the acoustic calibration animation.
 fn acoustic_ring_phase(elapsed: f32, ring: usize) -> f32 {
-    let elapsed = sanitize_acoustic_elapsed(elapsed);
+    let elapsed = finite_nonnegative(elapsed, f32::MAX);
     let phase = (elapsed * 0.55 + ring as f32 / 3.0).fract();
-    if phase.is_finite() {
-        phase.clamp(0.0, 1.0)
-    } else {
-        0.0
-    }
+    finite_nonnegative(phase, 1.0)
 }
 
-/// Returns a finite opacity multiplier suitable for ecolor's gamma_multiply.
+/// Returns a finite opacity multiplier suitable for ecolor's gamma multiplier.
 fn acoustic_ring_fade(elapsed: f32, ring: usize) -> f32 {
-    (1.0 - acoustic_ring_phase(elapsed, ring))
-        .powf(1.35)
-        .clamp(0.0, 1.0)
+    finite_nonnegative((1.0 - acoustic_ring_phase(elapsed, ring)).powf(1.35), 1.0)
 }
 
 impl App {
@@ -753,7 +750,7 @@ impl App {
             Stroke::new(
                 0.85 * c.s,
                 if active {
-                    GOLD.gamma_multiply(0.55)
+                    GOLD.safe_gamma_multiply(0.55)
                 } else {
                     rgba(28)
                 },
@@ -2180,8 +2177,9 @@ impl App {
         // Animated Acoustic Calibration Stage (60-120 FPS concentric Walkman Gold sonar)
         let stage_cx = cx + cw * 0.5;
         let stage_cy = cy + 128.;
-        let elapsed = sanitize_acoustic_elapsed(
-            (self.time - self.shell.nc_opt_started_at).max(0.) as f32,
+        let elapsed = finite_nonnegative(
+            (self.time - self.shell.nc_opt_started_at) as f32,
+            f32::MAX,
         );
         if running {
             for ring in 0..3 {
@@ -3898,32 +3896,33 @@ impl App {
 
 #[cfg(test)]
 mod acoustic_animation_tests {
-    use super::{acoustic_ring_fade, acoustic_ring_phase, sanitize_acoustic_elapsed};
+    use super::{acoustic_ring_fade, acoustic_ring_phase, finite_nonnegative};
 
     #[test]
-    fn acoustic_elapsed_rejects_non_finite_and_negative_values() {
-        for elapsed in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1.0] {
-            assert_eq!(sanitize_acoustic_elapsed(elapsed), 0.0);
+    fn shared_guard_rejects_non_finite_and_negative_values() {
+        for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1.0] {
+            assert_eq!(finite_nonnegative(value, 1.0), 0.0);
         }
     }
 
     #[test]
-    fn acoustic_elapsed_preserves_zero_large_and_normal_values() {
-        assert_eq!(sanitize_acoustic_elapsed(0.0), 0.0);
-        assert_eq!(sanitize_acoustic_elapsed(f32::MAX), f32::MAX);
-        assert_eq!(sanitize_acoustic_elapsed(12.5), 12.5);
+    fn shared_guard_normalizes_negative_zero_and_preserves_zero() {
+        assert_eq!(finite_nonnegative(-0.0, 1.0), 0.0);
+        assert_eq!(finite_nonnegative(0.0, 1.0), 0.0);
+    }
+
+    #[test]
+    fn shared_guard_caps_large_values_and_preserves_normal_fractions() {
+        assert_eq!(finite_nonnegative(f32::MAX, 1.0), 1.0);
+        assert_eq!(finite_nonnegative(1.75, 1.0), 1.0);
+        assert_eq!(finite_nonnegative(0.375, 1.0), 0.375);
     }
 
     #[test]
     fn acoustic_ring_phase_and_fade_are_finite_and_bounded() {
         for elapsed in [
-            f32::NAN,
-            f32::INFINITY,
-            f32::NEG_INFINITY,
-            -10.0,
-            0.0,
-            f32::MAX,
-            12.5,
+            f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -0.0, -10.0, 0.0,
+            f32::MAX, 12.5, 0.375,
         ] {
             for ring in 0..3 {
                 let phase = acoustic_ring_phase(elapsed, ring);
@@ -3935,9 +3934,10 @@ mod acoustic_animation_tests {
     }
 
     #[test]
-    fn acoustic_ring_fade_has_expected_zero_elapsed_value() {
+    fn zero_and_negative_elapsed_produce_full_first_ring_fade() {
         assert_eq!(acoustic_ring_phase(0.0, 0), 0.0);
         assert_eq!(acoustic_ring_fade(0.0, 0), 1.0);
         assert_eq!(acoustic_ring_fade(-1.0, 0), 1.0);
+        assert_eq!(acoustic_ring_fade(-0.0, 0), 1.0);
     }
 }
