@@ -39,9 +39,8 @@ public class WmDsdAudioTrack {
 
     /**
      * Map the mixer-reported format to the small, explicitly supported DoP encoding set.
-     * The annotation lets lint verify callers that require an AudioFormat.Encoding.
+     * Android exposes these encoding constants as integers; AudioFormat has no Encoding annotation.
      */
-    @AudioFormat.Encoding
     private static int dopContainerEncoding(AudioFormat format) {
         if (format == null) return AudioFormat.ENCODING_INVALID;
         switch (format.getEncoding()) {
@@ -107,7 +106,7 @@ public class WmDsdAudioTrack {
             // This preserves the platform's @AudioFormat.Encoding constant contract and
             // avoids converting a validated encoding into an unannotated integer.
             AudioFormat selectedFormat = chosen.getFormat();
-            @AudioFormat.Encoding int encoding = dopContainerEncoding(selectedFormat);
+            int encoding = dopContainerEncoding(selectedFormat);
             if (encoding == AudioFormat.ENCODING_INVALID) {
                 return 0;
             }
