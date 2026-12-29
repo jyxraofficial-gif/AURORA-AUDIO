@@ -5,6 +5,15 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+/// Keeps untrusted animation/color multipliers finite and non-negative before they reach ecolor.
+pub(super) fn safe_color_factor(factor: f32) -> f32 {
+    if factor.is_finite() {
+        factor.max(0.0)
+    } else {
+        0.0
+    }
+}
+
 pub const WHITE: Color32 = Color32::WHITE;
 pub const DIM: Color32 = Color32::from_gray(191);
 pub const GOLD: Color32 = Color32::from_rgb(255, 206, 113);
@@ -708,7 +717,9 @@ impl Canvas {
     }
 
     pub fn fade(&mut self, alpha: f32) {
-        let a = alpha.clamp(0., 1.);
+        // Opacity is a bounded color factor; sanitize NaN/Inf before Painter::multiply_opacity
+        // reaches ecolor::Color32::gamma_multiply's finite, non-negative assertion.
+        let a = safe_color_factor(alpha).min(1.0);
         self.opacity *= a;
         self.p.multiply_opacity(a);
         self.bloom.multiply_opacity(a);
@@ -2300,6 +2311,16 @@ pub fn draw_ps_glyph(p: &Painter, center: Pos2, radius: f32, kind: u8) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn safe_color_factor_rejects_non_finite_and_negative_values_without_clamping_gain() {
+        assert_eq!(safe_color_factor(f32::NAN), 0.0);
+        assert_eq!(safe_color_factor(f32::INFINITY), 0.0);
+        assert_eq!(safe_color_factor(f32::NEG_INFINITY), 0.0);
+        assert_eq!(safe_color_factor(-0.25), 0.0);
+        assert_eq!(safe_color_factor(1.25), 1.25);
+        assert_eq!(safe_color_factor(0.42), 0.42);
+    }
 
     #[test]
     fn spatial_focus_navigates_grid_and_traps_modals() {
