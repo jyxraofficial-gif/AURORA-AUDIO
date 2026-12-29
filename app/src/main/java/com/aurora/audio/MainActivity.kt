@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.app.Activity
 import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -23,6 +24,7 @@ import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.core.content.ContextCompat
 import androidx.annotation.OptIn
+import androidx.annotation.RequiresApi
 import androidx.media3.common.util.UnstableApi
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -196,26 +198,17 @@ private object CrashDiagnostics {
         val prefs = context.getSharedPreferences("aurora_audio", Context.MODE_PRIVATE)
         val previousStart = prefs.getLong(LAST_ACTIVITY_START, 0L)
         val previousLaunchUnclean = prefs.getBoolean(ACTIVITY_IN_PROGRESS, false)
-        val exit = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) runCatching {
-            context.getSystemService(ActivityManager::class.java)
-                ?.getHistoricalProcessExitReasons(context.packageName, 0, 1)?.firstOrNull()
-        }.getOrNull() else null
-        val exitWasCrash = exit != null && previousStart > 0L && exit.timestamp >= previousStart &&
-            (exit.reason == android.app.ApplicationExitInfo.REASON_CRASH ||
-             exit.reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE ||
-             exit.reason == android.app.ApplicationExitInfo.REASON_ANR)
-        val crashed = exitWasCrash || (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && previousLaunchUnclean)
-        val report = if (crashed && exit != null) buildString {
-            appendLine("Velora previous-process crash report")
-            appendLine("Time: ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(exit.timestamp))}")
-            appendLine("Reason: ${exit.reason}")
-            appendLine("Status: ${exit.status}")
-            appendLine("Description: ${exit.description ?: "Unavailable"}")
-            appendLine("Importance: ${exit.importance}")
-            appendLine("PSS: ${exit.pss} KB")
-            appendLine("RSS: ${exit.rss} KB")
-            appendLine("Process: ${exit.processName}")
-        } else if (crashed) {
+        val exitReport = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                val exit = context.getSystemService(ActivityManager::class.java)
+                    ?.getHistoricalProcessExitReasons(context.packageName, 0, 1)
+                    ?.firstOrNull()
+                buildExitCrashReport(exit, previousStart)
+            }.getOrNull()
+        } else null
+        val crashed = exitReport != null ||
+            (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && previousLaunchUnclean)
+        val report = exitReport ?: if (crashed) {
             "Velora detected an unclean previous launch. Detailed ApplicationExitInfo is unavailable on this Android version. Automatic queue restore was disabled."
         } else null
         val edit = prefs.edit()
@@ -225,6 +218,30 @@ private object CrashDiagnostics {
             .remove("playback_queue_snapshot_v1")
         edit.apply()
         return report ?: prefs.getString(REPORT, null)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun buildExitCrashReport(
+        exit: ApplicationExitInfo?,
+        previousStart: Long
+    ): String? {
+        if (exit == null || previousStart <= 0L || exit.timestamp < previousStart) return null
+        val isCrash = exit.reason == ApplicationExitInfo.REASON_CRASH ||
+            exit.reason == ApplicationExitInfo.REASON_CRASH_NATIVE ||
+            exit.reason == ApplicationExitInfo.REASON_ANR
+        if (!isCrash) return null
+
+        return buildString {
+            appendLine("Velora previous-process crash report")
+            appendLine("Time: ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(exit.timestamp))}")
+            appendLine("Reason: ${exit.reason}")
+            appendLine("Status: ${exit.status}")
+            appendLine("Description: ${exit.description ?: "Unavailable"}")
+            appendLine("Importance: ${exit.importance}")
+            appendLine("PSS: ${exit.pss} KB")
+            appendLine("RSS: ${exit.rss} KB")
+            appendLine("Process: ${exit.processName}")
+        }
     }
 }
 
