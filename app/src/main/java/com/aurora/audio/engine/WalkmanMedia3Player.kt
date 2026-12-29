@@ -76,7 +76,7 @@ class WalkmanMedia3Player(
             if (active != null) {
                 syncNativeDsp()
                 nativeCall(Unit) { basePositionMs = active.positionMs() }
-                if (nativeCall(false) { active.isEnded() }) {
+                if (native === active && nativeCall(false) { active.isEnded() }) {
                     advanceAtEnd()
                 }
                 invalidateState()
@@ -319,6 +319,7 @@ class WalkmanMedia3Player(
             lastNativeDspConfig = null
             native?.setGain(replayGainMultiplier)
             syncNativeDsp()
+            if (native == null) return
             if (positionMs > 0L) native?.seekTo(positionMs)
             basePositionMs = positionMs.coerceAtLeast(0L)
             playbackStateValue = Player.STATE_READY
