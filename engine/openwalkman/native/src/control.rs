@@ -75,7 +75,9 @@ impl App {
             let d =
                 c.p.ctx()
                     .animate_bool_with_time(Id::new(("mode", group, i)), active, 0.28);
-            let glow = feel.glow.max(if active { 0.42 } else { 0. });
+            let d = super::draw::safe_color_factor(d);
+            let glow = super::draw::safe_color_factor(feel.glow)
+                .max(if active { 0.42 } else { 0. });
             let r = 19. + feel.hover * 1.1 - feel.press * 1.4 + feel.bounce * 1.5;
             if glow > 0.02 {
                 c.glow_fill_circle(x, y + 60., r, GOLD, glow * 0.62);
@@ -85,7 +87,7 @@ impl App {
                 x,
                 y + 60.,
                 r,
-                mix(GOLD, WHITE, feel.glow * 0.22).safe_gamma_multiply(d.max(feel.glow * 0.22)),
+                mix(GOLD, WHITE, glow * 0.22).safe_gamma_multiply(d.max(glow * 0.22)),
             );
             let color = if active {
                 Color32::from_rgb(31, 25, 14)
