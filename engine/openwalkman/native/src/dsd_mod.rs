@@ -1014,6 +1014,7 @@ mod tests {
         );
     }
 
+    #[cfg(not(debug_assertions))]
     #[test]
     fn realtime_cpu_benchmark_guard() {
         // Encode 0.25s stereo DSD64 universal + DSD256 native and verify comfortable real-time margin.
