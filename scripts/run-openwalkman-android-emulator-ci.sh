@@ -76,7 +76,9 @@ cat "$AVD_INI"
 "$ADB" -s "$SERIAL" emu kill >/dev/null 2>&1 || true
 sleep 2
 
-echo "Launching emulator with software TCG (no KVM dependency)."
+export ANDROID_I_WANT_MY_TCG=yes
+
+echo "Launching emulator with forced software TCG (ANDROID_I_WANT_MY_TCG=yes; no KVM dependency)."
 echo "Flags: -avd $AVD_NAME -port 5554 -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel off -memory 2048 -cores 2"
 (
   set +e
