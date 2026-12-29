@@ -12,7 +12,7 @@ use std::{
     sync::{
         atomic::{AtomicBool, AtomicI8, AtomicU32, AtomicU64, Ordering},
         mpsc::{self, Receiver, Sender},
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
     },
     thread,
     time::{Duration, Instant},
@@ -245,12 +245,38 @@ pub struct Player {
     job: Option<thread::JoinHandle<()>>,
 }
 
+// Player shutdown can wait for the decoder/audio worker to leave its blocking I/O path.
+// Keep that wait off the UI thread. A single process-wide retirement worker serializes joins,
+// avoiding an unbounded thread-per-track strategy during rapid Next/Shuffle interactions.
+fn retire_player_thread(job: thread::JoinHandle<()>) {
+    static RETIRE_TX: OnceLock<Sender<thread::JoinHandle<()>>> = OnceLock::new();
+
+    let tx = RETIRE_TX.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<thread::JoinHandle<()>>();
+        if let Err(error) = thread::Builder::new()
+            .name("wm-player-retirement".into())
+            .spawn(move || {
+                while let Ok(job) = rx.recv() {
+                    let _ = job.join();
+                }
+            })
+        {
+            // If the retirement worker cannot start, the receiver is dropped and subsequent
+            // sends fail; dropping the returned JoinHandle detaches rather than blocking UI.
+            eprintln!("Could not start player retirement worker: {error}");
+        }
+        tx
+    });
+
+    let _ = tx.send(job);
+}
+
 impl Drop for Player {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
         let _ = self.cmd_tx.send(BgAction::Wake);
-        if let Some(thread) = self.job.take() {
-            let _ = thread.join();
+        if let Some(job) = self.job.take() {
+            retire_player_thread(job);
         }
     }
 }
