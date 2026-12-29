@@ -2418,6 +2418,14 @@ impl App {
     }
     fn toggle_local(&mut self) {
         #[cfg(target_os = "android")]
+        if android_audio_host().pending_player_state.load(std::sync::atomic::Ordering::Acquire) == 1 {
+            // A pause arriving during the coalescing window supersedes the pending start;
+            // do not send set_paused() to the previous Player that is being retired.
+            request_android_player_state(false);
+            self.sync_os_media(true);
+            return;
+        }
+        #[cfg(target_os = "android")]
         if let Some((tail, _)) = self.shell.tail.take() {
             retire_android_player(tail);
         } else {
