@@ -1529,6 +1529,7 @@ impl App {
                     }
                     #[cfg(target_os = "android")]
                     while let Some(raw) = crate::android_bt::poll_media_command() {
+                        crate::set_last_command(raw.clone());
                         match raw.as_str() {
                             "play" => batch.push(BgCmd::Play),
                             "pause" | "stop" => batch.push(BgCmd::Pause),

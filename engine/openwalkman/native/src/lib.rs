@@ -48,12 +48,19 @@ use eframe::egui;
 use std::path::PathBuf;
 
 static CRASH_CONTEXT: std::sync::OnceLock<std::sync::Mutex<String>> = std::sync::OnceLock::new();
+static LAST_COMMAND: std::sync::OnceLock<std::sync::Mutex<String>> = std::sync::OnceLock::new();
 pub fn set_crash_context(context: impl Into<String>) {
     if let Ok(mut current) = CRASH_CONTEXT.get_or_init(|| std::sync::Mutex::new(String::new())).lock() { *current = context.into(); }
 }
+pub fn set_last_command(command: impl Into<String>) {
+    if let Ok(mut current) = LAST_COMMAND.get_or_init(|| std::sync::Mutex::new("none".into())).lock() { *current = command.into(); }
+}
 fn crash_context() -> String {
-    CRASH_CONTEXT.get_or_init(|| std::sync::Mutex::new("state unavailable".into())).lock()
-        .map(|s| s.clone()).unwrap_or_else(|_| "state lock poisoned".into())
+    let state = CRASH_CONTEXT.get_or_init(|| std::sync::Mutex::new("state unavailable".into())).lock()
+        .map(|s| s.clone()).unwrap_or_else(|_| "state lock poisoned".into());
+    let command = LAST_COMMAND.get_or_init(|| std::sync::Mutex::new("none".into())).lock()
+        .map(|s| s.clone()).unwrap_or_else(|_| "command lock poisoned".into());
+    format!("{state}; last_command={command}")
 }
 fn append_bounded_crash_report(path: &std::path::Path, report: &[u8]) {
     use std::io::{Read, Write};
