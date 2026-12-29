@@ -74,7 +74,7 @@ class WalkmanMedia3Player(
             if (released) return
             val active = native
             if (active != null) {
-                runCatching { syncNativeDsp() }.onFailure { fail(it) }
+                syncNativeDsp()
                 nativeCall(Unit) { basePositionMs = active.positionMs() }
                 if (nativeCall(false) { active.isEnded() }) {
                     advanceAtEnd()
@@ -254,6 +254,7 @@ class WalkmanMedia3Player(
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
         if (mediaItemIndex == C.INDEX_UNSET || playlist.isEmpty()) return Futures.immediateVoidFuture()
         val target = mediaItemIndex.coerceIn(playlist.indices)
+        lastError = null
         if (target != currentIndex) {
             currentIndex = target
             basePositionMs = positionMs.takeIf { it >= 0L } ?: 0L
@@ -264,8 +265,8 @@ class WalkmanMedia3Player(
             nativeCall(Unit) { native?.seekTo(basePositionMs) }
             if (playWhenReadyValue) nativeCall(Unit) { native?.play() }
         }
-        lastError = null
-        playbackStateValue = if (native == null) Player.STATE_IDLE else Player.STATE_READY
+        if (native != null) playbackStateValue = Player.STATE_READY
+        else if (lastError == null) playbackStateValue = Player.STATE_IDLE
         invalidateState()
         return Futures.immediateVoidFuture()
     }
@@ -322,7 +323,7 @@ class WalkmanMedia3Player(
             basePositionMs = positionMs.coerceAtLeast(0L)
             playbackStateValue = Player.STATE_READY
             lastError = null
-            if (playWhenReadyValue) nativeCall(Unit) { native?.play() }
+            if (playWhenReadyValue) native?.play()
             scheduleTicker()
         } catch (error: Throwable) {
             fail(error)
@@ -353,7 +354,7 @@ class WalkmanMedia3Player(
         val next = nextIndex()
         if (next == C.INDEX_UNSET) {
             playWhenReadyValue = false
-            runCatching { nativeCall(Unit) { native?.pause() } }
+            nativeCall(Unit) { native?.pause() }
             playbackStateValue = Player.STATE_ENDED
             handler.removeCallbacks(ticker)
             invalidateState()
