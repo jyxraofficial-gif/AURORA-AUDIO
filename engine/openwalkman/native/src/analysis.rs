@@ -30,8 +30,8 @@ pub fn analyze(path: &Path, duration: f64, bits: u16) -> Result<Analysis, String
             continue;
         }
         for block in data.chunks_exact(ch * N).take(16) {
-            let mut peak = 0f32;
             for channel in 0..ch {
+                let mut peak = 0f32;
                 for (i, v) in frame.iter_mut().enumerate() {
                     let s = block[i * ch + channel];
                     peak = peak.max(s.abs());
@@ -44,8 +44,8 @@ pub fn analyze(path: &Path, duration: f64, bits: u16) -> Result<Analysis, String
                     let b = &mut bins[i * 256 / N];
                     *b = b.max(bin.norm() * 4. / N as f32);
                 }
+                peaks.push(peak);
             }
-            peaks.push(peak);
         }
     }
     if peaks.is_empty() {
