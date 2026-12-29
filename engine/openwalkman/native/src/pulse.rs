@@ -1,4 +1,4 @@
-use super::draw::SafeColorMultiply;
+use super::draw::{safe_alpha_u8, safe_color_factor, SafeColorMultiply};
 /// Annular-culled glowing-dot wavefront generator using the pre-baked FX atlas.
 /// Visits only the active ring band between `inner_r` and `outer_r` (skipping the hollow interior
 /// and exterior in O(1)), emitting 4-vertex AA disc + Gaussian halo quads into batched meshes.
@@ -81,14 +81,26 @@ fn emit_wave_dots(
                     continue;
                 }
                 let dist = d2.sqrt();
-                let c1 = (1. - (dist - wave_r).abs() * inv_crest).max(0.);
-                let c2 = if echo_r > 0. {
-                    (1. - (dist - echo_r).abs() * inv_echo).max(0.) * echo_weight
+                if ![
+                    dist, wave_r, inv_crest, decay, echo_r, inv_echo, echo_weight,
+                    disp_scale, pitch, dot_alpha, glow_alpha,
+                ].iter().all(|value| value.is_finite())
+                {
+                    continue;
+                }
+                let c1_raw = 1.0 - (dist - wave_r).abs() * inv_crest;
+                let c2_raw = if echo_r > 0.0 {
+                    1.0 - (dist - echo_r).abs() * inv_echo
                 } else {
-                    0.
+                    0.0
                 };
+                if !c1_raw.is_finite() || !c2_raw.is_finite() {
+                    continue;
+                }
+                let c1 = c1_raw.clamp(0.0, 1.0);
+                let c2 = c2_raw.clamp(0.0, 1.0) * echo_weight.max(0.0);
                 let v = (c1 * c1 + c2 * c2) * decay;
-                if v <= 0.012 {
+                if !v.is_finite() || v < 0.0 || v <= 0.012 {
                     continue;
                 }
                 let (qx, qy) = if dist > 0.5 {
@@ -98,7 +110,7 @@ fn emit_wave_dots(
                     (px, py)
                 };
                 let q = pos2(qx, qy);
-                let vv = v.min(1.);
+                let vv = v.clamp(0.0, 1.0);
                 let diam = pitch * (0.12 + 0.35 * vv);
                 let col = col_fn(c1, vv);
                 let glow_v = vv.powf(2.4);
@@ -361,7 +373,7 @@ impl App {
                     "Choose music folder"
                 },
                 FontId::new(15.5 * s, FontFamily::Name("SST Medium".into())),
-                Color32::from_rgba_unmultiplied(20, 16, 10, (a * 255.) as u8),
+                Color32::from_rgba_unmultiplied(20, 16, 10, safe_alpha_u8(a)),
             );
             if a > 0.45 && ((click && near) || enter) {
                 if click && near {
