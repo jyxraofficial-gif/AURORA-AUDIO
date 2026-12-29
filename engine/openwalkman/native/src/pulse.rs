@@ -1,3 +1,4 @@
+use super::draw::SafeColorMultiply;
 /// Annular-culled glowing-dot wavefront generator using the pre-baked FX atlas.
 /// Visits only the active ring band between `inner_r` and `outer_r` (skipping the hollow interior
 /// and exterior in O(1)), emitting 4-vertex AA disc + Gaussian halo quads into batched meshes.
@@ -115,10 +116,10 @@ fn emit_wave_dots(
                         );
                     }
                 }
-                let dc = col.gamma_multiply(vv * dot_alpha);
+                let dc = col.safe_gamma_multiply(vv * dot_alpha);
                 sprite_disc(discs, q, diam, dc);
                 if let Some((fg, echo_a)) = fg_pair.as_mut() {
-                    sprite_disc(fg, q, diam, dc.gamma_multiply(*echo_a));
+                    sprite_disc(fg, q, diam, dc.safe_gamma_multiply(*echo_a));
                 }
             }
         }
@@ -343,7 +344,7 @@ impl App {
 
             let pill_rect = bounds.expand((1.5 * hover - 2.0 * press) * s);
             let radius = (pill_rect.height() * 0.5 - 0.5).max(1.);
-            let fill = mix(GOLD, WHITE, 0.20 * hover + 0.26 * press).gamma_multiply(a);
+            let fill = mix(GOLD, WHITE, 0.20 * hover + 0.26 * press).safe_gamma_multiply(a);
             p.rect_filled(pill_rect, radius, fill);
             p.rect_stroke(
                 pill_rect,
@@ -396,7 +397,7 @@ impl App {
 
         // Pure OLED black during initial hold, warming imperceptibly to obsidian #050608 as logo eases in.
         let bg = mix(Color32::BLACK, Color32::from_rgb(5, 6, 8), la);
-        p.rect_filled(rect, 0., bg.gamma_multiply(stage_alpha));
+        p.rect_filled(rect, 0., bg.safe_gamma_multiply(stage_alpha));
         let weave_a = ease((la - 0.25) / 0.75) * stage_alpha;
         if weave_a > 0.01 {
             p.image(
@@ -510,7 +511,7 @@ impl App {
                 let pt = rect.lerp_inside(vec2(x as f32 * inv_n, y as f32 * inv_n));
                 let d = pt.distance(center) * inv_far;
                 let a = ease((d - wave_norm + 0.22) / 0.24) * mask_fade;
-                mask.colored_vertex(pt, Color32::from_rgb(5, 6, 8).gamma_multiply(a));
+                mask.colored_vertex(pt, Color32::from_rgb(5, 6, 8).safe_gamma_multiply(a));
                 if x < n && y < n {
                     let i = y * (n + 1) + x;
                     mask.add_triangle(i, i + 1, i + n + 1);
@@ -624,7 +625,7 @@ impl App {
                     let d = pt.distance(center) * inv_far;
                     let radial_a = ease((d - inward_norm + 0.24) / 0.26);
                     let a = radial_a.max(base_veil).clamp(0.0, 1.0);
-                    mask.colored_vertex(pt, curtain_col.gamma_multiply(a));
+                    mask.colored_vertex(pt, curtain_col.safe_gamma_multiply(a));
                     if x < n && y < n {
                         let i = y * (n + 1) + x;
                         mask.add_triangle(i, i + 1, i + n + 1);
