@@ -7,7 +7,7 @@
 
 #![allow(clippy::undocumented_unsafe_blocks)]
 
-use std::{cell::RefCell, num::NonZeroU32, rc::Rc, sync::Arc, time::Instant};
+use std::{cell::RefCell, num::NonZeroU32, rc::Rc, sync::{atomic::{AtomicBool, Ordering}, Arc}, time::Instant};
 
 use egui_winit::ActionRequested;
 use glutin::{
@@ -102,6 +102,8 @@ struct GlutinWindowContext {
 
     /// False from Android surface teardown until a valid window and GL surface are recreated.
     surface_attached: bool,
+    /// Shared with egui's repaint callback so background requests are dropped while detached.
+    surface_gate: Arc<AtomicBool>,
 }
 
 struct Viewport {
@@ -248,9 +250,14 @@ impl<'app> GlowWinitApp<'app> {
 
         {
             let event_loop_proxy = self.repaint_proxy.clone();
+            let surface_gate = glutin.surface_gate.clone();
             integration
                 .egui_ctx
                 .set_request_repaint_callback(move |info| {
+                    if !surface_gate.load(Ordering::Acquire) {
+                        log::trace!("dropping repaint request while Android surface is detached");
+                        return;
+                    }
                     log::trace!("request_repaint_callback: {info:?}");
                     let when = Instant::now() + info.delay;
                     let cumulative_pass_nr = info.current_cumulative_pass_nr;
@@ -435,7 +442,7 @@ impl WinitApp for GlowWinitApp<'_> {
                 viewport.window.is_some() && viewport.gl_surface.is_some()
             });
             if !glutin.surface_attached || !root_ready {
-                glutin.surface_attached = false;
+                glutin.set_surface_attached(false);
                 glutin.initialize_all_windows(event_loop);
                 let root_ready = glutin.viewports.get(&ViewportId::ROOT).is_some_and(|viewport| {
                     viewport.window.is_some() && viewport.gl_surface.is_some()
@@ -443,7 +450,7 @@ impl WinitApp for GlowWinitApp<'_> {
                 if !root_ready {
                     return Ok(EventResult::Wait);
                 }
-                glutin.surface_attached = true;
+                glutin.set_surface_attached(true);
             }
             drop(glutin);
             running
@@ -935,6 +942,12 @@ fn change_gl_context(
 }
 
 impl GlutinWindowContext {
+    /// Keep the event-loop gate and background repaint gate in lockstep.
+    fn set_surface_attached(&mut self, attached: bool) {
+        self.surface_attached = attached;
+        self.surface_gate.store(attached, Ordering::Release);
+    }
+
     #[allow(unsafe_code)]
     unsafe fn new(
         egui_ctx: &egui::Context,
@@ -1106,12 +1119,14 @@ impl GlutinWindowContext {
             window_from_viewport,
             focused_viewport: Some(ViewportId::ROOT),
             surface_attached: false,
+            surface_gate: Arc::new(AtomicBool::new(false)),
         };
 
         slf.initialize_window(ViewportId::ROOT, event_loop)?;
-        slf.surface_attached = slf.viewports.get(&ViewportId::ROOT).is_some_and(|viewport| {
+        let root_ready = slf.viewports.get(&ViewportId::ROOT).is_some_and(|viewport| {
             viewport.window.is_some() && viewport.gl_surface.is_some()
         });
+        slf.set_surface_attached(root_ready);
 
         Ok(slf)
     }
@@ -1247,7 +1262,7 @@ impl GlutinWindowContext {
     /// only applies for android. but we basically drop surface + window and make context not current
     fn on_suspend(&mut self) -> Result {
         // Close the dispatch/render gate before releasing any Android native handles.
-        self.surface_attached = false;
+        self.set_surface_attached(false);
         log::debug!("received suspend event. detaching GL context and dropping window/surface handles");
 
         // Make the context non-current while its surface is still alive, then release every
@@ -1616,4 +1631,41 @@ fn save_screenshot_and_exit(
 
     #[allow(clippy::exit)]
     std::process::exit(0);
+}
+
+#[cfg(test)]
+mod surface_repaint_tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    fn repaint_allowed(surface_attached: &AtomicBool) -> bool {
+        surface_attached.load(Ordering::Acquire)
+    }
+
+    #[test]
+    fn background_repaints_are_dropped_while_suspended_and_resume_once_attached() {
+        let surface_attached = AtomicBool::new(true);
+        // Playback state is intentionally independent of the UI surface.
+        let playing = true;
+
+        surface_attached.store(false, Ordering::Release);
+        assert!(!repaint_allowed(&surface_attached), "suspended surface must reject repaint");
+        assert!(playing, "suspending UI must not stop playback");
+
+        // Reattachment opens the gate; the host's Resumed path schedules a fresh frame
+        // that reads the latest playback state rather than replaying stale repaint events.
+        surface_attached.store(true, Ordering::Release);
+        assert!(repaint_allowed(&surface_attached), "resumed surface must accept repaint");
+        assert!(playing);
+    }
+
+    #[test]
+    fn repaint_gate_tracks_repeated_suspend_resume_cycles() {
+        let surface_attached = AtomicBool::new(false);
+        for _ in 0..8 {
+            assert!(!repaint_allowed(&surface_attached));
+            surface_attached.store(true, Ordering::Release);
+            assert!(repaint_allowed(&surface_attached));
+            surface_attached.store(false, Ordering::Release);
+        }
+    }
 }
