@@ -37,15 +37,20 @@ public class WmDsdAudioTrack {
         return null;
     }
 
-    /** Accept only PCM containers supported by the DoP v1.1 bridge. */
-    private static boolean isSupportedDopContainer(AudioFormat format) {
-        if (format == null) return false;
+    /**
+     * Map the mixer-reported format to the small, explicitly supported DoP encoding set.
+     * The annotation lets lint verify callers that require an AudioFormat.Encoding.
+     */
+    @AudioFormat.Encoding
+    private static int dopContainerEncoding(AudioFormat format) {
+        if (format == null) return AudioFormat.ENCODING_INVALID;
         switch (format.getEncoding()) {
             case AudioFormat.ENCODING_PCM_24BIT_PACKED:
+                return AudioFormat.ENCODING_PCM_24BIT_PACKED;
             case AudioFormat.ENCODING_PCM_32BIT:
-                return true;
+                return AudioFormat.ENCODING_PCM_32BIT;
             default:
-                return false;
+                return AudioFormat.ENCODING_INVALID;
         }
     }
 
@@ -90,7 +95,6 @@ public class WmDsdAudioTrack {
                 } else if (enc == AudioFormat.ENCODING_PCM_32BIT && chosen == null) {
                     chosen = attr;
                     containerBytes = 4;
-                    encoding = enc;
                 }
             }
 
@@ -103,7 +107,8 @@ public class WmDsdAudioTrack {
             // This preserves the platform's @AudioFormat.Encoding constant contract and
             // avoids converting a validated encoding into an unannotated integer.
             AudioFormat selectedFormat = chosen.getFormat();
-            if (!isSupportedDopContainer(selectedFormat)) {
+            @AudioFormat.Encoding int encoding = dopContainerEncoding(selectedFormat);
+            if (encoding == AudioFormat.ENCODING_INVALID) {
                 return 0;
             }
 
@@ -122,8 +127,7 @@ public class WmDsdAudioTrack {
                 return 0;
             }
 
-            int minBuf = AudioTrack.getMinBufferSize(
-                dopRate, chMask, selectedFormat.getEncoding());
+            int minBuf = AudioTrack.getMinBufferSize(dopRate, chMask, encoding);
             if (minBuf <= 0) {
                 close();
                 return 0;
