@@ -1162,6 +1162,12 @@ impl App {
         }
     }
     fn is_playing(&self) -> bool {
+        #[cfg(target_os = "android")]
+        match android_audio_host().pending_player_state.load(std::sync::atomic::Ordering::Acquire) {
+            1 => return true,
+            2 => return false,
+            _ => {}
+        }
         self.player
             .lock()
             .ok()
@@ -1169,6 +1175,12 @@ impl App {
             .unwrap_or(false)
     }
     fn has_player(&self) -> bool {
+        #[cfg(target_os = "android")]
+        match android_audio_host().pending_player_state.load(std::sync::atomic::Ordering::Acquire) {
+            1 => return true,
+            2 => return false,
+            _ => {}
+        }
         self.player.lock().ok().is_some_and(|g| g.is_some())
     }
     fn stop_player(&mut self) {
@@ -1193,85 +1205,78 @@ impl App {
         self.player.lock().ok().and_then(|mut g| g.take())
     }
     fn sync_bg_deck(&self) {
-        if let Ok(mut deck) = self.shell.bg_deck.lock() {
-            if self.shell.connect_incoming_stream.is_none() && self.idle_session() {
-                deck.order.clear();
-                deck.original.clear();
-                deck.tracks.clear();
-                deck.live_stream = None;
-                deck.saved_position = 0.0;
-                deck.live_id = None;
-                deck.live_index = None;
-                deck.queue_dirty = false;
-                return;
+        // Build all queue and track metadata before taking the shared deck mutex.
+        // The supervisor and decoder callbacks only contend with the short publish
+        // section below, not with O(queue length) cloning work on WmActivity.
+        let idle = self.shell.connect_incoming_stream.is_none() && self.idle_session();
+        let live_stream = self.shell.connect_incoming_stream.as_ref().map(|ls| BgLiveStream {
+            track_id: usize::MAX - 1,
+            title: ls.title.clone(),
+            artist: ls.artist.clone(),
+            album: ls.album.clone(),
+            format: ls.format.clone(),
+            duration: ls.duration_s,
+            cover_bytes: ls.cover_bytes.clone(),
+            cover_hash: ls.cover_hash.clone(),
+            file_name: ls.file_name.clone(),
+            file_size: ls.file_size,
+            from_id: ls.from_id.clone(),
+            from_name: ls.from_name.clone(),
+        });
+        let order: Vec<usize> = self.q["order"].as_array().into_iter().flatten()
+            .filter_map(|v| v.as_u64().map(|x| x as usize)).collect();
+        let original: Vec<usize> = self.q["items"].as_array().into_iter().flatten()
+            .filter_map(|v| v.as_u64().map(|x| x as usize)).collect();
+        let index = self.q["index"].as_u64().unwrap_or(0) as usize;
+        let (repeat, shuffled) = if let Some(ref sq) = self.shell.connect_shared_queue {
+            (sq.repeat, sq.shuffled)
+        } else {
+            (self.q["repeat"].as_u64().unwrap_or(0) as u8, self.q["shuffled"] == true)
+        };
+        let mut opts = self.opts.clone();
+        opts.iem_limited = self.shell.ceiling < 120;
+        let mut tracks = HashMap::new();
+        for &tid in order.iter().chain(original.iter()) {
+            if tracks.contains_key(&tid) { continue; }
+            if let Some(song) = self.lib.songs.get(tid) {
+                tracks.insert(tid, BgTrackInfo {
+                    id: tid,
+                    path: song.path.clone(),
+                    bits: song.bits(),
+                    title: song.text("title").to_owned(),
+                    artist: song.text("artist").to_owned(),
+                    album: song.text("album").to_owned(),
+                    format: song.label().to_owned(),
+                    duration: song.duration(),
+                    cover_path: song.cover.clone(),
+                });
             }
-            deck.live_stream = self.shell.connect_incoming_stream.as_ref().map(|ls| BgLiveStream {
-                track_id: usize::MAX - 1,
-                title: ls.title.clone(),
-                artist: ls.artist.clone(),
-                album: ls.album.clone(),
-                format: ls.format.clone(),
-                duration: ls.duration_s,
-                cover_bytes: ls.cover_bytes.clone(),
-                cover_hash: ls.cover_hash.clone(),
-                file_name: ls.file_name.clone(),
-                file_size: ls.file_size,
-                from_id: ls.from_id.clone(),
-                from_name: ls.from_name.clone(),
-            });
-            let order: Vec<usize> = self.q["order"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|v| v.as_u64().map(|x| x as usize))
-                .collect();
-            let original: Vec<usize> = self.q["items"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|v| v.as_u64().map(|x| x as usize))
-                .collect();
-            deck.index = self.q["index"].as_u64().unwrap_or(0) as usize;
-            deck.preload_index = deck.index;
-            if let Some(ref sq) = self.shell.connect_shared_queue {
-                deck.repeat = sq.repeat;
-                deck.shuffled = sq.shuffled;
-            } else {
-                deck.repeat = self.q["repeat"].as_u64().unwrap_or(0) as u8;
-                deck.shuffled = self.q["shuffled"] == true;
-            }
-            deck.saved_position = self.position;
-            let mut opts = self.opts.clone();
-            opts.iem_limited = self.shell.ceiling < 120;
-            deck.saved_opts = opts;
+        }
+        let Ok(mut deck) = self.shell.bg_deck.lock() else { return };
+        if idle {
+            deck.order.clear();
+            deck.original.clear();
+            deck.tracks.clear();
+            deck.live_stream = None;
+            deck.saved_position = 0.0;
             deck.live_id = None;
             deck.live_index = None;
             deck.queue_dirty = false;
-            deck.tracks.clear();
-            for &tid in order.iter().chain(original.iter()) {
-                if deck.tracks.contains_key(&tid) {
-                    continue;
-                }
-                if let Some(s) = self.lib.songs.get(tid) {
-                    deck.tracks.insert(
-                        tid,
-                        BgTrackInfo {
-                            id: tid,
-                            path: s.path.clone(),
-                            bits: s.bits(),
-                            title: s.text("title").to_owned(),
-                            artist: s.text("artist").to_owned(),
-                            album: s.text("album").to_owned(),
-                            format: s.label().to_owned(),
-                            duration: s.duration(),
-                            cover_path: s.cover.clone(),
-                        },
-                    );
-                }
-            }
-            deck.order = order;
-            deck.original = original;
+            return;
         }
+        deck.live_stream = live_stream;
+        deck.index = index;
+        deck.preload_index = index;
+        deck.repeat = repeat;
+        deck.shuffled = shuffled;
+        deck.saved_position = self.position;
+        deck.saved_opts = opts;
+        deck.live_id = None;
+        deck.live_index = None;
+        deck.queue_dirty = false;
+        deck.tracks = tracks;
+        deck.order = order;
+        deck.original = original;
     }
     #[allow(clippy::too_many_arguments, unused_variables)]
     fn push_os_media_info(
