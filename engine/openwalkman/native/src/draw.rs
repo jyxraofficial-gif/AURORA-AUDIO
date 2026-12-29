@@ -5,13 +5,19 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-/// Keeps untrusted animation/color multipliers finite and within ecolor's valid range.
+/// Keeps opacity multipliers finite and inside ecolor's valid [0, 1] range.
+/// This is deliberately not a brightness/gain helper: values above one are opacity-clamped.
 pub(super) fn safe_color_factor(factor: f32) -> f32 {
     if factor.is_finite() {
         factor.clamp(0.0, 1.0)
     } else {
         0.0
     }
+}
+
+/// Converts an untrusted normalized opacity to an 8-bit alpha without NaN/Inf casts.
+pub(super) fn safe_alpha_u8(alpha: f32) -> u8 {
+    (safe_color_factor(alpha) * 255.0).round() as u8
 }
 
 /// The only approved gateway for opacity multipliers passed to ecolor.
@@ -1204,8 +1210,8 @@ impl Canvas {
         let mid_y = rect.top() + rect.height() * 0.62;
         let bot_r_y = rect.bottom() - rad;
         let c_top = Color32::TRANSPARENT;
-        let c_mid = Color32::from_rgba_unmultiplied(7, 8, 11, (152. * a) as u8);
-        let c_bot = Color32::from_rgba_unmultiplied(5, 6, 9, (232. * a) as u8);
+        let c_mid = Color32::from_rgba_unmultiplied(7, 8, 11, safe_alpha_u8(a * (152.0 / 255.0)));
+        let c_bot = Color32::from_rgba_unmultiplied(5, 6, 9, safe_alpha_u8(a * (232.0 / 255.0)));
 
         let mut mesh = Mesh::default();
         // Band 1: top_y -> mid_y (transparent -> soft mid scrim).
@@ -1224,7 +1230,7 @@ impl Canvas {
             6,
             7,
             10,
-            ((152. + (232. - 152.) * k_r) * a) as u8,
+            safe_alpha_u8(((152.0 + (232.0 - 152.0) * k_r) / 255.0) * a),
         );
         mesh.colored_vertex(pos2(rect.left(), mid_y), c_mid);
         mesh.colored_vertex(pos2(rect.right(), mid_y), c_mid);
@@ -1251,13 +1257,13 @@ impl Canvas {
                     5,
                     6,
                     9,
-                    ((152. + (232. - 152.) * f0) * a) as u8,
+                    safe_alpha_u8(((152.0 + (232.0 - 152.0) * f0) / 255.0) * a),
                 );
                 let col1 = Color32::from_rgba_unmultiplied(
                     5,
                     6,
                     9,
-                    ((152. + (232. - 152.) * f1) * a) as u8,
+                    safe_alpha_u8(((152.0 + (232.0 - 152.0) * f1) / 255.0) * a),
                 );
                 let base = mesh.vertices.len() as u32;
                 mesh.colored_vertex(pos2(rect.left() + inset0, y0), col0);
@@ -2325,13 +2331,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn safe_color_factor_rejects_non_finite_and_negative_values_without_clamping_gain() {
+    fn safe_color_factor_clamps_opacity_and_normalizes_negative_zero() {
         assert_eq!(safe_color_factor(f32::NAN), 0.0);
         assert_eq!(safe_color_factor(f32::INFINITY), 0.0);
         assert_eq!(safe_color_factor(f32::NEG_INFINITY), 0.0);
+        assert_eq!(safe_color_factor(-0.0).to_bits(), 0.0f32.to_bits());
+        assert_eq!(safe_color_factor(0.0), 0.0);
         assert_eq!(safe_color_factor(-0.25), 0.0);
-        assert_eq!(safe_color_factor(1.25), 1.25);
+        assert_eq!(safe_color_factor(f32::MAX), 1.0);
+        assert_eq!(safe_color_factor(1.25), 1.0);
         assert_eq!(safe_color_factor(0.42), 0.42);
+    }
+
+    #[test]
+    fn safe_alpha_u8_rejects_non_finite_and_clamps_opacity() {
+        assert_eq!(safe_alpha_u8(f32::NAN), 0);
+        assert_eq!(safe_alpha_u8(f32::INFINITY), 0);
+        assert_eq!(safe_alpha_u8(f32::NEG_INFINITY), 0);
+        assert_eq!(safe_alpha_u8(-0.0), 0);
+        assert_eq!(safe_alpha_u8(0.0), 0);
+        assert_eq!(safe_alpha_u8(f32::MAX), 255);
+        assert_eq!(safe_alpha_u8(0.5), 128);
     }
 
     #[test]
