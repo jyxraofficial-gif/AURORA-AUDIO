@@ -7,6 +7,7 @@ on:
       - feature/media-session-playback
       - work/velora-playback
       - work/velora-walkman-engine-foldman-ui
+      - fix/velora-five-playback-stability
   pull_request:
     branches:
       - main
