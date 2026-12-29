@@ -1,3 +1,4 @@
+use super::draw::SafeColorMultiply;
 impl App {
     fn refresh_control(&mut self) {
         self.shell.next_read = self.time + 4.;
@@ -84,7 +85,7 @@ impl App {
                 x,
                 y + 60.,
                 r,
-                mix(GOLD, WHITE, feel.glow * 0.22).gamma_multiply(d.max(feel.glow * 0.22)),
+                mix(GOLD, WHITE, feel.glow * 0.22).safe_gamma_multiply(d.max(feel.glow * 0.22)),
             );
             let color = if active {
                 Color32::from_rgb(31, 25, 14)
@@ -492,7 +493,7 @@ impl App {
             b.p.circle_stroke(
                 b.at(icon_cx, icon_cy),
                 19. * b.s,
-                Stroke::new(0.9 * b.s, GOLD.gamma_multiply(0.45)),
+                Stroke::new(0.9 * b.s, GOLD.safe_gamma_multiply(0.45)),
             );
             self.glow_icon(
                 b,
@@ -544,7 +545,7 @@ impl App {
                 178.,
                 11.4,
                 if opt.enabled {
-                    GOLD.gamma_multiply(0.9)
+                    GOLD.safe_gamma_multiply(0.9)
                 } else {
                     DIM
                 },
@@ -631,7 +632,7 @@ impl App {
                 y + pill_h * 0.5,
                 138.,
                 11.3,
-                GOLD.gamma_multiply(0.85),
+                GOLD.safe_gamma_multiply(0.85),
                 "Adapting automatically",
                 false,
             );
@@ -1397,7 +1398,7 @@ impl App {
                 Stroke::new(
                     0.8 * b.s,
                     if snap.connected {
-                        GOLD.gamma_multiply(0.45)
+                        GOLD.safe_gamma_multiply(0.45)
                     } else {
                         rgba(26)
                     },
