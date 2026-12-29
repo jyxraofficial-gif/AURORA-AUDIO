@@ -48,17 +48,26 @@ class WalkmanMedia3Player(
         val active = native ?: return
         val config = dspSettings.snapshot()
         if (config != lastNativeDspConfig) {
-            active.setDspConfig(config)
-            lastNativeDspConfig = config
+            nativeCall(Unit) { active.setDspConfig(config) }
+            if (native === active) lastNativeDspConfig = config
+        }
+    }
+
+    private inline fun <T> nativeCall(fallback: T, action: () -> T): T {
+        return try {
+            action()
+        } catch (error: Throwable) {
+            fail(error)
+            fallback
         }
     }
 
     fun setReplayGainMultiplier(multiplier: Float) {
         replayGainMultiplier = if (multiplier.isFinite()) multiplier.coerceIn(0f, 16f) else 1f
-        native?.setGain(replayGainMultiplier)
+        nativeCall(Unit) { native?.setGain(replayGainMultiplier) }
     }
 
-    fun currentMetadataJson(): String? = native?.metadataJson()
+    fun currentMetadataJson(): String? = nativeCall(null) { native?.metadataJson() }
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -66,9 +75,8 @@ class WalkmanMedia3Player(
             val active = native
             if (active != null) {
                 runCatching { syncNativeDsp() }.onFailure { fail(it) }
-                runCatching { basePositionMs = active.positionMs() }
-                    .onFailure { fail(it) }
-                if (runCatching { active.isEnded() }.getOrDefault(false)) {
+                nativeCall(Unit) { basePositionMs = active.positionMs() }
+                if (nativeCall(false) { active.isEnded() }) {
                     advanceAtEnd()
                 }
                 invalidateState()
@@ -220,15 +228,15 @@ class WalkmanMedia3Player(
             runCatching { syncNativeDsp() }.onFailure { fail(it) }
             if (playlist.isNotEmpty() && native == null) openCurrent(basePositionMs)
             if (playbackStateValue == Player.STATE_ENDED && native != null) {
-                native?.seekTo(0L)
+                nativeCall(Unit) { native?.seekTo(0L) }
                 basePositionMs = 0L
                 playbackStateValue = Player.STATE_READY
             }
-            runCatching { native?.play() }.onFailure { fail(it) }
+            nativeCall(Unit) { native?.play() }
             if (native != null) playbackStateValue = Player.STATE_READY
             scheduleTicker()
         } else {
-            native?.pause()
+            nativeCall(Unit) { native?.pause() }
             handler.removeCallbacks(ticker)
         }
         invalidateState()
@@ -238,7 +246,7 @@ class WalkmanMedia3Player(
     override fun handlePrepare(): ListenableFuture<*> {
         if (playlist.isNotEmpty() && native == null) openCurrent(basePositionMs)
         playbackStateValue = if (native == null) Player.STATE_IDLE else Player.STATE_READY
-        if (playWhenReadyValue) native?.play()
+        if (playWhenReadyValue) nativeCall(Unit) { native?.play() }
         invalidateState()
         return Futures.immediateVoidFuture()
     }
@@ -250,11 +258,11 @@ class WalkmanMedia3Player(
             currentIndex = target
             basePositionMs = positionMs.takeIf { it >= 0L } ?: 0L
             openCurrent(basePositionMs)
-            if (playWhenReadyValue) native?.play()
+            if (playWhenReadyValue) nativeCall(Unit) { native?.play() }
         } else {
             basePositionMs = positionMs.takeIf { it >= 0L } ?: 0L
-            native?.seekTo(basePositionMs)
-            if (playWhenReadyValue) native?.play()
+            nativeCall(Unit) { native?.seekTo(basePositionMs) }
+            if (playWhenReadyValue) nativeCall(Unit) { native?.play() }
         }
         lastError = null
         playbackStateValue = if (native == null) Player.STATE_IDLE else Player.STATE_READY
@@ -277,7 +285,7 @@ class WalkmanMedia3Player(
 
     override fun handleStop(): ListenableFuture<*> {
         playWhenReadyValue = false
-        native?.pause()
+        nativeCall(Unit) { native?.pause() }
         closeNative()
         basePositionMs = 0L
         playbackStateValue = Player.STATE_IDLE
@@ -314,7 +322,7 @@ class WalkmanMedia3Player(
             basePositionMs = positionMs.coerceAtLeast(0L)
             playbackStateValue = Player.STATE_READY
             lastError = null
-            if (playWhenReadyValue) native?.play()
+            if (playWhenReadyValue) nativeCall(Unit) { native?.play() }
             scheduleTicker()
         } catch (error: Throwable) {
             fail(error)
@@ -322,7 +330,7 @@ class WalkmanMedia3Player(
     }
 
     private fun fail(error: Throwable) {
-        closeNative()
+        closeNative(reportCloseErrors = false)
         playWhenReadyValue = false
         playbackStateValue = Player.STATE_IDLE
         lastError = androidx.media3.common.PlaybackException(
@@ -337,15 +345,15 @@ class WalkmanMedia3Player(
     private fun advanceAtEnd() {
         if (playlist.isEmpty() || currentIndex == C.INDEX_UNSET) return
         if (repeatModeValue == Player.REPEAT_MODE_ONE) {
-            native?.seekTo(0L)
+            nativeCall(Unit) { native?.seekTo(0L) }
             basePositionMs = 0L
-            native?.play()
+            nativeCall(Unit) { native?.play() }
             return
         }
         val next = nextIndex()
         if (next == C.INDEX_UNSET) {
             playWhenReadyValue = false
-            runCatching { native?.pause() }
+            runCatching { nativeCall(Unit) { native?.pause() } }
             playbackStateValue = Player.STATE_ENDED
             handler.removeCallbacks(ticker)
             invalidateState()
@@ -353,7 +361,7 @@ class WalkmanMedia3Player(
             currentIndex = next
             basePositionMs = 0L
             openCurrent(0L)
-            if (playWhenReadyValue) native?.play()
+            if (playWhenReadyValue) nativeCall(Unit) { native?.play() }
             invalidateState()
         }
     }
@@ -377,11 +385,18 @@ class WalkmanMedia3Player(
         if (playWhenReadyValue && native != null) handler.postDelayed(ticker, POSITION_UPDATE_MS)
     }
 
-    private fun closeNative() {
+    private fun closeNative(reportCloseErrors: Boolean = true) {
         handler.removeCallbacks(ticker)
-        runCatching { native?.close() }
+        val closing = native
         native = null
         lastNativeDspConfig = null
+        if (closing != null) {
+            try {
+                closing.close()
+            } catch (error: Throwable) {
+                if (reportCloseErrors) fail(error)
+            }
+        }
     }
 
     private fun releaseNativePlayer() {

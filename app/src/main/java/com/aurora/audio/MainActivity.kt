@@ -5,6 +5,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.ContextWrapper
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -185,6 +186,65 @@ private val artworkBitmapCache = object : LruCache<String, Bitmap>(16 * 1024) {
     override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
 }
 
+private object CrashDiagnostics {
+    private const val LAST_ACTIVITY_START = "last_activity_start_ms"
+    private const val REPORT = "last_crash_report"
+    private const val RECOVERY_PENDING = "crash_recovery_pending"
+
+    fun inspectPreviousExit(context: Context): String? {
+        val prefs = context.getSharedPreferences("aurora_audio", Context.MODE_PRIVATE)
+        val previousStart = prefs.getLong(LAST_ACTIVITY_START, 0L)
+        val exit = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) runCatching {
+            context.getSystemService(ActivityManager::class.java)
+                ?.getHistoricalProcessExitReasons(context.packageName, 0, 1)?.firstOrNull()
+        }.getOrNull() else null
+        val crashed = exit != null && previousStart > 0L && exit.timestamp >= previousStart &&
+            (exit.reason == android.app.ApplicationExitInfo.REASON_CRASH ||
+             exit.reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE ||
+             exit.reason == android.app.ApplicationExitInfo.REASON_ANR)
+        val report = if (crashed && exit != null) buildString {
+            appendLine("Velora previous-process crash report")
+            appendLine("Time: ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(exit.timestamp))}")
+            appendLine("Reason: ${exit.reason}")
+            appendLine("Status: ${exit.status}")
+            appendLine("Description: ${exit.description ?: "Unavailable"}")
+            appendLine("Importance: ${exit.importance}")
+            appendLine("PSS: ${exit.pss} KB")
+            appendLine("RSS: ${exit.rss} KB")
+            appendLine("Process: ${exit.processName}")
+        } else null
+        val edit = prefs.edit().putLong(LAST_ACTIVITY_START, System.currentTimeMillis())
+        if (report != null) edit.putString(REPORT, report).putBoolean(RECOVERY_PENDING, true)
+            .remove("playback_queue_snapshot_v1")
+        edit.apply()
+        return report ?: prefs.getString(REPORT, null)
+    }
+}
+
+@Composable
+private fun CrashReportCard(report: String?) {
+    if (report.isNullOrBlank()) return
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var expanded by remember(report) { mutableStateOf(false) }
+    Card(Modifier.fillMaxWidth().padding(12.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF38251F))) {
+        Column(Modifier.padding(14.dp)) {
+            Text("Previous crash detected", color = Color.White, style = MaterialTheme.typography.titleMedium)
+            Text("Automatic queue restore was disabled to prevent a repeat crash.", color = Color.White)
+            if (expanded) Text(report, color = Color.White, style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TextButton(onClick = { expanded = !expanded }) {
+                    Text(if (expanded) "HIDE DETAILS" else "VIEW REPORT", color = Color(0xFFFFD4A8))
+                }
+                TextButton(onClick = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Velora crash report", report))
+                }) { Text("COPY", color = Color(0xFFFFD4A8)) }
+            }
+        }
+    }
+}
+
 @OptIn(markerClass = [UnstableApi::class])
 class MainActivity : ComponentActivity() {
     private lateinit var walkmanSounds: WalkmanUiSoundEngine
@@ -192,10 +252,16 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         walkmanSounds = WalkmanUiSoundEngine(this)
+        val crashReport = CrashDiagnostics.inspectPreviousExit(this)
         getSharedPreferences("aurora_audio", MODE_PRIVATE)
             .edit().putBoolean("force_player_open", true).apply()
         setContent {
-            AuroraAudioScreen(walkmanSounds)
+            Box(Modifier.fillMaxSize()) {
+                AuroraAudioScreen(walkmanSounds)
+                if (!crashReport.isNullOrBlank()) {
+                    CrashReportCard(crashReport)
+                }
+            }
         }
     }
 

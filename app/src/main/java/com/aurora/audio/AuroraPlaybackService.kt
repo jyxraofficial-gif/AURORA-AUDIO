@@ -344,7 +344,15 @@ class AuroraPlaybackService : MediaSessionService() {
         player = walkmanPlayer
         currentReplayGain = ReplayGainMetadata()
         applyReplayGain()
-        restorePlaybackQueue(walkmanPlayer)
+        val crashRecoveryPending = playbackPreferences.getBoolean(PREF_CRASH_RECOVERY_PENDING, false)
+        if (crashRecoveryPending) {
+            playbackPreferences.edit()
+                .remove(PREF_PLAYBACK_QUEUE)
+                .putBoolean(PREF_CRASH_RECOVERY_PENDING, false)
+                .apply()
+        } else {
+            restorePlaybackQueue(walkmanPlayer)
+        }
         readReplayGainFromNativeTrack()
         val sessionActivity = PendingIntent.getActivity(
             this,
@@ -397,6 +405,7 @@ class AuroraPlaybackService : MediaSessionService() {
         private const val PREF_SLEEP_DEADLINE = "sleep_timer_deadline_ms"
         private const val PREF_REPLAY_GAIN_MODE = "replay_gain_mode"
         private const val PREF_PLAYBACK_QUEUE = "playback_queue_snapshot_v1"
+        private const val PREF_CRASH_RECOVERY_PENDING = "crash_recovery_pending"
         private const val QUEUE_SAVE_INTERVAL_MS = 5_000L
         private const val STABLE_PLAYBACK_RESET_MS = 30_000L
     }
