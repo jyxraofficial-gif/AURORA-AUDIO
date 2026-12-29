@@ -1199,7 +1199,11 @@ impl App {
             deck.live_id = None;
             deck.live_index = None;
             deck.queue_dirty = false;
-            deck.tracks.clear();
+            // Keep the background deck's metadata cache stable across routine UI frames.
+            // Rebuilding every track entry on every sync caused avoidable allocation/copy work
+            // during rapid Next/Shuffle bursts. Only evict IDs no longer present and populate
+            // newly referenced tracks; queue order/index remain the authoritative snapshot.
+            deck.tracks.retain(|id, _| order.contains(id) || original.contains(id));
             for &tid in order.iter().chain(original.iter()) {
                 if deck.tracks.contains_key(&tid) {
                     continue;
