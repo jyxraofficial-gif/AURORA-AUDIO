@@ -4,7 +4,7 @@ name: OpenWalkman migration and ARM64 build
 
 on:
   push:
-    branches: [migration/openwalkman-rust]
+    branches: [migration/openwalkman-rust, fix/velora-root-stability-guards]
   workflow_dispatch:
 
 permissions:
@@ -19,18 +19,19 @@ jobs:
   import-and-build:
     permissions:
       contents: write
-    if: github.ref == 'refs/heads/migration/openwalkman-rust'
+    if: github.ref == 'refs/heads/migration/openwalkman-rust' || github.ref == 'refs/heads/fix/velora-root-stability-guards'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
       - name: Check out migration branch
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: migration/openwalkman-rust
+          ref: ${{ github.ref }}
           fetch-depth: 0
           persist-credentials: true
 
       - name: Import OpenWalkman upstream source
+        if: github.ref == 'refs/heads/migration/openwalkman-rust'
         env:
           OPENWALKMAN_COMMIT: cbe6d2b00ecd3d48089c2d7d3a9eb2deb99a33ae
         run: |
@@ -202,7 +203,7 @@ jobs:
         with:
           working-directory: ${{ github.workspace }}
           api-level: 35
-          arch: x86_64
+          arch: arm64-v8a
           profile: pixel_2
           cores: 2
           ram-size: 2048M
