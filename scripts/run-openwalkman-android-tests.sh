@@ -33,8 +33,22 @@ chmod +x "$RUNNER"
 
 export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$LINKER"
 export CARGO_TARGET_X86_64_LINUX_ANDROID_RUNNER="$RUNNER"
-echo "Fetching Android x86_64 Rust dependencies from crates.io before offline tests."
-cargo fetch --manifest-path engine/openwalkman/native/Cargo.toml --target x86_64-linux-android
+# Keep Cargo's registry/index and target paths identical across fetch and test.
+echo "Cargo environment for dependency fetch and offline test:"
+printf 'CARGO_HOME=%s\n' "${CARGO_HOME:-<default: ~/.cargo>}"
+printf 'CARGO_TARGET_DIR=%s\n' "${CARGO_TARGET_DIR:-<default: manifest target directory>}"
+printf 'RUSTC=%s\n' "${RUSTC:-<rustup/default>}"
+printf 'RUSTFLAGS=%s\n' "${RUSTFLAGS:-<unset>}"
+printf 'CARGO_BUILD_TARGET=%s\n' "${CARGO_BUILD_TARGET:-<unset>}"
+printf 'CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=%s\n' "$CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER"
+printf 'CARGO_TARGET_X86_64_LINUX_ANDROID_RUNNER=%s\n' "$CARGO_TARGET_X86_64_LINUX_ANDROID_RUNNER"
+cargo -Vv
+
+# Do not pass --target here: fetch the complete lockfile graph, including host,
+# build, dev/test, and other target-specific packages/index entries. The test
+# command below then resolves the Android test graph strictly from this cache.
+echo "Fetching the complete Rust dependency graph before offline Android tests."
+cargo fetch --manifest-path engine/openwalkman/native/Cargo.toml
 
 echo "Running Android-target native tests from the populated Cargo cache; no Linux host wm-native test is scheduled."
 cargo test --manifest-path engine/openwalkman/native/Cargo.toml --target x86_64-linux-android --lib --offline
