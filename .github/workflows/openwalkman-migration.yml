@@ -163,15 +163,15 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: |
-            set -u
-            set -u
-            DIAG="$GITHUB_WORKSPACE/emulator-diagnostics"
+            set -euo pipefail
+            WORKSPACE="$PWD"
+            DIAG="$WORKSPACE/emulator-diagnostics"
             mkdir -p "$DIAG"
             adb devices -l > "$DIAG/adb-devices-before.txt" 2>&1 || true
-            APK="$(find "$GITHUB_WORKSPACE/app/build/outputs/apk/debug" -type f -name '*.apk' -print -quit 2>/dev/null)"
+            APK="$(find "$WORKSPACE/app/build/outputs/apk/debug" -type f -name '*.apk' -print -quit 2>/dev/null)"
             if [ -z "$APK" ]; then
-              echo "APK not found under $GITHUB_WORKSPACE/app/build/outputs/apk/debug" > "$DIAG/apk-path-error.txt"
-              find "$GITHUB_WORKSPACE/app/build/outputs" -maxdepth 6 -type f -name '*.apk' -print > "$DIAG/apk-files.txt" 2>&1 || true
+              echo "APK not found under $WORKSPACE/app/build/outputs/apk/debug" > "$DIAG/apk-path-error.txt"
+              find "$WORKSPACE/app/build/outputs" -maxdepth 6 -type f -name '*.apk' -print > "$DIAG/apk-files.txt" 2>&1 || true
               exit 1
             fi
             adb wait-for-device
