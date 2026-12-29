@@ -12,7 +12,7 @@ use std::{
     sync::{
         atomic::{AtomicBool, AtomicI8, AtomicU32, AtomicU64, Ordering},
         mpsc::{self, Receiver, Sender},
-        Arc, Mutex, OnceLock,
+        Arc, Mutex, OnceLock, SyncSender,
     },
     thread,
     time::{Duration, Instant},
@@ -249,10 +249,10 @@ pub struct Player {
 // Keep that wait off the UI thread. A single process-wide retirement worker serializes joins,
 // avoiding an unbounded thread-per-track strategy during rapid Next/Shuffle interactions.
 fn retire_player_thread(job: thread::JoinHandle<()>) {
-    static RETIRE_TX: OnceLock<Sender<thread::JoinHandle<()>>> = OnceLock::new();
+    static RETIRE_TX: OnceLock<SyncSender<thread::JoinHandle<()>>> = OnceLock::new();
 
     let tx = RETIRE_TX.get_or_init(|| {
-        let (tx, rx) = mpsc::channel::<thread::JoinHandle<()>>();
+        let (tx, rx) = mpsc::sync_channel::<thread::JoinHandle<()>>(2);
         if let Err(error) = thread::Builder::new()
             .name("wm-player-retirement".into())
             .spawn(move || {
@@ -268,7 +268,10 @@ fn retire_player_thread(job: thread::JoinHandle<()>) {
         tx
     });
 
-    let _ = tx.send(job);
+    // Never let retirement backlog grow without bound during rapid track changes.
+    // A full/disconnected queue drops the JoinHandle (detaches the already-stopped worker)
+    // rather than blocking the UI thread.
+    let _ = tx.try_send(job);
 }
 
 impl Drop for Player {
@@ -301,11 +304,9 @@ impl Player {
         if let Ok(mut m) = self.meter.lock() {
             m.paused = paused;
         }
-        let _ = self.cmd_tx.send(if paused {
-            BgAction::Pause
-        } else {
-            BgAction::Play
-        });
+        // paused_flag is the authoritative, coalesced state. Queue only a wake-up:
+        // rapid taps cannot accumulate stale Play/Pause commands behind decoder I/O.
+        let _ = self.cmd_tx.send(BgAction::Wake);
     }
     /// Marks this stream as a dying crossfade fade-out tail so it NEVER calls
     /// `auto_advance`, `on_track_live`, or `on_pause_changed`, and never chains another track.
