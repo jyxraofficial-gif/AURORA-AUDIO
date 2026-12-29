@@ -2651,7 +2651,10 @@ fn run_single(
             #[cfg(windows)]
             Output::Exclusive(_) | Output::AsioPcm(_) => output_rate as u64 * 2,
         };
-        let target_cushion = if is_app_backgrounded() {
+        // A callback underrun is a signal to retain a larger software cushion for
+        // the remainder of this stream. Background playback already uses the same cushion.
+        let underrun_recovery = matches!(&output, Output::Shared(x) if x.ring.underrun_count() > 0);
+        let target_cushion = if is_app_backgrounded() || underrun_recovery {
             (output_rate as u64 * 3) / 2
         } else {
             (output_rate as u64 * 3) / 5
