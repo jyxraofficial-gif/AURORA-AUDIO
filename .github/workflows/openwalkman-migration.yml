@@ -16,12 +16,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  import-and-build:
+  import-source:
+    if: github.ref == 'refs/heads/migration/openwalkman-rust'
     permissions:
       contents: write
-    if: github.ref == 'refs/heads/migration/openwalkman-rust'
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 30
     steps:
       - name: Check out migration branch
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -36,6 +36,21 @@ jobs:
         run: |
           chmod +x scripts/import-openwalkman.sh
           scripts/import-openwalkman.sh
+
+  build-test-emulator:
+    needs: import-source
+    if: github.ref == 'refs/heads/migration/openwalkman-rust'
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Check out imported migration branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: migration/openwalkman-rust
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up Java 17
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
@@ -107,6 +122,8 @@ jobs:
         run: |
           set -euo pipefail
           SOURCE_DIR="engine/openwalkman/native/src"
+          # Textual grep cannot detect macro expansion, aliases/re-exports, generated code,
+          # or indirect/higher-order wrappers. This gate is a guardrail, not a Rust AST proof.
           MATCHES="$(grep -R -n -E --include='*.rs' '\.(gamma_multiply|linear_multiply|multiply)[[:space:]]*\(' "$SOURCE_DIR" || true)"
           if [[ -n "$MATCHES" ]]; then
             UNAPPROVED="$(printf '%s\n' "$MATCHES" | grep -vE 'draw\.rs:[0-9]+:.*self\.gamma_multiply\(safe_color_factor\(factor\)\)' || true)"
