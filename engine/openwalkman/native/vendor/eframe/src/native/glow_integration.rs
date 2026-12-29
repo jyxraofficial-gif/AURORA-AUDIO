@@ -1641,7 +1641,7 @@ fn save_screenshot_and_exit(
 #[cfg(test)]
 mod surface_repaint_tests {
     use super::surface_allows_repaint;
-    use std::sync::atomic::AtomicBool;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     #[test]
     fn background_repaints_are_dropped_while_suspended_and_resume_once_attached() {
@@ -1656,7 +1656,7 @@ mod surface_repaint_tests {
         // Reattachment opens the gate; the host's Resumed path schedules a fresh frame
         // that reads the latest playback state rather than replaying stale repaint events.
         surface_attached.store(true, Ordering::Release);
-        assert!(repaint_allowed(&surface_attached), "resumed surface must accept repaint");
+        assert!(surface_allows_repaint(&surface_attached), "resumed surface must accept repaint");
         assert!(playing);
     }
 
@@ -1664,9 +1664,9 @@ mod surface_repaint_tests {
     fn repaint_gate_tracks_repeated_suspend_resume_cycles() {
         let surface_attached = AtomicBool::new(false);
         for _ in 0..8 {
-            assert!(!repaint_allowed(&surface_attached));
+            assert!(!surface_allows_repaint(&surface_attached));
             surface_attached.store(true, Ordering::Release);
-            assert!(repaint_allowed(&surface_attached));
+            assert!(surface_allows_repaint(&surface_attached));
             surface_attached.store(false, Ordering::Release);
         }
     }
