@@ -188,20 +188,23 @@ private val artworkBitmapCache = object : LruCache<String, Bitmap>(16 * 1024) {
 
 private object CrashDiagnostics {
     private const val LAST_ACTIVITY_START = "last_activity_start_ms"
+    private const val ACTIVITY_IN_PROGRESS = "activity_launch_in_progress"
     private const val REPORT = "last_crash_report"
     private const val RECOVERY_PENDING = "crash_recovery_pending"
 
     fun inspectPreviousExit(context: Context): String? {
         val prefs = context.getSharedPreferences("aurora_audio", Context.MODE_PRIVATE)
         val previousStart = prefs.getLong(LAST_ACTIVITY_START, 0L)
+        val previousLaunchUnclean = prefs.getBoolean(ACTIVITY_IN_PROGRESS, false)
         val exit = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) runCatching {
             context.getSystemService(ActivityManager::class.java)
                 ?.getHistoricalProcessExitReasons(context.packageName, 0, 1)?.firstOrNull()
         }.getOrNull() else null
-        val crashed = exit != null && previousStart > 0L && exit.timestamp >= previousStart &&
+        val exitWasCrash = exit != null && previousStart > 0L && exit.timestamp >= previousStart &&
             (exit.reason == android.app.ApplicationExitInfo.REASON_CRASH ||
              exit.reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE ||
              exit.reason == android.app.ApplicationExitInfo.REASON_ANR)
+        val crashed = exitWasCrash || (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && previousLaunchUnclean)
         val report = if (crashed && exit != null) buildString {
             appendLine("Velora previous-process crash report")
             appendLine("Time: ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(exit.timestamp))}")
@@ -212,8 +215,12 @@ private object CrashDiagnostics {
             appendLine("PSS: ${exit.pss} KB")
             appendLine("RSS: ${exit.rss} KB")
             appendLine("Process: ${exit.processName}")
+        } else if (crashed) {
+            "Velora detected an unclean previous launch. Detailed ApplicationExitInfo is unavailable on this Android version. Automatic queue restore was disabled."
         } else null
-        val edit = prefs.edit().putLong(LAST_ACTIVITY_START, System.currentTimeMillis())
+        val edit = prefs.edit()
+            .putLong(LAST_ACTIVITY_START, System.currentTimeMillis())
+            .putBoolean(ACTIVITY_IN_PROGRESS, true)
         if (report != null) edit.putString(REPORT, report).putBoolean(RECOVERY_PENDING, true)
             .remove("playback_queue_snapshot_v1")
         edit.apply()
@@ -276,6 +283,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        getSharedPreferences("aurora_audio", MODE_PRIVATE).edit()
+            .putBoolean("activity_launch_in_progress", false).apply()
         walkmanSounds.release()
         super.onDestroy()
     }
