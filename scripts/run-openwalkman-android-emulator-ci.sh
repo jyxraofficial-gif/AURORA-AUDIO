@@ -95,9 +95,15 @@ report_emulator_failure() {
   local reason="$1"
   local emulator_status="not-reaped"
   set +e
-  if wait "$EMULATOR_PID"; then
-    emulator_status=0
+  if [[ -f "$EXIT_CODE_FILE" ]]; then
+    emulator_status="$(cat "$EXIT_CODE_FILE")"
+  elif kill -0 "$EMULATOR_PID" 2>/dev/null; then
+    echo "Emulator is still running at boot timeout; terminating it to collect the final exit status."
+    kill "$EMULATOR_PID" 2>/dev/null || true
+    wait "$EMULATOR_PID"
+    emulator_status=$?
   else
+    wait "$EMULATOR_PID"
     emulator_status=$?
   fi
   set -e

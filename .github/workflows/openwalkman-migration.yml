@@ -13,7 +13,7 @@ permissions:
 concurrency:
   # One stable group prevents redundant migration builds consuming ARM64 runners.
   group: openwalkman-migration
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   import-source:
@@ -274,7 +274,7 @@ jobs:
           ram-size: 2048M
           heap-size: 512M
           emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu off -no-snapshot-load -no-snapshot-save -no-audio -no-boot-anim
           disable-animations: true
           script: |
             set -eu
