@@ -1757,9 +1757,9 @@ impl App {
                         if active {
                             m.accent()
                         } else {
-                            m.accent().gamma_multiply(0.38)
+                            m.accent().safe_gamma_multiply(0.38)
                         }
-                        .gamma_multiply(dots_a),
+                        .safe_gamma_multiply(dots_a),
                     );
                     if lift_u > 0.75 && c.hit(dx - 7., dot_y - 10., 14., 20.) {
                         self.tape_select_skin(*m);
