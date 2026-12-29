@@ -1,4 +1,4 @@
-use super::draw::SafeColorMultiply;
+use super::draw::{safe_alpha_u8, safe_color_factor, SafeColorMultiply};
 impl App {
     fn rail(&mut self, c: &Canvas, w: f32) {
         // Containerless sidebar with a single subtle feathered hairline divider on the right edge.
@@ -1389,14 +1389,14 @@ impl App {
         if let Some(qd) = drag_snap {
             let slot_top = top + qd.target as f32 * height - self.scroll;
             if slot_top + height > top && slot_top < bottom {
-                let lift = ease(qd.lift_t);
+                let lift = safe_color_factor(ease(qd.lift_t));
                 area.fill(
                     13.,
                     slot_top + 4.,
                     cw - 4.,
                     height - 8.,
                     10.,
-                    Color32::from_rgba_unmultiplied(245, 206, 121, (14. * lift) as u8),
+                    Color32::from_rgba_unmultiplied(245, 206, 121, safe_alpha_u8((14.0 / 255.0) * lift)),
                 );
                 area.p.rect_stroke(
                     area.rect(13., slot_top + 4., cw - 4., height - 8.),
@@ -1867,7 +1867,7 @@ impl App {
                     area.p.rect_filled(
                         shadow_r,
                         14. * area.s,
-                        Color32::from_black_alpha((125. * lift) as u8),
+                        Color32::from_black_alpha(safe_alpha_u8((125.0 / 255.0) * safe_color_factor(lift))),
                     );
                     area.fill(
                         card_x,
