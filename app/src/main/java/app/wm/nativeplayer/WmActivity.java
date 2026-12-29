@@ -312,8 +312,13 @@ public class WmActivity extends NativeActivity {
             return;
         }
         String cmd = intent.getStringExtra(EXTRA_AUTO_CMD);
-        if (cmd != null && !cmd.isEmpty()) {
+        // WmActivity is exported as the launcher entry point. Only accept the
+        // same bounded command set used by our private media-button receiver;
+        // arbitrary third-party intent extras must never reach native playback.
+        if (WmMediaButtonReceiver.isCommand(cmd)) {
             enqueueMediaCommand(cmd);
+        }
+        if (intent.hasExtra(EXTRA_AUTO_CMD)) {
             intent.removeExtra(EXTRA_AUTO_CMD);
         }
     }
