@@ -3,11 +3,43 @@ use std::{
     collections::HashMap,
     hash::{Hash, Hasher},
     sync::{Arc, Mutex},
+    #[test]
+    fn finite_factor_rejects_non_finite_and_negative_values_without_clipping_boosts() {
+        assert_eq!(finite_factor(f32::NAN), 0.0);
+        assert_eq!(finite_factor(f32::INFINITY), 0.0);
+        assert_eq!(finite_factor(f32::NEG_INFINITY), 0.0);
+        assert_eq!(finite_factor(-0.5), 0.0);
+        assert_eq!(finite_factor(0.75), 0.75);
+        assert_eq!(finite_factor(1.45), 1.45);
+    }
+
+    #[test]
+    fn finite_alpha_is_bounded_and_finite() {
+        assert_eq!(finite_alpha(f32::NAN), 0.0);
+        assert_eq!(finite_alpha(f32::INFINITY), 0.0);
+        assert_eq!(finite_alpha(-0.5), 0.0);
+        assert_eq!(finite_alpha(0.4), 0.4);
+        assert_eq!(finite_alpha(1.5), 1.0);
+    }
+
 };
 
 pub const WHITE: Color32 = Color32::WHITE;
 pub const DIM: Color32 = Color32::from_gray(191);
 pub const GOLD: Color32 = Color32::from_rgb(255, 206, 113);
+
+/// Sanitizes alpha/opacity values passed to epaint APIs.
+#[inline]
+pub(crate) fn finite_alpha(value: f32) -> f32 {
+    if value.is_finite() { value.clamp(0.0, 1.0) } else { 0.0 }
+}
+
+/// Sanitizes non-negative ecolor/epaint scaling factors.
+/// Factors above 1.0 are valid and intentionally preserved.
+#[inline]
+pub(crate) fn finite_factor(value: f32) -> f32 {
+    if value.is_finite() { value.max(0.0) } else { 0.0 }
+}
 
 const BAYER4: [[f32; 4]; 4] = [
     [0., 8., 2., 10.],
@@ -479,7 +511,7 @@ pub fn mix(a: Color32, b: Color32, f: f32) -> Color32 {
 /// Premultiplied near-zero-alpha color for clean additive optical bloom in OpenGL/wgpu.
 /// Alpha = 1 bypasses egui/epaint zero-alpha culling while keeping ~99.6% additive light.
 pub fn add_glow(col: Color32, strength: f32) -> Color32 {
-    let k = strength.clamp(0., 1.);
+    let k = finite_alpha(strength);
     let r = (col.r() as f32 * k).round().min(255.) as u8;
     let g = (col.g() as f32 * k).round().min(255.) as u8;
     let b = (col.b() as f32 * k).round().min(255.) as u8;
@@ -708,8 +740,8 @@ impl Canvas {
     }
 
     pub fn fade(&mut self, alpha: f32) {
-        let a = alpha.clamp(0., 1.);
-        self.opacity *= a;
+        let a = finite_alpha(alpha);
+        self.opacity = finite_alpha(self.opacity * a);
         self.p.multiply_opacity(a);
         self.bloom.multiply_opacity(a);
     }
