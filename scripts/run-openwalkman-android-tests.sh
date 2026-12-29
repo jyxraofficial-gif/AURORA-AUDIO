@@ -2,6 +2,21 @@
 set -eu
 set -x
 
+# Cargo's Android test runner is a separate script and does not inherit the
+# emulator shell's interactive PATH setup. Resolve adb once and embed its
+# absolute path in the runner so Cargo can always invoke it.
+ANDROID_SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+ADB_BIN="$ANDROID_SDK_ROOT/platform-tools/adb"
+if [ ! -x "$ADB_BIN" ]; then
+  echo "FAIL: adb is not executable: $ADB_BIN" >&2
+  echo "ANDROID_HOME=${ANDROID_HOME:-<unset>}" >&2
+  echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-<unset>}" >&2
+  ls -la "$ANDROID_SDK_ROOT/platform-tools" >&2 || true
+  exit 1
+fi
+export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"
+echo "Using adb: $ADB_BIN"
+
 NDK_BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
 NDK_CLANG="$NDK_BIN/clang"
 if [ ! -x "$NDK_CLANG" ]; then
@@ -19,15 +34,16 @@ EOF
 chmod +x "$LINKER"
 
 RUNNER="$RUNNER_TEMP/wm-android-test-runner"
-cat > "$RUNNER" <<'EOF'
+cat > "$RUNNER" <<EOF
 #!/bin/sh
 set -eu
-binary="$1"
+ADB="$ADB_BIN"
+binary="\$1"
 shift
 remote="/data/local/tmp/wm-native-tests"
-adb push "$binary" "$remote" >/dev/null
-adb shell chmod 755 "$remote"
-adb shell "$remote" "$@"
+"\$ADB" push "\$binary" "\$remote" >/dev/null
+"\$ADB" shell chmod 755 "\$remote"
+"\$ADB" shell "\$remote" "\$@"
 EOF
 chmod +x "$RUNNER"
 
