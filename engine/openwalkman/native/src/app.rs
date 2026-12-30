@@ -2647,6 +2647,7 @@ impl App {
         { self.shell.tail = None; }
         self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
         self.shell.pending_save_rev = self.shell.list_rev;
+        self.shell.save_dirty_at = self.time;
         self.shell.save_dirty = true;
         self.q = self.queue.update(&msg);
         let id = self.q["id"].as_u64().unwrap_or(0) as usize;
@@ -3071,7 +3072,10 @@ impl App {
             self.shell.last_autosave_pos = self.position;
             self.save();
         }
-        } else if self.shell.save_dirty && self.time - self.shell.last_autosave_at >= 1.5 {
+        } else if self.shell.save_dirty
+            && (self.time - self.shell.save_dirty_at >= 1.5
+                || self.shell.pending_save_rev != self.shell.list_rev)
+        {
             self.shell.last_autosave_at = self.time;
             self.shell.last_autosave_pos = self.position;
             self.shell.save_dirty = false;
