@@ -1826,9 +1826,12 @@ impl App {
                             drop(retired);
                         }
                         if host.retirement_overflow_pending.swap(false, std::sync::atomic::Ordering::AcqRel) {
-                            let retired = host.retired_overflow
-                                .lock()
-                                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                            let retired = {
+                                let mut overflow = host.retired_overflow
+                                    .lock()
+                                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                                std::mem::take(&mut *overflow)
+                            };
                             drop(retired);
                         }
                         if host.pending_player_state.load(std::sync::atomic::Ordering::Acquire) != 0 {
