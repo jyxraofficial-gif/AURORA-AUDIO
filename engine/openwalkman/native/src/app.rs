@@ -266,11 +266,9 @@ fn build_fonts(include_system_fallbacks: bool) -> FontDefinitions {
         "Roboto".into(),
         FontData::from_static(include_bytes!("../assets/Roboto.ttf")).into(),
     );
-    fonts
-        .families
-        .get_mut(&FontFamily::Proportional)
-        .unwrap()
-        .insert(0, "Roboto".into());
+    if let Some(prop) = fonts.families.get_mut(&FontFamily::Proportional) {
+        prop.insert(0, "Roboto".into());
+    }
 
     if include_system_fallbacks {
         // Platform fallback chains: Japanese (Nihongo) first, then Korean/Chinese & global scripts.
