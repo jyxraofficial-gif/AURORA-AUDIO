@@ -1658,7 +1658,7 @@ impl App {
 // Transport decisions are independent of the audio backend. Reduce an entire
 // burst in order, then touch the output device only once for its final target.
 mod media_transport {
-    use super::BackgroundDeck;
+    use super::{BackgroundDeck, BgLiveStream, BgTrackInfo};
 
     #[derive(Clone, Copy, Debug)]
     #[allow(dead_code)]
