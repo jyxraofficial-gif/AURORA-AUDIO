@@ -51,7 +51,7 @@ pub struct MediaMeta {
 pub struct MediaSender {
     meta_tx: Sender<MediaMeta>,
     taskbar: Option<crate::win_taskbar::Updates>,
-    wake: Arc<(Mutex<u64>, Condvar)>,
+    wake: Arc<crate::app::SupervisorWake>,
 }
 
 impl MediaSender {
@@ -116,10 +116,7 @@ impl MediaBridge {
 }
 
 fn trigger_wake(wake: &Arc<(Mutex<u64>, Condvar)>) {
-    if let Ok(mut seq) = wake.0.lock() {
-        *seq = seq.wrapping_add(1);
-        wake.1.notify_all();
-    }
+    wake.notify();
 }
 
 fn build_thumbnail(bytes: &[u8]) -> windows::core::Result<RandomAccessStreamReference> {
