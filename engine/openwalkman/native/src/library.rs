@@ -463,6 +463,7 @@ impl Library {
             .map_err(|e| format!("enqueue library save failed: {e}"))
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn save(&mut self) -> Result<(), String> {
         let cast_cache = self.folder.join("cast_cache");
         let songs: Vec<_> = self
