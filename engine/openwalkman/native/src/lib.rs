@@ -272,14 +272,17 @@ fn android_main(app: winit::platform::android::activity::AndroidApp) {
         let path = assets.join(name);
         let ok = path.metadata().map(|m| m.len() > 0).unwrap_or(false);
         if !ok {
-            if let Some(mut asset) = manager.open(&CString::new(name).unwrap()) {
-                let _ = fs::create_dir_all(path.parent().unwrap());
-                let tmp = path.with_extension("tmp");
-                if let Ok(mut out) = fs::File::create(&tmp) {
-                    if std::io::copy(&mut asset, &mut out).is_ok() {
-                        let _ = fs::rename(&tmp, &path);
-                    } else {
-                        let _ = fs::remove_file(&tmp);
+            if let Ok(c_name) = CString::new(name) {
+                if let Some(mut asset) = manager.open(&c_name) {
+                    let parent = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+                    let _ = fs::create_dir_all(parent);
+                    let tmp = path.with_extension("tmp");
+                    if let Ok(mut out) = fs::File::create(&tmp) {
+                        if std::io::copy(&mut asset, &mut out).is_ok() {
+                            let _ = fs::rename(&tmp, &path);
+                        } else {
+                            let _ = fs::remove_file(&tmp);
+                        }
                     }
                 }
             }
