@@ -3073,8 +3073,7 @@ impl App {
             self.save();
         }
         } else if self.shell.save_dirty
-            && (self.time - self.shell.save_dirty_at >= 1.5
-                || self.shell.pending_save_rev != self.shell.list_rev)
+            && self.time - self.shell.save_dirty_at >= 1.5
         {
             self.shell.last_autosave_at = self.time;
             self.shell.last_autosave_pos = self.position;
@@ -3866,10 +3865,16 @@ impl App {
             } else if let Some(ref mut sq) = self.shell.connect_shared_queue {
                 sq.toggle_shuffle();
                 self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
+                self.shell.pending_save_rev = self.shell.list_rev;
+                self.shell.save_dirty_at = self.time;
+                self.shell.save_dirty = true;
                 self.sync_connect_queue_snapshot();
             } else {
                 self.q = self.queue.update(&json!({"op":"shuffle"}));
                 self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
+                self.shell.pending_save_rev = self.shell.list_rev;
+                self.shell.save_dirty_at = self.time;
+                self.shell.save_dirty = true;
                 self.sync_bg_deck();
                 self.sync_os_media(true);
             }
@@ -3883,6 +3888,9 @@ impl App {
             } else if let Some(ref mut sq) = self.shell.connect_shared_queue {
                 sq.cycle_repeat();
                 self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
+                self.shell.pending_save_rev = self.shell.list_rev;
+                self.shell.save_dirty_at = self.time;
+                self.shell.save_dirty = true;
                 self.sync_connect_queue_snapshot();
             } else {
                 self.q = self.queue.update(&json!({"op":"repeat"}));
