@@ -78,7 +78,9 @@ public class WmMediaService extends Service {
             this.format = format == null ? "" : format;
             this.playing = playing;
             this.duration = Math.max(0, duration);
-            this.position = Math.max(0, Math.min(position, this.duration));
+            this.position = this.duration > 0
+                ? Math.max(0, Math.min(position, this.duration))
+                : Math.max(0, position);
             measuredAt = SystemClock.elapsedRealtime();
             this.shuffled = shuffled;
             this.repeat = Math.max(0, Math.min(2, repeat));

@@ -8,11 +8,13 @@ on:
       - work/velora-playback
       - work/velora-walkman-engine-foldman-ui
       - migration/openwalkman-rust
+      - wip/concurrency-audit-fixes
   pull_request:
     branches:
       - main
       - feature/media-session-playback
       - work/velora-walkman-engine-foldman-ui
+      - migration/openwalkman-rust
 
 permissions:
   contents: read

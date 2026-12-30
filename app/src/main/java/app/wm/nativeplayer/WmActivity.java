@@ -12,6 +12,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.provider.DocumentsContract;
 import android.provider.Settings;
 import java.io.BufferedInputStream;
@@ -30,6 +31,7 @@ import java.net.URL;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class WmActivity extends NativeActivity {
     public static final String PREFS_NAME = "wm_media_state";
@@ -58,22 +60,33 @@ public class WmActivity extends NativeActivity {
     private static volatile boolean CRASH_HANDLER_INSTALLED = false;
     private static final int MAX_CRASH_LOG_BYTES = 256 * 1024;
 
+    private static final long ACTIVITY_EVENT_PERIOD_MS = 16L;
     private HandlerThread activityEventThread;
     private Handler activityEventHandler;
-    private final Runnable activityEventPoller = new Runnable() {
-        @Override public void run() {
-            if (activityEventHandler == null || activityEventThread == null) return;
-            try {
-                int events = pollNativeActivityEvents();
-                if ((events & 0x07) != 0) nativeConsumeActivityEvents(events);
-            } catch (UnsatisfiedLinkError ignored) {
-                // Native registration can complete just after NativeActivity creation.
-            } catch (RuntimeException ignored) {
-                // A transient JNI failure must not terminate this recurring consumer.
+    private Runnable activityEventPoller;
+    private AtomicBoolean activityEventShutdown = new AtomicBoolean(true);
+    private volatile long activityEventGeneration = 0L;
+    // Native activity-event polling/consumption is a single-consumer interface.
+    // Serialize the recurring poller with the bounded lifecycle drain.
+    private final Object activityEventDrainLock = new Object();
+
+    private void drainActivityEventsBounded() {
+        // The poller is stopped before this method is called. The lock also waits
+        // for any callback already inside JNI and prevents overlapping consumers.
+        synchronized (activityEventDrainLock) {
+            for (int i = 0; i < 4; i++) {
+                try {
+                    int events = pollNativeActivityEvents();
+                    if (events == 0) return;
+                    nativeConsumeActivityEvents(events);
+                } catch (UnsatisfiedLinkError ignored) {
+                    return;
+                } catch (RuntimeException ignored) {
+                    return;
+                }
             }
-            if (activityEventHandler != null) activityEventHandler.postDelayed(this, 16L);
         }
-    };
+    }
 
     public static void installCrashHandler(Context context) {
         synchronized (CRASH_LOG_LOCK) {
@@ -244,19 +257,57 @@ public class WmActivity extends NativeActivity {
     }
 
     private void startActivityEventPoller() {
-        if (activityEventThread != null) return;
-        activityEventThread = new HandlerThread("wm-activity-event-poller");
-        activityEventThread.start();
-        activityEventHandler = new Handler(activityEventThread.getLooper());
-        activityEventHandler.post(activityEventPoller);
+        if (activityEventThread != null && activityEventThread.isAlive()
+                && activityEventShutdown != null && !activityEventShutdown.get()) return;
+        final HandlerThread thread = new HandlerThread("wm-activity-event-poller");
+        thread.start();
+        final Handler handler = new Handler(thread.getLooper());
+        final AtomicBoolean shutdown = new AtomicBoolean(false);
+        final long generation = ++activityEventGeneration;
+        activityEventThread = thread;
+        activityEventHandler = handler;
+        activityEventShutdown = shutdown;
+        final Runnable poller = new Runnable() {
+            private long nextDeadline = SystemClock.uptimeMillis();
+
+            @Override public void run() {
+                if (shutdown.get() || generation != activityEventGeneration) return;
+                synchronized (activityEventDrainLock) {
+                    if (shutdown.get() || generation != activityEventGeneration) return;
+                    try {
+                        int events = pollNativeActivityEvents();
+                        if ((events & 0x07) != 0) nativeConsumeActivityEvents(events);
+                    } catch (UnsatisfiedLinkError ignored) {
+                        // Native registration can complete just after NativeActivity creation.
+                    } catch (RuntimeException ignored) {
+                        // Keep the dedicated consumer alive after transient JNI failures.
+                    }
+                }
+
+                if (shutdown.get() || generation != activityEventGeneration) return;
+                long now = SystemClock.uptimeMillis();
+                nextDeadline += ACTIVITY_EVENT_PERIOD_MS;
+                // Skip missed periods; never enqueue a burst of catch-up polls.
+                if (nextDeadline <= now) nextDeadline = now + ACTIVITY_EVENT_PERIOD_MS;
+                handler.postAtTime(this, nextDeadline);
+            }
+        };
+        activityEventPoller = poller;
+        handler.post(poller);
     }
 
     private void stopActivityEventPoller() {
         Handler handler = activityEventHandler;
         HandlerThread thread = activityEventThread;
+        Runnable poller = activityEventPoller;
+        AtomicBoolean shutdown = activityEventShutdown;
+        if (shutdown != null) shutdown.set(true);
+        ++activityEventGeneration;
         activityEventHandler = null;
         activityEventThread = null;
-        if (handler != null) handler.removeCallbacks(activityEventPoller);
+        activityEventPoller = null;
+        activityEventShutdown = new AtomicBoolean(true);
+        if (handler != null && poller != null) handler.removeCallbacks(poller);
         if (thread != null) thread.quitSafely();
     }
 
@@ -344,10 +395,31 @@ public class WmActivity extends NativeActivity {
     }
 
     @Override
+    protected void onStop() {
+        FOREGROUND = false;
+        if (NATIVE_READY) {
+            try {
+                nativeStopAmbience();
+            } catch (UnsatisfiedLinkError ignored) {
+            }
+        }
+        stopActivityEventPoller();
+        drainActivityEventsBounded();
+        super.onStop();
+    }
+
+    @Override
     protected void onDestroy() {
         FOREGROUND = false;
         RUNNING = false;
+        if (NATIVE_READY) {
+            try {
+                nativeStopAmbience();
+            } catch (UnsatisfiedLinkError ignored) {
+            }
+        }
         stopActivityEventPoller();
+        drainActivityEventsBounded();
         TAPE_VOLUME_TRANSPORT = false;
         TAPE_KEYS.clear();
         super.onDestroy();

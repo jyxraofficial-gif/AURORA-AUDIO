@@ -116,18 +116,97 @@ enum Page {
 }
 use Page::*;
 
+/// Cross-platform supervisor wake primitive. The generation is the source of truth;
+/// unpark's sticky token closes the check/park race when a producer arrives early.
+#[cfg(target_os = "android")]
+pub(crate) fn wake_android_media_supervisor() {
+    android_audio_host().media_wake.notify();
+}
+
+#[derive(Debug)]
+pub(crate) struct SupervisorWake {
+    generation: std::sync::atomic::AtomicU64,
+    supervisor: std::sync::OnceLock<std::thread::Thread>,
+}
+
+impl SupervisorWake {
+    pub(crate) fn new() -> Self {
+        Self {
+            generation: std::sync::atomic::AtomicU64::new(0),
+            supervisor: std::sync::OnceLock::new(),
+        }
+    }
+
+    pub(crate) fn register_current_thread(&self) {
+        let _ = self.supervisor.set(std::thread::current());
+    }
+
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    pub(crate) fn notify(&self) {
+        self.generation.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        if let Some(thread) = self.supervisor.get() {
+            thread.unpark();
+        }
+    }
+
+    pub(crate) fn park_timeout_if_unchanged(&self, observed: u64, timeout: std::time::Duration) {
+        if self.generation.load(std::sync::atomic::Ordering::Acquire) == observed {
+            std::thread::park_timeout(timeout);
+        }
+    }
+}
+
+#[cfg(test)]
+mod supervisor_wake_tests {
+    use super::SupervisorWake;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    #[test]
+    fn wake_published_before_supervisor_registration_is_observable() {
+        let wake = SupervisorWake::new();
+        wake.notify();
+        let observed = wake.generation();
+        assert_eq!(observed, 1);
+        wake.register_current_thread();
+        assert_eq!(wake.generation(), observed);
+    }
+
+    #[test]
+    fn wake_between_generation_check_and_park_is_not_lost() {
+        let wake = Arc::new(SupervisorWake::new());
+        let worker_wake = wake.clone();
+        let worker = std::thread::spawn(move || {
+            worker_wake.register_current_thread();
+            let observed = worker_wake.generation();
+            worker_wake.park_timeout_if_unchanged(observed, Duration::from_millis(250));
+            worker_wake.generation()
+        });
+        std::thread::sleep(Duration::from_millis(10));
+        wake.notify();
+        assert!(worker.join().unwrap() > 0);
+    }
+}
+
 #[cfg(target_os = "android")]
 struct AndroidAudioHost {
     player: std::sync::Arc<std::sync::Mutex<Option<Player>>>,
     bg_deck: std::sync::Arc<std::sync::Mutex<BackgroundDeck>>,
-    media_wake: std::sync::Arc<(std::sync::Mutex<u64>, std::sync::Condvar)>,
+    media_wake: std::sync::Arc<SupervisorWake>,
     ui_ctx: std::sync::Arc<std::sync::Mutex<Option<Context>>>,
     connect: std::sync::Mutex<Option<std::sync::Arc<crate::connect::ConnectHost>>>,
     tape_active: std::sync::atomic::AtomicBool,
     // 0 = no request, 1 = start/restart current deck target, 2 = stop current player.
     // UI writes are latest-wins; the media supervisor consumes them off the UI thread.
     pending_player_state: std::sync::atomic::AtomicU8,
-    retired_players: std::sync::Mutex<Vec<Player>>,
+    retired_players: concurrent_queue::ConcurrentQueue<Player>,
+    retired_overflow: std::sync::Mutex<Vec<Player>>,
+    retirement_overflow_pending: std::sync::atomic::AtomicBool,
+    // Ordered transport commands are distinct from the latest-wins play/pause mailbox.
+    sequenced_commands: media_transport::SequencedMailbox,
     supervisor_started: std::sync::Once,
 }
 
@@ -135,11 +214,7 @@ struct AndroidAudioHost {
 fn android_audio_host() -> &'static AndroidAudioHost {
     static HOST: std::sync::OnceLock<AndroidAudioHost> = std::sync::OnceLock::new();
     HOST.get_or_init(|| {
-        let wake = std::sync::Arc::new((
-            std::sync::Mutex::new(0u64),
-            std::sync::Condvar::new(),
-        ));
-        crate::android_bt::register_media_wake(wake.clone());
+        let wake = std::sync::Arc::new(SupervisorWake::new());
         AndroidAudioHost {
             player: std::sync::Arc::new(std::sync::Mutex::new(None)),
             bg_deck: std::sync::Arc::new(std::sync::Mutex::new(BackgroundDeck::default())),
@@ -148,22 +223,103 @@ fn android_audio_host() -> &'static AndroidAudioHost {
             connect: std::sync::Mutex::new(None),
             tape_active: std::sync::atomic::AtomicBool::new(false),
             pending_player_state: std::sync::atomic::AtomicU8::new(0),
-            retired_players: std::sync::Mutex::new(Vec::new()),
+            retired_players: concurrent_queue::ConcurrentQueue::bounded(64),
+            retired_overflow: std::sync::Mutex::new(Vec::new()),
+            retirement_overflow_pending: std::sync::atomic::AtomicBool::new(false),
+            sequenced_commands: media_transport::SequencedMailbox::new(128),
             supervisor_started: std::sync::Once::new(),
         }
     })
 }
 
 #[cfg(target_os = "android")]
+fn enqueue_retired_player<T>(
+    queue: &concurrent_queue::ConcurrentQueue<T>,
+    overflow: &std::sync::Mutex<Vec<T>>,
+    overflow_pending: &std::sync::atomic::AtomicBool,
+    value: T,
+) {
+    if let Err(error) = queue.push(value) {
+        overflow.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(error.into_inner());
+        overflow_pending.store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+
+#[cfg(target_os = "android")]
 fn retire_android_player(player: Player) {
     let host = android_audio_host();
-    if let Ok(mut retired) = host.retired_players.lock() {
-        retired.push(player);
+    // Bounded lock-free queue first; overflow retains ownership for supervisor-only drop.
+    enqueue_retired_player(
+        &host.retired_players,
+        &host.retired_overflow,
+        &host.retirement_overflow_pending,
+        player,
+    );
+    host.media_wake.notify();
+}
+
+#[cfg(all(test, target_os = "android"))]
+mod android_retirement_tests {
+    use super::enqueue_retired_player;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    struct DropProbe(Arc<AtomicUsize>);
+    impl Drop for DropProbe {
+        fn drop(&mut self) { self.0.fetch_add(1, Ordering::Relaxed); }
     }
-    if let Ok(mut seq) = host.media_wake.0.lock() {
-        *seq = seq.wrapping_add(1);
-        host.media_wake.1.notify_one();
+
+    #[test]
+    fn full_retirement_queue_preserves_overflow_until_supervisor_drain() {
+        let queue = concurrent_queue::ConcurrentQueue::bounded(1);
+        let overflow = Mutex::new(Vec::new());
+        let pending = AtomicBool::new(false);
+        let drops = Arc::new(AtomicUsize::new(0));
+        enqueue_retired_player(&queue, &overflow, &pending, DropProbe(drops.clone()));
+        enqueue_retired_player(&queue, &overflow, &pending, DropProbe(drops.clone()));
+        assert!(pending.load(Ordering::Acquire));
+        assert_eq!(drops.load(Ordering::Relaxed), 0);
+        drop(queue.pop().unwrap());
+        let drained = {
+            let mut values = overflow.lock().unwrap();
+            std::mem::take(&mut *values)
+        };
+        drop(drained);
+        assert_eq!(drops.load(Ordering::Relaxed), 2);
     }
+
+    #[test]
+    fn poisoned_overflow_lock_does_not_drop_retired_player_on_caller() {
+        let queue = concurrent_queue::ConcurrentQueue::bounded(1);
+        let overflow = Arc::new(Mutex::new(Vec::new()));
+        let pending = AtomicBool::new(false);
+        let drops = Arc::new(AtomicUsize::new(0));
+        // Poison the mutex before the retirement call.
+        let poisoned = overflow.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = poisoned.lock().unwrap();
+            panic!("intentional poison for overflow recovery test");
+        }).join();
+        enqueue_retired_player(&queue, &overflow, &pending, DropProbe(drops.clone()));
+        enqueue_retired_player(&queue, &overflow, &pending, DropProbe(drops.clone()));
+        assert_eq!(drops.load(Ordering::Relaxed), 0);
+        let queued = queue.pop().unwrap();
+        drop(queued);
+        let drained = {
+            let mut values = overflow.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            std::mem::take(&mut *values)
+        };
+        drop(drained);
+        assert_eq!(drops.load(Ordering::Relaxed), 2);
+    }
+}
+
+#[cfg(target_os = "android")]
+fn enqueue_android_sequenced_command(host: &AndroidAudioHost, command: media_transport::BgCmd) {
+    let generation = host.bg_deck.lock().map(|deck| deck.active_gen).unwrap_or(u64::MAX);
+    if generation == u64::MAX { return; }
+    host.sequenced_commands.push(generation, command);
+    host.media_wake.notify();
 }
 
 #[cfg(target_os = "android")]
@@ -173,10 +329,7 @@ fn request_android_player_state(playing: bool) {
         if playing { 1 } else { 2 },
         std::sync::atomic::Ordering::Release,
     );
-    if let Ok(mut seq) = host.media_wake.0.lock() {
-        *seq = seq.wrapping_add(1);
-        host.media_wake.1.notify_one();
-    }
+    host.media_wake.notify();
 }
 
 #[cfg(target_os = "android")]
@@ -1355,6 +1508,10 @@ impl App {
         }
         let Ok(mut deck) = self.shell.bg_deck.lock() else { return };
         if idle {
+            // Invalidate media-button commands stamped for the deck being cleared.
+            if !deck.order.is_empty() || deck.live_stream.is_some() || deck.live_id.is_some() {
+                deck.bump_generation();
+            }
             deck.order.clear();
             deck.original.clear();
             deck.tracks.clear();
@@ -1364,6 +1521,14 @@ impl App {
             deck.live_index = None;
             deck.queue_dirty = false;
             return;
+        }
+        // UI deck replacement is a generation boundary too. Otherwise a Next/Seek
+        // already queued for the previous selection can pass the supervisor's
+        // generation check after this new queue has been published.
+        if media_transport::ui_deck_identity_changed(
+            &deck, &order, &original, index, &tracks, live_stream.as_ref(),
+        ) {
+            deck.bump_generation();
         }
         deck.live_stream = live_stream;
         deck.index = index;
@@ -1464,10 +1629,7 @@ impl App {
             #[cfg(target_os = "android")]
             {
                 let wake = &android_audio_host().media_wake;
-                if let Ok(mut seq) = wake.0.lock() {
-                    *seq = seq.wrapping_add(1);
-                    wake.1.notify_one();
-                }
+                wake.notify();
             }
         };
         let deck_live = deck.clone();
@@ -1496,7 +1658,8 @@ impl App {
 // Transport decisions are independent of the audio backend. Reduce an entire
 // burst in order, then touch the output device only once for its final target.
 mod media_transport {
-    use super::BackgroundDeck;
+    use super::{BackgroundDeck, BgLiveStream, BgTrackInfo};
+    use std::collections::HashMap;
 
     #[derive(Clone, Copy, Debug)]
     #[allow(dead_code)]
@@ -1504,6 +1667,136 @@ mod media_transport {
         Play, Pause, Toggle, Next, Prev, SeekMs(i64),
         StartCurrent, StopCurrent,
         ToggleShuffle, SetShuffle(bool), CycleRepeat, SetRepeat(u8),
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    pub(super) struct SequencedCommand {
+        pub sequence: u64,
+        pub deck_generation: u64,
+        pub command: BgCmd,
+    }
+
+    // Serializes sequence allocation with publication and consumer draining. Atomic
+    // sequence numbers alone are insufficient: producer A can reserve N, stall, and
+    // producer B can publish N+1 before N is visible to the consumer.
+    #[cfg(target_os = "android")]
+    pub(super) struct SequencedMailbox {
+        publication_gate: std::sync::Mutex<()>,
+        next_sequence: std::sync::atomic::AtomicU64,
+        queue: concurrent_queue::ConcurrentQueue<SequencedCommand>,
+        overflow: std::sync::Mutex<std::collections::VecDeque<SequencedCommand>>,
+        overflow_pending: std::sync::atomic::AtomicBool,
+    }
+
+    #[cfg(target_os = "android")]
+    impl SequencedMailbox {
+        pub(super) fn new(capacity: usize) -> Self {
+            Self {
+                publication_gate: std::sync::Mutex::new(()),
+                next_sequence: std::sync::atomic::AtomicU64::new(1),
+                queue: concurrent_queue::ConcurrentQueue::bounded(capacity),
+                overflow: std::sync::Mutex::new(std::collections::VecDeque::new()),
+                overflow_pending: std::sync::atomic::AtomicBool::new(false),
+            }
+        }
+
+        pub(super) fn push(&self, deck_generation: u64, command: BgCmd) -> u64 {
+            // The gate makes sequence assignment and publication one indivisible
+            // producer operation relative to every other producer and the consumer.
+            let _publication = self.publication_gate
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let sequence = self.next_sequence.fetch_add(
+                1,
+                std::sync::atomic::Ordering::Relaxed,
+            );
+            let item = SequencedCommand { sequence, deck_generation, command };
+            if let Err(error) = self.queue.push(item) {
+                self.overflow
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .push_back(error.into_inner());
+                self.overflow_pending.store(true, std::sync::atomic::Ordering::Release);
+            }
+            sequence
+        }
+
+        pub(super) fn drain(&self) -> Vec<SequencedCommand> {
+            // A consumer cannot observe N+1 until N's producer has completed
+            // publication and released the same gate.
+            let _publication = self.publication_gate
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut commands = Vec::new();
+            while let Ok(command) = self.queue.pop() {
+                commands.push(command);
+            }
+            if self.overflow_pending.swap(false, std::sync::atomic::Ordering::AcqRel) {
+                let mut overflow = self.overflow
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                commands.extend(overflow.drain(..));
+            }
+            commands.sort_by_key(|command| command.sequence);
+            commands
+        }
+    }
+
+    pub(super) fn ui_deck_identity_changed(
+        deck: &BackgroundDeck,
+        order: &[usize],
+        original: &[usize],
+        index: usize,
+        tracks: &HashMap<usize, BgTrackInfo>,
+        live_stream: Option<&BgLiveStream>,
+    ) -> bool {
+        let old_active_id = deck.live_id.or_else(|| deck.current_id());
+        let new_active_id = order.get(index).copied();
+        if deck.order != order || deck.original != original || deck.index != index || old_active_id != new_active_id {
+            return true;
+        }
+        let old_track = old_active_id.and_then(|id| deck.tracks.get(&id));
+        let new_track = new_active_id.and_then(|id| tracks.get(&id));
+        match (old_track, new_track) {
+            (Some(old), Some(new)) if old.path == new.path && old.bits == new.bits => {}
+            (None, None) => {}
+            _ => return true,
+        }
+        // Compare an owned identity key: returning borrowed string slices from
+        // this closure makes the input/output lifetimes ambiguous to Rust. This
+        // check runs only when the UI publishes a deck snapshot, not per audio
+        // callback, so the small clones are preferable to lifetime coupling.
+        let live_key = |stream: Option<&BgLiveStream>| {
+            stream.map(|s| (
+                s.track_id,
+                s.from_id.clone(),
+                s.file_name.clone(),
+                s.file_size,
+                s.cover_hash.clone(),
+            ))
+        };
+        live_key(deck.live_stream.as_ref()) != live_key(live_stream)
+    }
+
+    pub(super) fn is_current(command: &SequencedCommand, active_generation: u64) -> bool {
+        command.deck_generation == active_generation
+    }
+
+    #[cfg(target_os = "android")]
+    pub(super) fn from_android(raw: &str) -> Option<BgCmd> {
+        match raw {
+            "play" => Some(BgCmd::Play),
+            // Historical Android behavior: Stop is a pause, not a decoder teardown.
+            "pause" | "stop" => Some(BgCmd::Pause),
+            "toggle" => Some(BgCmd::Toggle),
+            "next" => Some(BgCmd::Next),
+            "prev" => Some(BgCmd::Prev),
+            "shuffle" => Some(BgCmd::ToggleShuffle),
+            "repeat" => Some(BgCmd::CycleRepeat),
+            other => other.strip_prefix("seek:")
+                .and_then(|value| value.parse::<i64>().ok())
+                .map(BgCmd::SeekMs),
+        }
     }
 
     pub(super) fn take_player_request(pending: &std::sync::atomic::AtomicU8) -> Option<BgCmd> {
@@ -1629,6 +1922,66 @@ mod media_transport {
             assert!(matches!(super::take_player_request(&pending), Some(super::BgCmd::StopCurrent)));
         }
 
+        #[cfg(target_os = "android")]
+        #[test]
+        fn android_stop_is_translated_to_pause() {
+            assert!(matches!(super::from_android("stop"), Some(super::BgCmd::Pause)));
+            assert!(matches!(super::from_android("pause"), Some(super::BgCmd::Pause)));
+            assert!(matches!(super::from_android("next"), Some(super::BgCmd::Next)));
+            assert!(matches!(super::from_android("prev"), Some(super::BgCmd::Prev)));
+            assert!(matches!(super::from_android("seek:1234"), Some(super::BgCmd::SeekMs(1234))));
+        }
+
+        #[cfg(target_os = "android")]
+        #[test]
+        fn sequenced_mailbox_serializes_concurrent_producers_and_overflow() {
+            use super::SequencedMailbox;
+            use std::sync::Arc;
+
+            let mailbox = Arc::new(SequencedMailbox::new(1));
+            let mut workers = Vec::new();
+            for producer in 0..4 {
+                let mailbox = mailbox.clone();
+                workers.push(std::thread::spawn(move || {
+                    for item in 0..64 {
+                        let command = if (producer + item) % 2 == 0 {
+                            Next
+                        } else {
+                            SeekMs((producer * 64 + item) as i64)
+                        };
+                        mailbox.push(9, command);
+                    }
+                }));
+            }
+            for worker in workers {
+                worker.join().unwrap();
+            }
+
+            let commands = mailbox.drain();
+            assert_eq!(commands.len(), 256, "bounded queue overflow must retain every command");
+            for (index, command) in commands.iter().enumerate() {
+                assert_eq!(command.sequence, index as u64 + 1, "consumer order must be strict");
+                assert_eq!(command.deck_generation, 9);
+            }
+            assert!(mailbox.drain().is_empty(), "drain must consume each command once");
+        }
+
+        #[test]
+        fn sequenced_commands_preserve_order_and_reject_stale_deck_generation() {
+            let commands = [
+                super::SequencedCommand { sequence: 2, deck_generation: 7, command: Next },
+                super::SequencedCommand { sequence: 1, deck_generation: 6, command: Prev },
+                super::SequencedCommand { sequence: 3, deck_generation: 7, command: SeekMs(4200) },
+            ];
+            let mut ordered = commands.to_vec();
+            ordered.sort_by_key(|command| command.sequence);
+            let accepted: Vec<_> = ordered.iter()
+                .filter(|command| super::is_current(command, 7))
+                .map(|command| command.command)
+                .collect();
+            assert!(matches!(accepted.as_slice(), [Next, SeekMs(4200)]));
+        }
+
         #[test]
         fn ui_player_state_commands_use_latest_deck_position_and_restart_once() {
             let mut d = deck();
@@ -1642,6 +1995,21 @@ mod media_transport {
             let latest = resolve(&mut d, false, 88.0, &[StartCurrent, StopCurrent, StartCurrent]);
             assert!(latest.playing && latest.reposition);
             assert_eq!(latest.seconds, 17.25);
+        }
+
+        #[test]
+        fn ui_deck_replacement_invalidates_commands_from_previous_selection() {
+            use super::ui_deck_identity_changed;
+            let mut d = deck();
+            let original = d.original.clone();
+            let tracks = d.tracks.clone();
+            assert!(!ui_deck_identity_changed(&d, &d.order, &original, 0, &tracks, None));
+            assert!(ui_deck_identity_changed(&d, &d.order, &original, 1, &tracks, None));
+            let mut changed_order = d.order.clone();
+            changed_order.reverse();
+            assert!(ui_deck_identity_changed(&d, &changed_order, &original, 0, &tracks, None));
+            d.bump_generation();
+            assert_eq!(d.active_gen, 2);
         }
 
         #[test]
@@ -1684,20 +2052,18 @@ impl App {
         let _ = std::thread::Builder::new()
             .name("wm-media-supervisor".into())
             .spawn(move || {
-                let mut seen_seq = None;
+                wake.register_current_thread();
+                let mut seen_seq = wake.generation();
                 let mut last: Option<(BgTrackInfo, bool, f64, bool, u8, bool, bool, String, Instant)> =
                     None;
                 let mut last_bg_connect_push = Instant::now() - Duration::from_secs(1);
                 loop {
-                    let signaled = {
-                        let Ok(guard) = wake.0.lock() else { break };
-                        let (g, _) = wake.1.wait_timeout_while(
-                            guard, Duration::from_millis(250), |seq| Some(*seq) == seen_seq,
-                        ).unwrap_or_else(|e| e.into_inner());
-                        let changed = seen_seq != Some(*g);
-                        seen_seq = Some(*g);
-                        changed
-                    };
+                    // Recheck the generation before parking. If a producer races this
+                    // check, Thread::unpark leaves a token for the upcoming park.
+                    wake.park_timeout_if_unchanged(seen_seq, Duration::from_millis(250));
+                    let current_seq = wake.generation();
+                    let signaled = current_seq != seen_seq;
+                    seen_seq = current_seq;
                     #[cfg(target_os = "android")]
                     let ui_bg = crate::android_bt::ui_is_backgrounded();
                     #[cfg(not(target_os = "android"))]
@@ -1732,29 +2098,41 @@ impl App {
                     #[cfg(target_os = "android")]
                     while let Some(raw) = crate::android_bt::poll_media_command() {
                         crate::set_last_command(raw.clone());
-                        match raw.as_str() {
-                            "play" => batch.push(BgCmd::Play),
-                            "pause" | "stop" => batch.push(BgCmd::Pause),
-                            "toggle" => batch.push(BgCmd::Toggle),
-                            "next" => batch.push(BgCmd::Next),
-                            "prev" => batch.push(BgCmd::Prev),
-                            "shuffle" => batch.push(BgCmd::ToggleShuffle),
-                            "repeat" => batch.push(BgCmd::CycleRepeat),
-                            other => {
-                                if let Some(ms_str) = other.strip_prefix("seek:") {
-                                    if let Ok(ms) = ms_str.parse::<i64>() {
-                                        batch.push(BgCmd::SeekMs(ms));
-                                    }
-                                }
+                        let host = android_audio_host();
+                        if let Some(command) = media_transport::from_android(&raw) {
+                            // All Android transport events share one ordered publication path.
+                            // Mixing Play/Pause into the local batch with Next/Seek in the
+                            // mailbox would reorder interleaved commands before resolution.
+                            enqueue_android_sequenced_command(host, command);
+                        }
+                    }
+                    #[cfg(target_os = "android")]
+                    {
+                        let host = android_audio_host();
+                        let commands = host.sequenced_commands.drain();
+                        let active_generation = deck.lock().map(|state| state.active_gen).unwrap_or(u64::MAX);
+                        for command in commands {
+                            if media_transport::is_current(&command, active_generation) {
+                                batch.push(command.command);
                             }
                         }
                     }
                     #[cfg(target_os = "android")]
                     {
                         let host = android_audio_host();
-                        let retired = host.retired_players.lock()
-                            .map(|mut q| std::mem::take(&mut *q)).unwrap_or_default();
-                        drop(retired);
+                        // Player destruction is confined to this supervisor thread.
+                        while let Ok(retired) = host.retired_players.pop() {
+                            drop(retired);
+                        }
+                        if host.retirement_overflow_pending.swap(false, std::sync::atomic::Ordering::AcqRel) {
+                            let retired = {
+                                let mut overflow = host.retired_overflow
+                                    .lock()
+                                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                                std::mem::take(&mut *overflow)
+                            };
+                            drop(retired);
+                        }
                         if host.pending_player_state.load(std::sync::atomic::Ordering::Acquire) != 0 {
                             // Consume UI player transitions immediately. The mailbox still
                             // coalesces only requests that arrive before this supervisor
@@ -2428,10 +2806,7 @@ impl App {
             }
         }
         let wake = &self.shell.media_wake;
-        if let Ok(mut seq) = wake.0.lock() {
-            *seq = seq.wrapping_add(1);
-            wake.1.notify_one();
-        }
+        wake.notify();
     }
     fn start(&mut self) {
         #[cfg(target_os = "android")]

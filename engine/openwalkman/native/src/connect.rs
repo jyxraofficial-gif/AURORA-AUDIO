@@ -1758,7 +1758,7 @@ pub struct ConnectConfig {
     pub remote_cover_path: PathBuf,
     pub tcp_port: u16,
     pub enable_udp_discovery: bool,
-    pub media_wake: Option<Arc<(Mutex<u64>, Condvar)>>,
+    pub(crate) media_wake: Option<Arc<crate::app::SupervisorWake>>,
 }
 
 /// Live snapshot of an active remote Walkman session shared safely with `wm-media-supervisor`
@@ -1894,7 +1894,7 @@ struct SharedHost {
     pending_consents_by_peer: Mutex<HashMap<String, Arc<PendingConsentSlot>>>,
     next_consent_id: AtomicU64,
     on_wake: Mutex<Arc<dyn Fn() + Send + Sync>>,
-    media_wake: Option<Arc<(Mutex<u64>, Condvar)>>,
+    media_wake: Option<Arc<crate::app::SupervisorWake>>,
 }
 
 impl SharedHost {
@@ -1906,10 +1906,7 @@ impl SharedHost {
 
     fn wake_media(&self) {
         if let Some(ref mw) = self.media_wake {
-            if let Ok(mut seq) = mw.0.lock() {
-                *seq = seq.wrapping_add(1);
-                mw.1.notify_all();
-            }
+            mw.notify();
         }
     }
 
@@ -6173,8 +6170,8 @@ mod tests {
         let root_pc = test_temp_dir("bg-pc");
         let root_ph = test_temp_dir("bg-ph");
         let secret = "bg-secret-v164".to_owned();
-        let wake_pc = Arc::new((Mutex::new(0u64), Condvar::new()));
-        let wake_ph = Arc::new((Mutex::new(0u64), Condvar::new()));
+        let wake_pc = Arc::new(crate::app::SupervisorWake::new());
+        let wake_ph = Arc::new(crate::app::SupervisorWake::new());
 
         let pc_24bit = root_pc.join("back_in_black_24.flac");
         let ph_16bit = root_ph.join("back_in_black_16.flac");

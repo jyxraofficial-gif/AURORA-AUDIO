@@ -4,7 +4,9 @@ name: OpenWalkman migration and ARM64 build
 
 on:
   push:
-    branches: [migration/openwalkman-rust]
+    branches:
+      - migration/openwalkman-rust
+      - wip/concurrency-audit-fixes
   workflow_dispatch:
 
 permissions:
@@ -12,7 +14,7 @@ permissions:
 
 concurrency:
   # One stable group prevents redundant migration builds consuming ARM64 runners.
-  group: openwalkman-migration
+  group: openwalkman-migration-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -39,7 +41,11 @@ jobs:
 
   build-test-emulator:
     needs: import-source
-    if: github.ref == 'refs/heads/migration/openwalkman-rust'
+    if: >-
+      always() &&
+      (github.ref == 'refs/heads/migration/openwalkman-rust' ||
+       github.ref == 'refs/heads/wip/concurrency-audit-fixes') &&
+      (needs.import-source.result == 'success' || needs.import-source.result == 'skipped')
     permissions:
       contents: read
     runs-on: ubuntu-24.04
@@ -48,7 +54,7 @@ jobs:
       - name: Check out imported migration branch
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: migration/openwalkman-rust
+          ref: ${{ github.ref }}
           fetch-depth: 0
           persist-credentials: false
 

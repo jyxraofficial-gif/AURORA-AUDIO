@@ -127,7 +127,10 @@ fn java_process<T>(
     let vm = unsafe { JavaVM::from_raw(p.vm_ptr as *mut jni::sys::JavaVM) }
         .map_err(|e| e.to_string())?;
     let mut env = vm.attach_current_thread().map_err(|e| e.to_string())?;
-    let cls = unsafe { JClass::from_raw(p.wm_activity_cls.as_raw()) };
+    let cls_obj = env
+        .new_local_ref(p.wm_activity_cls.as_obj())
+        .map_err(|e| e.to_string())?;
+    let cls = JClass::from(cls_obj);
     let result =
         env.with_local_frame::<_, _, jni::errors::Error>(96, |env| op(env, p.app_ctx.as_obj(), &cls));
     if result.is_err() {
@@ -896,14 +899,6 @@ pub fn pretty_path(path: &std::path::Path) -> String {
 }
 
 static LAST_UI_FRAME_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static MEDIA_WAKE: std::sync::OnceLock<
-    std::sync::Arc<(std::sync::Mutex<u64>, std::sync::Condvar)>,
-> = std::sync::OnceLock::new();
-
-pub fn register_media_wake(wake: std::sync::Arc<(std::sync::Mutex<u64>, std::sync::Condvar)>) {
-    let _ = MEDIA_WAKE.set(wake);
-}
-
 #[no_mangle]
 pub extern "system" fn Java_app_wm_nativeplayer_WmActivity_nativeWakeMediaController(
     _env: jni::JNIEnv,
@@ -942,9 +937,7 @@ pub extern "system" fn Java_app_wm_nativeplayer_WmActivity_nativeConsumeActivity
         }
     }
     if events & EVENT_MEDIA_WAKE != 0 {
-        if let Some(wake) = MEDIA_WAKE.get() {
-            forward_media_wake(wake);
-        }
+        crate::app::wake_android_media_supervisor();
     }
 }
 
@@ -1483,19 +1476,17 @@ fn lifecycle_foreground(events: u8) -> Option<bool> {
     else { Some(events & EVENT_FOREGROUND != 0) }
 }
 
-fn forward_media_wake(wake: &std::sync::Arc<(std::sync::Mutex<u64>, std::sync::Condvar)>) {
-    if let Ok(mut sequence) = wake.0.lock() {
-        *sequence = sequence.wrapping_add(1);
-        wake.1.notify_one();
-    }
+fn forward_media_wake(wake: &crate::app::SupervisorWake) {
+    wake.notify();
 }
 
 
 #[cfg(test)]
 mod activity_mailbox_tests {
     use super::*;
-    use std::sync::{Arc, Condvar, Mutex};
+    use std::sync::Arc;
     use std::sync::atomic::AtomicU8;
+    use std::time::Duration;
 
     fn publish(mailbox: &AtomicU8, flags: u8) {
         mailbox.fetch_or(flags, Ordering::Release);
@@ -1537,18 +1528,17 @@ mod activity_mailbox_tests {
     }
 
     #[test]
-    fn consumed_wake_notifies_registered_supervisor_condvar() {
-        let wake = Arc::new((Mutex::new(0u64), Condvar::new()));
+    fn consumed_wake_notifies_registered_supervisor_thread() {
+        let wake = Arc::new(crate::app::SupervisorWake::new());
         let waiter_wake = wake.clone();
         let waiter = std::thread::spawn(move || {
-            let guard = waiter_wake.0.lock().unwrap();
-            let (guard, timeout) = waiter_wake.1.wait_timeout(guard, Duration::from_secs(1)).unwrap();
-            (*guard, timeout.timed_out())
+            waiter_wake.register_current_thread();
+            let observed = waiter_wake.generation();
+            waiter_wake.park_timeout_if_unchanged(observed, Duration::from_secs(1));
+            waiter_wake.generation()
         });
         std::thread::sleep(Duration::from_millis(10));
         forward_media_wake(&wake);
-        let (sequence, timed_out) = waiter.join().unwrap();
-        assert_eq!(sequence, 1);
-        assert!(!timed_out);
+        assert_eq!(waiter.join().unwrap(), 1);
     }
 }

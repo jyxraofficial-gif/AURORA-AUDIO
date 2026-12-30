@@ -51,7 +51,7 @@ pub struct MediaMeta {
 pub struct MediaSender {
     meta_tx: Sender<MediaMeta>,
     taskbar: Option<crate::win_taskbar::Updates>,
-    wake: Arc<(Mutex<u64>, Condvar)>,
+    wake: Arc<crate::app::SupervisorWake>,
 }
 
 impl MediaSender {
@@ -76,7 +76,7 @@ pub struct MediaBridge {
 }
 
 impl MediaBridge {
-    pub fn start(wake: Arc<(Mutex<u64>, Condvar)>) -> Option<Self> {
+    pub fn start(wake: Arc<crate::app::SupervisorWake>) -> Option<Self> {
         if std::env::var_os("WM_PREVIEW").is_some() {
             return None;
         }
@@ -115,11 +115,8 @@ impl MediaBridge {
     }
 }
 
-fn trigger_wake(wake: &Arc<(Mutex<u64>, Condvar)>) {
-    if let Ok(mut seq) = wake.0.lock() {
-        *seq = seq.wrapping_add(1);
-        wake.1.notify_all();
-    }
+fn trigger_wake(wake: &Arc<crate::app::SupervisorWake>) {
+    wake.notify();
 }
 
 fn build_thumbnail(bytes: &[u8]) -> windows::core::Result<RandomAccessStreamReference> {
@@ -160,7 +157,7 @@ fn win_to_repeat(mode: MediaPlaybackAutoRepeatMode) -> u8 {
 fn run_smtc(
     meta_rx: Receiver<MediaMeta>,
     cmd_tx: Sender<MediaCommand>,
-    wake: Arc<(Mutex<u64>, Condvar)>,
+    wake: Arc<crate::app::SupervisorWake>,
 ) {
     let init_ok = unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.is_ok();
     let _ = run_smtc_inner(meta_rx, cmd_tx, wake);
@@ -172,7 +169,7 @@ fn run_smtc(
 fn run_smtc_inner(
     meta_rx: Receiver<MediaMeta>,
     cmd_tx: Sender<MediaCommand>,
-    wake: Arc<(Mutex<u64>, Condvar)>,
+    wake: Arc<crate::app::SupervisorWake>,
 ) -> windows::core::Result<()> {
     let player = MediaPlayer::new()?;
     let _ = player.CommandManager().and_then(|cm| cm.SetIsEnabled(false));
