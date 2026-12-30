@@ -1,12 +1,14 @@
 name: Android build and tests
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
       - feature/media-session-playback
       - work/velora-playback
       - work/velora-walkman-engine-foldman-ui
+      - fix/playback
   pull_request:
     branches:
       - main
