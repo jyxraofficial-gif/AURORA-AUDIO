@@ -67,6 +67,7 @@ fn parse(bytes: &[u8]) -> Option<Value> {
         None
     }
 }
+#[cfg_attr(target_os = "android", allow(dead_code))]
 pub fn valid(path: &Path) -> bool {
     read(path).and_then(|data| parse(&data)).is_some()
 }

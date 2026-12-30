@@ -39,6 +39,7 @@ pub struct AndroidAudioStream {
     pub count: Arc<AtomicU64>,
     pub failed: Arc<AtomicBool>,
     pub rate: u32,
+    #[cfg_attr(target_os = "android", allow(dead_code))]
     pub generation: u64,
 }
 
@@ -296,6 +297,7 @@ impl AndroidAudioStream {
         }
     }
 
+    #[cfg_attr(target_os = "android", allow(dead_code))]
     pub fn can_reuse_for_rate(&self, requested_rate: u32) -> bool {
         self.stream.is_some()
             && self.rate == requested_rate

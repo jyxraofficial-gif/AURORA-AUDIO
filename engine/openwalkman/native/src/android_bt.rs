@@ -785,6 +785,7 @@ pub fn has_audio_permission() -> bool {
     .unwrap_or(false)
 }
 
+#[cfg_attr(target_os = "android", allow(dead_code))]
 pub fn request_audio_permission() -> Result<(), String> {
     java(|e, a| {
         let perm_name = if sdk(e)? >= 33 {
