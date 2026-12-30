@@ -123,6 +123,7 @@ pub(crate) fn wake_android_media_supervisor() {
     android_audio_host().media_wake.notify();
 }
 
+#[derive(Debug)]
 pub(crate) struct SupervisorWake {
     generation: std::sync::atomic::AtomicU64,
     supervisor: std::sync::OnceLock<std::thread::Thread>,
@@ -244,8 +245,8 @@ fn enqueue_retired_player<T>(
     overflow_pending: &std::sync::atomic::AtomicBool,
     value: T,
 ) {
-    if let Err(value) = queue.push(value) {
-        overflow.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(value);
+    if let Err(error) = queue.push(value) {
+        overflow.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(error.into_inner());
         overflow_pending.store(true, std::sync::atomic::Ordering::Release);
     }
 }
@@ -328,11 +329,11 @@ fn enqueue_android_sequenced_command(host: &AndroidAudioHost, command: media_tra
         deck_generation: generation,
         command,
     };
-    if let Err(command) = host.sequenced_commands.push(sequenced) {
+    if let Err(error) = host.sequenced_commands.push(sequenced) {
         host.sequenced_command_overflow
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .push_back(command);
+            .push_back(error.into_inner());
         host.sequenced_overflow_pending.store(true, std::sync::atomic::Ordering::Release);
     }
     host.media_wake.notify();
