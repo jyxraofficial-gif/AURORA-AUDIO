@@ -204,6 +204,11 @@ struct AndroidAudioHost {
     retired_players: concurrent_queue::ConcurrentQueue<Player>,
     retired_overflow: std::sync::Mutex<Vec<Player>>,
     retirement_overflow_pending: std::sync::atomic::AtomicBool,
+    // Ordered transport commands are distinct from the latest-wins play/pause mailbox.
+    sequenced_commands: concurrent_queue::ConcurrentQueue<media_transport::SequencedCommand>,
+    sequenced_command_overflow: std::sync::Mutex<std::collections::VecDeque<media_transport::SequencedCommand>>,
+    sequenced_overflow_pending: std::sync::atomic::AtomicBool,
+    next_command_sequence: std::sync::atomic::AtomicU64,
     supervisor_started: std::sync::Once,
 }
 
@@ -223,6 +228,10 @@ fn android_audio_host() -> &'static AndroidAudioHost {
             retired_players: concurrent_queue::ConcurrentQueue::bounded(64),
             retired_overflow: std::sync::Mutex::new(Vec::new()),
             retirement_overflow_pending: std::sync::atomic::AtomicBool::new(false),
+            sequenced_commands: concurrent_queue::ConcurrentQueue::bounded(128),
+            sequenced_command_overflow: std::sync::Mutex::new(std::collections::VecDeque::new()),
+            sequenced_overflow_pending: std::sync::atomic::AtomicBool::new(false),
+            next_command_sequence: std::sync::atomic::AtomicU64::new(1),
             supervisor_started: std::sync::Once::new(),
         }
     })
@@ -239,6 +248,25 @@ fn retire_android_player(player: Player) {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .push(player);
         host.retirement_overflow_pending.store(true, std::sync::atomic::Ordering::Release);
+    }
+    host.media_wake.notify();
+}
+
+#[cfg(target_os = "android")]
+fn enqueue_android_sequenced_command(host: &AndroidAudioHost, command: media_transport::BgCmd) {
+    let generation = host.bg_deck.lock().map(|deck| deck.active_gen).unwrap_or(u64::MAX);
+    if generation == u64::MAX { return; }
+    let sequenced = media_transport::SequencedCommand {
+        sequence: host.next_command_sequence.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        deck_generation: generation,
+        command,
+    };
+    if let Err(command) = host.sequenced_commands.push(sequenced) {
+        host.sequenced_command_overflow
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push_back(command);
+        host.sequenced_overflow_pending.store(true, std::sync::atomic::Ordering::Release);
     }
     host.media_wake.notify();
 }
@@ -1577,6 +1605,17 @@ mod media_transport {
         ToggleShuffle, SetShuffle(bool), CycleRepeat, SetRepeat(u8),
     }
 
+    #[derive(Clone, Copy, Debug)]
+    pub(super) struct SequencedCommand {
+        pub sequence: u64,
+        pub deck_generation: u64,
+        pub command: BgCmd,
+    }
+
+    pub(super) fn is_current(command: &SequencedCommand, active_generation: u64) -> bool {
+        command.deck_generation == active_generation
+    }
+
     pub(super) fn take_player_request(pending: &std::sync::atomic::AtomicU8) -> Option<BgCmd> {
         match pending.swap(0, std::sync::atomic::Ordering::AcqRel) {
             1 => Some(BgCmd::StartCurrent),
@@ -1701,6 +1740,22 @@ mod media_transport {
         }
 
         #[test]
+        fn sequenced_commands_preserve_order_and_reject_stale_deck_generation() {
+            let commands = [
+                super::SequencedCommand { sequence: 2, deck_generation: 7, command: Next },
+                super::SequencedCommand { sequence: 1, deck_generation: 6, command: Prev },
+                super::SequencedCommand { sequence: 3, deck_generation: 7, command: SeekMs(4200) },
+            ];
+            let mut ordered = commands.to_vec();
+            ordered.sort_by_key(|command| command.sequence);
+            let accepted: Vec<_> = ordered.iter()
+                .filter(|command| super::is_current(command, 7))
+                .map(|command| command.command)
+                .collect();
+            assert!(matches!(accepted.as_slice(), [Next, SeekMs(4200)]));
+        }
+
+        #[test]
         fn ui_player_state_commands_use_latest_deck_position_and_restart_once() {
             let mut d = deck();
             d.saved_position = 17.25;
@@ -1801,20 +1856,43 @@ impl App {
                     #[cfg(target_os = "android")]
                     while let Some(raw) = crate::android_bt::poll_media_command() {
                         crate::set_last_command(raw.clone());
+                        let host = android_audio_host();
                         match raw.as_str() {
                             "play" => batch.push(BgCmd::Play),
+                            // Keep Android Stop mapped to Pause (do not stop/release the deck).
                             "pause" | "stop" => batch.push(BgCmd::Pause),
                             "toggle" => batch.push(BgCmd::Toggle),
-                            "next" => batch.push(BgCmd::Next),
-                            "prev" => batch.push(BgCmd::Prev),
+                            "next" => enqueue_android_sequenced_command(host, BgCmd::Next),
+                            "prev" => enqueue_android_sequenced_command(host, BgCmd::Prev),
                             "shuffle" => batch.push(BgCmd::ToggleShuffle),
                             "repeat" => batch.push(BgCmd::CycleRepeat),
                             other => {
                                 if let Some(ms_str) = other.strip_prefix("seek:") {
                                     if let Ok(ms) = ms_str.parse::<i64>() {
-                                        batch.push(BgCmd::SeekMs(ms));
+                                        enqueue_android_sequenced_command(host, BgCmd::SeekMs(ms));
                                     }
                                 }
+                            }
+                        }
+                    }
+                    #[cfg(target_os = "android")]
+                    {
+                        let host = android_audio_host();
+                        let mut commands = Vec::new();
+                        while let Ok(command) = host.sequenced_commands.pop() {
+                            commands.push(command);
+                        }
+                        if host.sequenced_overflow_pending.swap(false, std::sync::atomic::Ordering::AcqRel) {
+                            let mut overflow = host.sequenced_command_overflow
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                            commands.extend(overflow.drain(..));
+                        }
+                        commands.sort_by_key(|command| command.sequence);
+                        let active_generation = deck.lock().map(|state| state.active_gen).unwrap_or(u64::MAX);
+                        for command in commands {
+                            if media_transport::is_current(&command, active_generation) {
+                                batch.push(command.command);
                             }
                         }
                     }
