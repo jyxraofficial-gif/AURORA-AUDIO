@@ -578,7 +578,7 @@ mod tests {
             let prefs = Settings { pulse, deck };
             prefs.save(&mut library.settings);
             library.settings["ambience"] = false.into();
-            library.save();
+            let _ = library.save();
             library = load();
             assert_eq!(Settings::load(&library.settings), prefs);
             assert_eq!(library.settings["ambience"], false);
