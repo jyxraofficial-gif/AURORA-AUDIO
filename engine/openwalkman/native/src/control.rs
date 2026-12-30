@@ -454,7 +454,7 @@ impl App {
         if let Some(mode) = report.as_ref().and_then(|h| h.noise) {
             use crate::xm::{Noise, Setting};
             let modes = [Noise::Cancel, Noise::Ambient, Noise::Off];
-            let on = modes.iter().position(|&n| n == mode).unwrap();
+            let on = modes.iter().position(|&n| n == mode).unwrap_or(0);
             if let Some(i) = self.mode_row(
                 b,
                 y,

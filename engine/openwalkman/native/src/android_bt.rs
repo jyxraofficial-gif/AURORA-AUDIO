@@ -23,6 +23,7 @@ struct ProcessJni {
 
 static PROCESS_JNI: OnceLock<ProcessJni> = OnceLock::new();
 static NATIVES_REGISTERED: AtomicBool = AtomicBool::new(false);
+static DOP_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 static ACTIVITY_FOREGROUND: AtomicBool = AtomicBool::new(false);
 
 pub fn init_process_jni(app: &winit::platform::android::activity::AndroidApp) {
@@ -1046,6 +1047,7 @@ pub fn update_media_notification(
 
 /// Android 14+ Bit-Perfect USB DAC DoP v1.1 bridge (`WmDsdAudioTrack`).
 pub fn open_bitperfect_dop(dop_rate: u32, channels: u16) -> usize {
+    let _guard = DOP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     java_process(|e, app_ctx, _| {
         let cls = find_app_class(e, app_ctx, "app.wm.nativeplayer.WmDsdAudioTrack")?;
         let n = e
@@ -1119,6 +1121,7 @@ pub fn played_bitperfect_dop() -> u64 {
 }
 
 pub fn close_bitperfect_dop() {
+    let _guard = DOP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let _ = java_process(|e, app_ctx, _| {
         let cls = find_app_class(e, app_ctx, "app.wm.nativeplayer.WmDsdAudioTrack")?;
         e.call_static_method(cls, "close", "()V", &[])?;

@@ -195,7 +195,7 @@ impl PcmRing {
         let src_base = self.buf.as_ptr() as *const f32;
         while consumed < to_read {
             let idx = cur & self.mask;
-            let (l, r_s) = unsafe { (*src_base.add(idx), *src_base.add(idx + 1)) };
+            let (l, r_s) = unsafe { (*src_base.add(idx), *src_base.add((idx + 1) & self.mask)) };
             cur = cur.wrapping_add(2);
             consumed += 1;
             if !emit(l, r_s) {

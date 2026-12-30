@@ -213,12 +213,12 @@ impl AndroidAudioStream {
         let stream = builder
             .data_callback(Box::new(move |stream, data: *mut c_void, num_frames: i32| {
                 let rendered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    if num_frames <= 0 || data.is_null() { return; }
-                    let channels = stream.channel_count();
-                    let sample_rate = stream.sample_rate();
                     if cb_gen.load(Ordering::Acquire) != stream_gen {
                         return;
                     }
+                    if num_frames <= 0 || data.is_null() { return; }
+                    let channels = stream.channel_count();
+                    let sample_rate = stream.sample_rate();
                     if channels <= 0 || sample_rate <= 0 {
                         callback_failed.store(true, Ordering::Release);
                         return;

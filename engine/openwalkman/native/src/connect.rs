@@ -4346,7 +4346,7 @@ fn handle_incoming_transfer(
     }
 
     let (primary_dir, fallback_dir) = {
-        let g = shared.local.lock().unwrap();
+        let g = shared.local.lock().unwrap_or_else(|e| e.into_inner());
         (g.save_dir.clone(), g.fallback_save_dir.clone())
     };
     let dest_dir = match resolve_writable_save_dir(&primary_dir, &fallback_dir) {
