@@ -116,18 +116,94 @@ enum Page {
 }
 use Page::*;
 
+/// Cross-platform supervisor wake primitive. The generation is the source of truth;
+/// unpark's sticky token closes the check/park race when a producer arrives early.
+#[cfg(target_os = "android")]
+pub(crate) fn wake_android_media_supervisor() {
+    android_audio_host().media_wake.notify();
+}
+
+pub(crate) struct SupervisorWake {
+    generation: std::sync::atomic::AtomicU64,
+    supervisor: std::sync::OnceLock<std::thread::Thread>,
+}
+
+impl SupervisorWake {
+    pub(crate) fn new() -> Self {
+        Self {
+            generation: std::sync::atomic::AtomicU64::new(0),
+            supervisor: std::sync::OnceLock::new(),
+        }
+    }
+
+    pub(crate) fn register_current_thread(&self) {
+        let _ = self.supervisor.set(std::thread::current());
+    }
+
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    pub(crate) fn notify(&self) {
+        self.generation.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        if let Some(thread) = self.supervisor.get() {
+            thread.unpark();
+        }
+    }
+
+    pub(crate) fn park_timeout_if_unchanged(&self, observed: u64, timeout: std::time::Duration) {
+        if self.generation.load(std::sync::atomic::Ordering::Acquire) == observed {
+            std::thread::park_timeout(timeout);
+        }
+    }
+}
+
+#[cfg(test)]
+mod supervisor_wake_tests {
+    use super::SupervisorWake;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    #[test]
+    fn wake_published_before_supervisor_registration_is_observable() {
+        let wake = SupervisorWake::new();
+        wake.notify();
+        let observed = wake.generation();
+        assert_eq!(observed, 1);
+        wake.register_current_thread();
+        assert_eq!(wake.generation(), observed);
+    }
+
+    #[test]
+    fn wake_between_generation_check_and_park_is_not_lost() {
+        let wake = Arc::new(SupervisorWake::new());
+        let worker_wake = wake.clone();
+        let worker = std::thread::spawn(move || {
+            worker_wake.register_current_thread();
+            let observed = worker_wake.generation();
+            worker_wake.park_timeout_if_unchanged(observed, Duration::from_millis(250));
+            worker_wake.generation()
+        });
+        std::thread::sleep(Duration::from_millis(10));
+        wake.notify();
+        assert!(worker.join().unwrap() > 0);
+    }
+}
+
 #[cfg(target_os = "android")]
 struct AndroidAudioHost {
     player: std::sync::Arc<std::sync::Mutex<Option<Player>>>,
     bg_deck: std::sync::Arc<std::sync::Mutex<BackgroundDeck>>,
-    media_wake: std::sync::Arc<(std::sync::Mutex<u64>, std::sync::Condvar)>,
+    media_wake: std::sync::Arc<SupervisorWake>,
     ui_ctx: std::sync::Arc<std::sync::Mutex<Option<Context>>>,
     connect: std::sync::Mutex<Option<std::sync::Arc<crate::connect::ConnectHost>>>,
     tape_active: std::sync::atomic::AtomicBool,
     // 0 = no request, 1 = start/restart current deck target, 2 = stop current player.
     // UI writes are latest-wins; the media supervisor consumes them off the UI thread.
     pending_player_state: std::sync::atomic::AtomicU8,
-    retired_players: std::sync::Mutex<Vec<Player>>,
+    retired_players: concurrent_queue::ConcurrentQueue<Player>,
+    retired_overflow: std::sync::Mutex<Vec<Player>>,
+    retirement_overflow_pending: std::sync::atomic::AtomicBool,
     supervisor_started: std::sync::Once,
 }
 
@@ -135,11 +211,7 @@ struct AndroidAudioHost {
 fn android_audio_host() -> &'static AndroidAudioHost {
     static HOST: std::sync::OnceLock<AndroidAudioHost> = std::sync::OnceLock::new();
     HOST.get_or_init(|| {
-        let wake = std::sync::Arc::new((
-            std::sync::Mutex::new(0u64),
-            std::sync::Condvar::new(),
-        ));
-        crate::android_bt::register_media_wake(wake.clone());
+        let wake = std::sync::Arc::new(SupervisorWake::new());
         AndroidAudioHost {
             player: std::sync::Arc::new(std::sync::Mutex::new(None)),
             bg_deck: std::sync::Arc::new(std::sync::Mutex::new(BackgroundDeck::default())),
@@ -148,7 +220,9 @@ fn android_audio_host() -> &'static AndroidAudioHost {
             connect: std::sync::Mutex::new(None),
             tape_active: std::sync::atomic::AtomicBool::new(false),
             pending_player_state: std::sync::atomic::AtomicU8::new(0),
-            retired_players: std::sync::Mutex::new(Vec::new()),
+            retired_players: concurrent_queue::ConcurrentQueue::bounded(64),
+            retired_overflow: std::sync::Mutex::new(Vec::new()),
+            retirement_overflow_pending: std::sync::atomic::AtomicBool::new(false),
             supervisor_started: std::sync::Once::new(),
         }
     })
@@ -157,13 +231,16 @@ fn android_audio_host() -> &'static AndroidAudioHost {
 #[cfg(target_os = "android")]
 fn retire_android_player(player: Player) {
     let host = android_audio_host();
-    if let Ok(mut retired) = host.retired_players.lock() {
-        retired.push(player);
+    if let Err(player) = host.retired_players.push(player) {
+        // The bounded queue is the normal lock-free path. Overflow ownership is
+        // retained here even if the mutex is poisoned; only the supervisor drains it.
+        host.retired_overflow
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(player);
+        host.retirement_overflow_pending.store(true, std::sync::atomic::Ordering::Release);
     }
-    if let Ok(mut seq) = host.media_wake.0.lock() {
-        *seq = seq.wrapping_add(1);
-        host.media_wake.1.notify_one();
-    }
+    host.media_wake.notify();
 }
 
 #[cfg(target_os = "android")]
@@ -173,10 +250,7 @@ fn request_android_player_state(playing: bool) {
         if playing { 1 } else { 2 },
         std::sync::atomic::Ordering::Release,
     );
-    if let Ok(mut seq) = host.media_wake.0.lock() {
-        *seq = seq.wrapping_add(1);
-        host.media_wake.1.notify_one();
-    }
+    host.media_wake.notify();
 }
 
 #[cfg(target_os = "android")]
@@ -1464,10 +1538,7 @@ impl App {
             #[cfg(target_os = "android")]
             {
                 let wake = &android_audio_host().media_wake;
-                if let Ok(mut seq) = wake.0.lock() {
-                    *seq = seq.wrapping_add(1);
-                    wake.1.notify_one();
-                }
+                wake.notify();
             }
         };
         let deck_live = deck.clone();
@@ -1684,20 +1755,18 @@ impl App {
         let _ = std::thread::Builder::new()
             .name("wm-media-supervisor".into())
             .spawn(move || {
-                let mut seen_seq = None;
+                wake.register_current_thread();
+                let mut seen_seq = wake.generation();
                 let mut last: Option<(BgTrackInfo, bool, f64, bool, u8, bool, bool, String, Instant)> =
                     None;
                 let mut last_bg_connect_push = Instant::now() - Duration::from_secs(1);
                 loop {
-                    let signaled = {
-                        let Ok(guard) = wake.0.lock() else { break };
-                        let (g, _) = wake.1.wait_timeout_while(
-                            guard, Duration::from_millis(250), |seq| Some(*seq) == seen_seq,
-                        ).unwrap_or_else(|e| e.into_inner());
-                        let changed = seen_seq != Some(*g);
-                        seen_seq = Some(*g);
-                        changed
-                    };
+                    // Recheck the generation before parking. If a producer races this
+                    // check, Thread::unpark leaves a token for the upcoming park.
+                    wake.park_timeout_if_unchanged(seen_seq, Duration::from_millis(250));
+                    let current_seq = wake.generation();
+                    let signaled = current_seq != seen_seq;
+                    seen_seq = current_seq;
                     #[cfg(target_os = "android")]
                     let ui_bg = crate::android_bt::ui_is_backgrounded();
                     #[cfg(not(target_os = "android"))]
@@ -1752,9 +1821,16 @@ impl App {
                     #[cfg(target_os = "android")]
                     {
                         let host = android_audio_host();
-                        let retired = host.retired_players.lock()
-                            .map(|mut q| std::mem::take(&mut *q)).unwrap_or_default();
-                        drop(retired);
+                        // Player destruction is confined to this supervisor thread.
+                        while let Ok(retired) = host.retired_players.pop() {
+                            drop(retired);
+                        }
+                        if host.retirement_overflow_pending.swap(false, std::sync::atomic::Ordering::AcqRel) {
+                            let retired = host.retired_overflow
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                            drop(retired);
+                        }
                         if host.pending_player_state.load(std::sync::atomic::Ordering::Acquire) != 0 {
                             // Consume UI player transitions immediately. The mailbox still
                             // coalesces only requests that arrive before this supervisor
@@ -2428,10 +2504,7 @@ impl App {
             }
         }
         let wake = &self.shell.media_wake;
-        if let Ok(mut seq) = wake.0.lock() {
-            *seq = seq.wrapping_add(1);
-            wake.1.notify_one();
-        }
+        wake.notify();
     }
     fn start(&mut self) {
         #[cfg(target_os = "android")]
