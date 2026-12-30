@@ -2036,13 +2036,10 @@ impl App {
                         crate::set_last_command(raw.clone());
                         let host = android_audio_host();
                         if let Some(command) = media_transport::from_android(&raw) {
-                            match command {
-                                BgCmd::Next | BgCmd::Prev | BgCmd::SeekMs(_) => {
-                                    enqueue_android_sequenced_command(host, command);
-                                }
-                                // Stop remains Pause and never releases the decoder.
-                                other => batch.push(other),
-                            }
+                            // All Android transport events share one ordered publication path.
+                            // Mixing Play/Pause into the local batch with Next/Seek in the
+                            // mailbox would reorder interleaved commands before resolution.
+                            enqueue_android_sequenced_command(host, command);
                         }
                     }
                     #[cfg(target_os = "android")]
