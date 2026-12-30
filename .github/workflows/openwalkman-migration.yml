@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   # One stable group prevents redundant migration builds consuming ARM64 runners.
-  group: openwalkman-migration
+  group: openwalkman-migration-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
