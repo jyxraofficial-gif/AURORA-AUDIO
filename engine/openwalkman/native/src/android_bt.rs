@@ -81,6 +81,11 @@ pub fn init_process_jni(app: &winit::platform::android::activity::AndroidApp) {
                 sig: JNIString::from("()I"),
                 fn_ptr: Java_app_wm_nativeplayer_WmActivity_nativePollActivityEvents as *mut c_void,
             },
+            NativeMethod {
+                name: JNIString::from("nativeConsumeActivityEvents"),
+                sig: JNIString::from("(I)V"),
+                fn_ptr: Java_app_wm_nativeplayer_WmActivity_nativeConsumeActivityEvents as *mut c_void,
+            },
         ];
         if e.register_native_methods(&cls, &methods).is_ok() {
             NATIVES_REGISTERED.store(true, Ordering::Release);
@@ -921,6 +926,28 @@ pub extern "system" fn Java_app_wm_nativeplayer_WmActivity_nativePollActivityEve
     i32::from(events | foreground)
 }
 
+/// Non-realtime consumer called by WmActivity's dedicated poll thread.
+#[no_mangle]
+pub extern "system" fn Java_app_wm_nativeplayer_WmActivity_nativeConsumeActivityEvents(
+    _env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    events: i32,
+) {
+    let events = events as u8;
+    if let Some(foreground) = lifecycle_foreground(events) {
+        crate::sfx::foreground(foreground);
+        if !foreground {
+            crate::ambience::stop_burst();
+            crate::ambience::interrupt_fast();
+        }
+    }
+    if events & EVENT_MEDIA_WAKE != 0 {
+        if let Some(wake) = MEDIA_WAKE.get() {
+            forward_media_wake(wake);
+        }
+    }
+}
+
 fn epoch_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1449,4 +1476,79 @@ pub fn local_ipv4() -> String {
         Ok(text)
     })
     .unwrap_or_default()
+}
+
+fn lifecycle_foreground(events: u8) -> Option<bool> {
+    if events & (EVENT_RESUMED | EVENT_STOPPED) == 0 { None }
+    else { Some(events & EVENT_FOREGROUND != 0) }
+}
+
+fn forward_media_wake(wake: &std::sync::Arc<(std::sync::Mutex<u64>, std::sync::Condvar)>) {
+    if let Ok(mut sequence) = wake.0.lock() {
+        *sequence = sequence.wrapping_add(1);
+        wake.1.notify_one();
+    }
+}
+
+
+#[cfg(test)]
+mod activity_mailbox_tests {
+    use super::*;
+    use std::sync::{Arc, Condvar, Mutex};
+    use std::sync::atomic::AtomicU8;
+
+    fn publish(mailbox: &AtomicU8, flags: u8) {
+        mailbox.fetch_or(flags, Ordering::Release);
+    }
+
+    #[test]
+    fn rapid_resume_pause_resume_uses_latest_foreground_snapshot() {
+        let mailbox = AtomicU8::new(0);
+        publish(&mailbox, EVENT_RESUMED | EVENT_FOREGROUND);
+        publish(&mailbox, EVENT_STOPPED);
+        publish(&mailbox, EVENT_RESUMED | EVENT_FOREGROUND);
+        let events = mailbox.swap(0, Ordering::AcqRel);
+        assert_eq!(lifecycle_foreground(events), Some(true));
+        assert_eq!(mailbox.load(Ordering::Acquire), 0);
+    }
+
+    #[test]
+    fn repeated_play_pause_wake_signals_are_coalesced_without_losing_wake() {
+        let mailbox = AtomicU8::new(0);
+        for _ in 0..128 { publish(&mailbox, EVENT_MEDIA_WAKE); }
+        let events = mailbox.swap(0, Ordering::AcqRel);
+        assert_ne!(events & EVENT_MEDIA_WAKE, 0);
+        assert_eq!(mailbox.load(Ordering::Acquire), 0);
+    }
+
+    #[test]
+    fn stop_and_wake_race_preserves_both_independent_events() {
+        let mailbox = Arc::new(AtomicU8::new(0));
+        let producer = mailbox.clone();
+        let thread = std::thread::spawn(move || {
+            publish(&producer, EVENT_MEDIA_WAKE);
+            publish(&producer, EVENT_STOPPED);
+        });
+        publish(&mailbox, EVENT_STOPPED);
+        thread.join().unwrap();
+        let events = mailbox.swap(0, Ordering::AcqRel);
+        assert_ne!(events & EVENT_MEDIA_WAKE, 0);
+        assert_eq!(lifecycle_foreground(events), Some(false));
+    }
+
+    #[test]
+    fn consumed_wake_notifies_registered_supervisor_condvar() {
+        let wake = Arc::new((Mutex::new(0u64), Condvar::new()));
+        let waiter_wake = wake.clone();
+        let waiter = std::thread::spawn(move || {
+            let guard = waiter_wake.0.lock().unwrap();
+            let (guard, timeout) = waiter_wake.1.wait_timeout(guard, Duration::from_secs(1)).unwrap();
+            (*guard, timeout.timed_out())
+        });
+        std::thread::sleep(Duration::from_millis(10));
+        forward_media_wake(&wake);
+        let (sequence, timed_out) = waiter.join().unwrap();
+        assert_eq!(sequence, 1);
+        assert!(!timed_out);
+    }
 }

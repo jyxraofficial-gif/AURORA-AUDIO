@@ -9,6 +9,8 @@ import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.PowerManager;
 import android.provider.DocumentsContract;
 import android.provider.Settings;
@@ -55,6 +57,23 @@ public class WmActivity extends NativeActivity {
     private static final Object CRASH_LOG_LOCK = new Object();
     private static volatile boolean CRASH_HANDLER_INSTALLED = false;
     private static final int MAX_CRASH_LOG_BYTES = 256 * 1024;
+
+    private HandlerThread activityEventThread;
+    private Handler activityEventHandler;
+    private final Runnable activityEventPoller = new Runnable() {
+        @Override public void run() {
+            if (activityEventHandler == null || activityEventThread == null) return;
+            try {
+                int events = pollNativeActivityEvents();
+                if ((events & 0x07) != 0) nativeConsumeActivityEvents(events);
+            } catch (UnsatisfiedLinkError ignored) {
+                // Native registration can complete just after NativeActivity creation.
+            } catch (RuntimeException ignored) {
+                // A transient JNI failure must not terminate this recurring consumer.
+            }
+            if (activityEventHandler != null) activityEventHandler.postDelayed(this, 16L);
+        }
+    };
 
     public static void installCrashHandler(Context context) {
         synchronized (CRASH_LOG_LOCK) {
@@ -124,6 +143,7 @@ public class WmActivity extends NativeActivity {
     private static native void nativeStopAmbience();
     private static native void nativeOnResume();
     public static native int nativePollActivityEvents();
+    private static native void nativeConsumeActivityEvents(int events);
 
     /** Non-blocking event snapshot for Kotlin/UI polling. Bits: wake=1, resumed=2, stopped=4, foreground=8. */
     public static int pollNativeActivityEvents() {
@@ -223,9 +243,27 @@ public class WmActivity extends NativeActivity {
         return MEDIA_COMMANDS.poll();
     }
 
+    private void startActivityEventPoller() {
+        if (activityEventThread != null) return;
+        activityEventThread = new HandlerThread("wm-activity-event-poller");
+        activityEventThread.start();
+        activityEventHandler = new Handler(activityEventThread.getLooper());
+        activityEventHandler.post(activityEventPoller);
+    }
+
+    private void stopActivityEventPoller() {
+        Handler handler = activityEventHandler;
+        HandlerThread thread = activityEventThread;
+        activityEventHandler = null;
+        activityEventThread = null;
+        if (handler != null) handler.removeCallbacks(activityEventPoller);
+        if (thread != null) thread.quitSafely();
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        startActivityEventPoller();
         installCrashHandler(getApplicationContext());
         FOREGROUND = false;
         RUNNING = true;
@@ -278,6 +316,7 @@ public class WmActivity extends NativeActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        startActivityEventPoller();
         FOREGROUND = true;
         RESUME_GEN++;
         if (NATIVE_READY) {
@@ -308,6 +347,7 @@ public class WmActivity extends NativeActivity {
     protected void onDestroy() {
         FOREGROUND = false;
         RUNNING = false;
+        stopActivityEventPoller();
         TAPE_VOLUME_TRANSPORT = false;
         TAPE_KEYS.clear();
         super.onDestroy();
