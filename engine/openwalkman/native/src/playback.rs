@@ -1023,7 +1023,13 @@ enum NativeDsdOut {
 impl Drop for NativeDsdOut {
     fn drop(&mut self) {
         if matches!(self, Self::AndroidBitPerfectDop { .. }) {
-            crate::android_bt::close_bitperfect_dop();
+            let _ = std::thread::Builder::new()
+                .name("wm-dsd-close".into())
+                .spawn(|| {
+                    static CLOSE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+                    let _guard = CLOSE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+                    crate::android_bt::close_bitperfect_dop();
+                });
         }
     }
 }

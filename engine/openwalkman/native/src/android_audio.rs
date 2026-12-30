@@ -31,12 +31,15 @@ pub fn boost_audio_thread() {
     }
 }
 
+static NEXT_STREAM_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 pub struct AndroidAudioStream {
     stream: Option<AudioStream>,
     pub ring: Arc<PcmRing>,
     pub count: Arc<AtomicU64>,
     pub failed: Arc<AtomicBool>,
     pub rate: u32,
+    pub generation: u64,
 }
 
 impl Drop for AndroidAudioStream {
@@ -201,6 +204,10 @@ impl AndroidAudioStream {
         let cb_count = count.clone();
         let mut kernel: Option<RenderKernel> = None;
 
+        let stream_gen = NEXT_STREAM_GENERATION.fetch_add(1, Ordering::AcqRel);
+        let active_gen = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(stream_gen));
+        let cb_gen = active_gen.clone();
+        let err_gen = active_gen.clone();
         let callback_failed = failed.clone();
         let err_flag = failed.clone();
         let stream = builder
@@ -209,6 +216,9 @@ impl AndroidAudioStream {
                     if num_frames <= 0 || data.is_null() { return; }
                     let channels = stream.channel_count();
                     let sample_rate = stream.sample_rate();
+                    if cb_gen.load(Ordering::Acquire) != stream_gen {
+                        return;
+                    }
                     if channels <= 0 || sample_rate <= 0 {
                         callback_failed.store(true, Ordering::Release);
                         return;
@@ -240,7 +250,9 @@ impl AndroidAudioStream {
                 }
             }))
             .error_callback(Box::new(move |_stream, _err| {
-                err_flag.store(true, Ordering::Release);
+                if err_gen.load(Ordering::Acquire) == stream_gen {
+                    err_flag.store(true, Ordering::Release);
+                }
             }))
             .open_stream()
             .map_err(|e| format!("AAudio open error: {e:?}"))?;
@@ -267,6 +279,7 @@ impl AndroidAudioStream {
             count,
             failed,
             rate: actual_rate,
+            generation: stream_gen,
         })
     }
 
@@ -281,5 +294,9 @@ impl AndroidAudioStream {
         if let Some(stream) = self.stream.as_ref() {
             let _ = stream.request_pause();
         }
+    }
+
+    pub fn can_reuse_for_rate(&self, requested_rate: u32) -> bool {
+        self.stream.is_some() && self.rate == requested_rate
     }
 }
