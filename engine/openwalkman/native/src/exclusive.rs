@@ -149,7 +149,7 @@ impl Output {
                         err.code()
                     )
                 };
-                worker.lock().unwrap().error = Some(msg.clone());
+                worker.lock().unwrap_or_else(|p| p.into_inner()).error = Some(msg.clone());
                 let _ = tx.send(Err(msg));
             }
             CoUninitialize();
@@ -173,13 +173,13 @@ impl Output {
             std::slice::from_raw_parts(block.as_ptr().cast::<u8>(), std::mem::size_of_val(block))
         };
         let data = pack(bytes, self.bits, self.container)?;
-        self.pipe.lock().unwrap().data.extend(data);
+        self.pipe.lock().unwrap_or_else(|p| p.into_inner()).data.extend(data);
         Ok(())
     }
 
     /// Enqueues pre-packed raw hardware bytes (used by DoP v1.1 for 100% bit-exact 1-bit DSD).
     pub fn push_raw(&self, bytes: &[u8]) -> Result<(), String> {
-        let mut guard = self.pipe.lock().unwrap();
+        let mut guard = self.pipe.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(err) = &guard.error {
             return Err(err.clone());
         }
@@ -207,7 +207,7 @@ impl Output {
     }
 
     pub fn played(&self) -> Result<u64, String> {
-        let guard = self.pipe.lock().unwrap();
+        let guard = self.pipe.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(err) = &guard.error {
             return Err(err.clone());
         }
@@ -407,7 +407,7 @@ unsafe fn render(
             if running {
                 let wait = WaitForSingleObject(ev, 20);
                 let (want_close, want_pause, want_flush) = {
-                    let mut state = pipe.lock().unwrap();
+                    let mut state = pipe.lock().unwrap_or_else(|p| p.into_inner());
                     state.played = sent.saturating_sub(capacity as u64);
                     let f = state.flush;
                     state.flush = false;
@@ -437,7 +437,7 @@ unsafe fn render(
                 }
             } else {
                 let (want_close, want_pause, want_flush, ready_bytes) = {
-                    let mut state = pipe.lock().unwrap();
+                    let mut state = pipe.lock().unwrap_or_else(|p| p.into_inner());
                     let f = state.flush;
                     state.flush = false;
                     (state.close, state.paused, f, state.data.len())
@@ -466,7 +466,7 @@ unsafe fn render(
             let buffer = output.GetBuffer(capacity)?;
             let dst = std::slice::from_raw_parts_mut(buffer, cap_frames * bytes_per_frame);
             {
-                let mut state = pipe.lock().unwrap();
+                let mut state = pipe.lock().unwrap_or_else(|p| p.into_inner());
                 let copy_bytes = dst.len().min(state.data.len());
                 let (a, b) = state.data.as_slices();
                 let split = copy_bytes.min(a.len());
@@ -492,7 +492,7 @@ unsafe fn render(
         // Pull-mode Exclusive fallback (protected by MMCSS "Pro Audio" + 1 ms multimedia timer).
         let padding = client.GetCurrentPadding()?;
         let (want_close, want_pause, want_flush, frames_to_write) = {
-            let mut state = pipe.lock().unwrap();
+            let mut state = pipe.lock().unwrap_or_else(|p| p.into_inner());
             state.played = sent.saturating_sub(padding as u64);
             let f = state.flush;
             state.flush = false;
@@ -532,7 +532,7 @@ unsafe fn render(
             let buffer = output.GetBuffer(frames_to_write as u32)?;
             let dst = std::slice::from_raw_parts_mut(buffer, frames_to_write * bytes_per_frame);
             {
-                let mut state = pipe.lock().unwrap();
+                let mut state = pipe.lock().unwrap_or_else(|p| p.into_inner());
                 let copy_bytes = dst.len().min(state.data.len());
                 let (a, b) = state.data.as_slices();
                 let split = copy_bytes.min(a.len());

@@ -2673,6 +2673,7 @@ impl App {
         } else {
             self.sync_bg_deck();
             self.shell.pending_save_rev = self.shell.list_rev;
+            self.shell.save_dirty_at = self.time;
             self.shell.save_dirty = true;
             self.sync_os_media(true);
         }
