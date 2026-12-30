@@ -462,10 +462,12 @@ impl Drop for App {
         stop_media_supervisor(&self.shell.media_wake);
         // The crossfade tail owns a Player too; retire it rather than letting
         // App destruction join the decoder on Android's UI thread.
+        #[cfg(target_os = "android")]
         if let Some((tail, _)) = self.shell.tail.take() {
-            #[cfg(target_os = "android")]
             retire_android_player(tail);
         }
+        #[cfg(not(target_os = "android"))]
+        let _ = self.shell.tail.take();
     }
 }
 
@@ -2447,7 +2449,9 @@ MEDIA_SUPERVISOR_STOP.store(false, std::sync::atomic::Ordering::Release);
                 if let Some(prev) = slot.replace(handle) {
                     MEDIA_SUPERVISOR_STOP.store(true, std::sync::atomic::Ordering::Release);
                     let _ = prev.join();
-                    MEDIA_SUPERVISOR_STOP.store(false, std::sync::atomic::Ordering::Release);
+                    if !MEDIA_SUPERVISOR_STOP.load(std::sync::atomic::Ordering::Acquire) {
+                        MEDIA_SUPERVISOR_STOP.store(false, std::sync::atomic::Ordering::Release);
+                    }
                 }
             } else {
                 let _ = handle.join();
