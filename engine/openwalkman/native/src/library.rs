@@ -385,6 +385,84 @@ impl Library {
         }
     }
 
+    pub fn enqueue_save(&mut self) -> Result<(), String> {
+        let cast_cache = self.folder.join("cast_cache");
+        let songs: Vec<_> = self
+            .songs
+            .iter()
+            .filter(|s| !s.path.starts_with(&cast_cache))
+            .map(|s| {
+                json!({
+                    "info": s.info,
+                    "path": s.path,
+                    "cover": s.cover,
+                    "words": s.words,
+                    "favorite": s.favorite,
+                    "offset": s.offset
+                })
+            })
+            .collect();
+        self.settings["songs"] = songs.into();
+        let data = serde_json::to_vec(&self.settings)
+            .map_err(|e| format!("serialize library.json failed: {e}"))?;
+
+        let pid = std::process::id();
+        let temp = self.folder.join(format!("library.tmp.{pid}"));
+        let target = self.folder.join("library.json");
+
+        struct SaveJob {
+            temp: std::path::PathBuf,
+            target: std::path::PathBuf,
+            data: Vec<u8>,
+        }
+
+        static TX: std::sync::OnceLock<std::sync::mpsc::Sender<SaveJob>> = std::sync::OnceLock::new();
+        let tx = TX.get_or_init(|| {
+            let (sender, receiver) = std::sync::mpsc::channel::<SaveJob>();
+            let _ = std::thread::Builder::new()
+                .name("wm-save-io".into())
+                .spawn(move || {
+                    use std::io::Write;
+                    while let Ok(mut job) = receiver.recv() {
+                        // Coalesce: drain any newer queued job for the same target.
+                        let mut latest = std::collections::HashMap::new();
+                        latest.insert(job.target.clone(), job);
+                        while let Ok(next) = receiver.try_recv() {
+                            latest.insert(next.target.clone(), next);
+                        }
+                        for (_, pending) in latest {
+                            job = pending;
+                            let write_res = (|| -> Result<(), String> {
+                                let mut file = std::fs::OpenOptions::new()
+                                    .write(true)
+                                    .create(true)
+                                    .truncate(true)
+                                    .open(&job.temp)
+                                    .map_err(|e| format!("open temp library file failed: {e}"))?;
+                                file.write_all(&job.data)
+                                    .map_err(|e| format!("write temp library file failed: {e}"))?;
+                                file.sync_all()
+                                    .map_err(|e| format!("sync_all temp library file failed: {e}"))?;
+                                drop(file);
+                                if let Err(e) = fs::rename(&job.temp, &job.target) {
+                                    let _ = fs::remove_file(&job.temp);
+                                    return Err(format!("rename library.json failed: {e}"));
+                                }
+                                Ok(())
+                            })();
+                            if let Err(err) = write_res {
+                                eprintln!("[library] async save failed: {err}");
+                            }
+                        }
+                    }
+                });
+            sender
+        });
+
+        tx.send(SaveJob { temp, target, data })
+            .map_err(|e| format!("enqueue library save failed: {e}"))
+    }
+
     pub fn save(&mut self) -> Result<(), String> {
         let cast_cache = self.folder.join("cast_cache");
         let songs: Vec<_> = self

@@ -1136,7 +1136,7 @@ impl App {
             self.lib.settings["gamepad_haptics"] = self.shell.gamepad_haptics.into();
         }
         let flushed_rev = self.shell.list_rev;
-        match self.lib.save() {
+        match self.lib.enqueue_save() {
             Ok(()) => {
                 if self.shell.pending_save_rev <= flushed_rev {
                     self.shell.save_dirty = false;
