@@ -1481,8 +1481,9 @@ fn forward_media_wake(wake: &crate::app::SupervisorWake) {
 #[cfg(test)]
 mod activity_mailbox_tests {
     use super::*;
-    use std::sync::{Arc, Condvar, Mutex};
+    use std::sync::Arc;
     use std::sync::atomic::AtomicU8;
+    use std::time::Duration;
 
     fn publish(mailbox: &AtomicU8, flags: u8) {
         mailbox.fetch_or(flags, Ordering::Release);
@@ -1524,18 +1525,17 @@ mod activity_mailbox_tests {
     }
 
     #[test]
-    fn consumed_wake_notifies_registered_supervisor_condvar() {
-        let wake = Arc::new((Mutex::new(0u64), Condvar::new()));
+    fn consumed_wake_notifies_registered_supervisor_thread() {
+        let wake = Arc::new(crate::app::SupervisorWake::new());
         let waiter_wake = wake.clone();
         let waiter = std::thread::spawn(move || {
-            let guard = waiter_wake.0.lock().unwrap();
-            let (guard, timeout) = waiter_wake.1.wait_timeout(guard, Duration::from_secs(1)).unwrap();
-            (*guard, timeout.timed_out())
+            waiter_wake.register_current_thread();
+            let observed = waiter_wake.generation();
+            waiter_wake.park_timeout_if_unchanged(observed, Duration::from_secs(1));
+            waiter_wake.generation()
         });
         std::thread::sleep(Duration::from_millis(10));
         forward_media_wake(&wake);
-        let (sequence, timed_out) = waiter.join().unwrap();
-        assert_eq!(sequence, 1);
-        assert!(!timed_out);
+        assert_eq!(waiter.join().unwrap(), 1);
     }
 }
