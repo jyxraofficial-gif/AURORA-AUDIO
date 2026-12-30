@@ -2644,6 +2644,8 @@ impl App {
         #[cfg(not(target_os = "android"))]
         { self.shell.tail = None; }
         self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
+        self.shell.pending_save_rev = self.shell.list_rev;
+        self.shell.save_dirty = true;
         self.q = self.queue.update(&msg);
         let id = self.q["id"].as_u64().unwrap_or(0) as usize;
         // A playing selection is retired exactly once by start()/the media
@@ -3064,6 +3066,12 @@ impl App {
         {
             self.shell.last_autosave_at = self.time;
             self.shell.last_autosave_pos = self.position;
+            self.save();
+        }
+        } else if self.shell.save_dirty && self.time - self.shell.last_autosave_at >= 1.5 {
+            self.shell.last_autosave_at = self.time;
+            self.shell.last_autosave_pos = self.position;
+            self.shell.save_dirty = false;
             self.save();
         }
         let tail_finished = self.shell.tail.as_ref().is_some_and(|(old, duration)| {
