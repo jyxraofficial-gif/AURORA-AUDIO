@@ -238,18 +238,85 @@ fn android_audio_host() -> &'static AndroidAudioHost {
 }
 
 #[cfg(target_os = "android")]
+fn enqueue_retired_player<T>(
+    queue: &concurrent_queue::ConcurrentQueue<T>,
+    overflow: &std::sync::Mutex<Vec<T>>,
+    overflow_pending: &std::sync::atomic::AtomicBool,
+    value: T,
+) {
+    if let Err(value) = queue.push(value) {
+        overflow.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(value);
+        overflow_pending.store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+
+#[cfg(target_os = "android")]
 fn retire_android_player(player: Player) {
     let host = android_audio_host();
-    if let Err(player) = host.retired_players.push(player) {
-        // The bounded queue is the normal lock-free path. Overflow ownership is
-        // retained here even if the mutex is poisoned; only the supervisor drains it.
-        host.retired_overflow
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .push(player);
-        host.retirement_overflow_pending.store(true, std::sync::atomic::Ordering::Release);
-    }
+    // Bounded lock-free queue first; overflow retains ownership for supervisor-only drop.
+    enqueue_retired_player(
+        &host.retired_players,
+        &host.retired_overflow,
+        &host.retirement_overflow_pending,
+        player,
+    );
     host.media_wake.notify();
+}
+
+#[cfg(all(test, target_os = "android"))]
+mod android_retirement_tests {
+    use super::enqueue_retired_player;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    struct DropProbe(Arc<AtomicUsize>);
+    impl Drop for DropProbe {
+        fn drop(&mut self) { self.0.fetch_add(1, Ordering::Relaxed); }
+    }
+
+    #[test]
+    fn full_retirement_queue_preserves_overflow_until_supervisor_drain() {
+        let queue = concurrent_queue::ConcurrentQueue::bounded(1);
+        let overflow = Mutex::new(Vec::new());
+        let pending = AtomicBool::new(false);
+        let drops = Arc::new(AtomicUsize::new(0));
+        enqueue_retired_player(&queue, &overflow, &pending, DropProbe(drops.clone()));
+        enqueue_retired_player(&queue, &overflow, &pending, DropProbe(drops.clone()));
+        assert!(pending.load(Ordering::Acquire));
+        assert_eq!(drops.load(Ordering::Relaxed), 0);
+        drop(queue.pop().unwrap());
+        let drained = {
+            let mut values = overflow.lock().unwrap();
+            std::mem::take(&mut *values)
+        };
+        drop(drained);
+        assert_eq!(drops.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn poisoned_overflow_lock_does_not_drop_retired_player_on_caller() {
+        let queue = concurrent_queue::ConcurrentQueue::bounded(1);
+        let overflow = Arc::new(Mutex::new(Vec::new()));
+        let pending = AtomicBool::new(false);
+        let drops = Arc::new(AtomicUsize::new(0));
+        // Poison the mutex before the retirement call.
+        let poisoned = overflow.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = poisoned.lock().unwrap();
+            panic!("intentional poison for overflow recovery test");
+        }).join();
+        enqueue_retired_player(&queue, &overflow, &pending, DropProbe(drops.clone()));
+        enqueue_retired_player(&queue, &overflow, &pending, DropProbe(drops.clone()));
+        assert_eq!(drops.load(Ordering::Relaxed), 0);
+        let queued = queue.pop().unwrap();
+        drop(queued);
+        let drained = {
+            let mut values = overflow.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            std::mem::take(&mut *values)
+        };
+        drop(drained);
+        assert_eq!(drops.load(Ordering::Relaxed), 2);
+    }
 }
 
 #[cfg(target_os = "android")]
