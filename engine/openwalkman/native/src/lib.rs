@@ -27,6 +27,8 @@ struct Player {
     mix: Arc<AtomicU32>,
     metadata_json: String,
     dsp: Arc<DspShared>,
+    producer_gate: Arc<Mutex<()>>,
+    decode_generation: Arc<std::sync::atomic::AtomicU64>,
 }
 static PLAYERS: OnceLock<Mutex<HashMap<jlong,Player>>> = OnceLock::new();
 static NEXT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(1);
@@ -94,27 +96,66 @@ pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeOpen
     let decoder_thread = decoder.clone();
     let stop_thread = stop.clone();
     let ended_thread = ended.clone();
+    // Serialize the producer's final generation check/write with seek+flush. Decoding itself
+    // remains outside this gate, so a seek never waits for ring-buffer backpressure.
+    let producer_gate = Arc::new(Mutex::new(()));
+    let decode_generation = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let worker_gate = producer_gate.clone();
+    let worker_generation = decode_generation.clone();
     let worker = thread::Builder::new().name("Velora-Walkman-Decode".into()).spawn(move || {
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             super_boost_audio_thread();
             let mut decoded = Vec::<f32>::with_capacity(8192);
+            let mut stereo = Vec::<f32>::with_capacity(16384);
             while !stop_thread.load(Ordering::Acquire) {
-                if ended_thread.load(Ordering::Acquire) || ring.available_write() < 4096 { thread::sleep(Duration::from_millis(4)); continue; }
-                decoded.clear();
-                let result = decoder_thread.lock().map_err(|_|"Decoder lock poisoned".to_string())
-                    .and_then(|mut s| s.decode_frames(&mut decoded,2048));
-                if result.is_err() || decoded.is_empty() {
-                    ended_thread.store(true, Ordering::Release);
-                    thread::sleep(Duration::from_millis(8));
+                if ended_thread.load(Ordering::Acquire) || ring.available_write() < 4096 {
+                    thread::sleep(Duration::from_millis(4));
                     continue;
                 }
-                if channels == 1 {
+                let generation = worker_generation.load(Ordering::Acquire);
+                decoded.clear();
+                let result = decoder_thread.lock()
+                    .map_err(|_| "Decoder lock poisoned".to_string())
+                    .and_then(|mut stream| stream.decode_frames(&mut decoded, 2048));
+                if let Err(error) = result {
+                    // Preserve the distinction between clean EOF (Ok + empty) and a real
+                    // decoder failure. The JNI player reports the latter as an error state.
+                    eprintln!("Velora decoder failure: {error}");
+                    ended_thread.store(true, Ordering::Release);
+                    continue;
+                }
+                if decoded.is_empty() {
+                    ended_thread.store(true, Ordering::Release);
+                    continue;
+                }
+                let samples = if channels == 1 {
+                    stereo.clear();
                     for sample in decoded.iter().copied() {
-                        let pair=[sample,sample];
-                        let _=ring.push_slice(&pair);
+                        stereo.push(sample);
+                        stereo.push(sample);
                     }
+                    &stereo[..]
                 } else {
-                    let _=ring.push_slice(&decoded);
+                    &decoded[..]
+                };
+                let mut offset = 0usize;
+                while offset < samples.len() && !stop_thread.load(Ordering::Acquire) {
+                    let gate = match worker_gate.lock() {
+                        Ok(value) => value,
+                        Err(_) => {
+                            ended_thread.store(true, Ordering::Release);
+                            break;
+                        }
+                    };
+                    if worker_generation.load(Ordering::Acquire) != generation {
+                        break; // A seek superseded this decoded block.
+                    }
+                    let written = ring.push_slice(&samples[offset..]);
+                    offset += written;
+                    drop(gate);
+                    if written == 0 {
+                        thread::sleep(Duration::from_millis(2));
+                    }
                 }
             }
         }));
@@ -124,7 +165,7 @@ pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeOpen
     }).map_err(|e|e.to_string());
     let worker = match worker { Ok(v)=>v, Err(e)=>{fail(&mut env,&e);return 0;} };
     let handle = NEXT.fetch_add(1,Ordering::Relaxed) as jlong;
-    let player=Player{decoder,audio,stop,worker:Some(worker),ended,rate,mix,metadata_json,dsp};
+    let player=Player{decoder,audio,stop,worker:Some(worker),ended,rate,mix,metadata_json,dsp,producer_gate,decode_generation};
     if let Ok(mut map)=players().lock(){map.insert(handle,player);} else {fail(&mut env,"Player registry unavailable");return 0;}
     handle
 
@@ -152,7 +193,14 @@ pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativePaus
 pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeSeek(mut env: JNIEnv,_:JClass,h:jlong,seconds:jlong)->jint {
     ffi_guard!(&mut env, -1, {
     let map=match players().lock(){Ok(v)=>v,Err(_)=>{fail(&mut env,"Player registry unavailable");return -1;}};
-    match map.get(&h){Some(p)=>match p.decoder.lock().map_err(|_|"Decoder lock poisoned".to_string()).and_then(|mut s|s.seek(seconds.max(0) as f64/1000.0)){Ok(())=>{p.audio.ring.request_flush();p.audio.count.store((seconds.max(0) as u64).saturating_mul(p.rate as u64)/1000,Ordering::Release);p.ended.store(false,Ordering::Release);0},Err(e)=>{fail(&mut env,&e);-1}},None=>{fail(&mut env,"Unknown player handle");-1}}
+    match map.get(&h){Some(p)=>{
+        let _gate=match p.producer_gate.lock(){Ok(v)=>v,Err(_)=>{fail(&mut env,"Audio producer gate poisoned");return -1;}};
+        p.decode_generation.fetch_add(1,Ordering::AcqRel);
+        match p.decoder.lock().map_err(|_|"Decoder lock poisoned".to_string()).and_then(|mut s|s.seek(seconds.max(0) as f64/1000.0)){
+            Ok(())=>{p.audio.ring.request_flush();p.audio.count.store((seconds.max(0) as u64).saturating_mul(p.rate as u64)/1000,Ordering::Release);p.ended.store(false,Ordering::Release);0},
+            Err(e)=>{fail(&mut env,&e);-1}
+        }
+    },None=>{fail(&mut env,"Unknown player handle");-1}}
 
     })
 }
