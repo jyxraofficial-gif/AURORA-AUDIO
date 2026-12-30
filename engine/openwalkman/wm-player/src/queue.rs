@@ -76,7 +76,8 @@ impl Queue {
                 if self.shuffled {
                     self.shuffle();
                 } else if let Some(track) = self.track() {
-                    self.order = self.original.clone();
+                    self.order.clear();
+                    self.order.extend_from_slice(&self.original);
                     self.select(track);
                 }
             }
