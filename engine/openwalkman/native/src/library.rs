@@ -385,7 +385,7 @@ impl Library {
         }
     }
 
-    pub fn save(&mut self) {
+    pub fn save(&mut self) -> Result<(), String> {
         let cast_cache = self.folder.join("cast_cache");
         let songs: Vec<_> = self
             .songs
@@ -403,12 +403,31 @@ impl Library {
             })
             .collect();
         self.settings["songs"] = songs.into();
-        if let Ok(data) = serde_json::to_vec(&self.settings) {
-            let temp = self.folder.join("library.tmp");
-            if fs::write(&temp, data).is_ok() {
-                let _ = fs::rename(temp, self.folder.join("library.json"));
-            }
+        let data = serde_json::to_vec(&self.settings)
+            .map_err(|e| format!("serialize library.json failed: {e}"))?;
+
+        let pid = std::process::id();
+        let temp = self.folder.join(format!("library.tmp.{pid}"));
+        {
+            use std::io::Write;
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open(&temp)
+                .map_err(|e| format!("open temp library file failed: {e}"))?;
+            file.write_all(&data)
+                .map_err(|e| format!("write temp library file failed: {e}"))?;
+            file.sync_all()
+                .map_err(|e| format!("sync_all temp library file failed: {e}"))?;
         }
+
+        let target = self.folder.join("library.json");
+        if let Err(e) = fs::rename(&temp, &target) {
+            let _ = fs::remove_file(&temp);
+            return Err(format!("rename library.json failed: {e}"));
+        }
+        Ok(())
     }
 
     pub fn import(&mut self, path: &Path) -> Result<usize, String> {

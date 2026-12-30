@@ -435,12 +435,35 @@ fn encode_last_played(
     })
 }
 
-#[cfg(target_os = "android")]
+static MEDIA_SUPERVISOR_STOP: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+static MEDIA_SUPERVISOR_HANDLE: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> =
+    std::sync::Mutex::new(None);
+
+fn stop_media_supervisor(wake: &std::sync::Arc<(std::sync::Mutex<u64>, std::sync::Condvar)>) {
+    MEDIA_SUPERVISOR_STOP.store(true, std::sync::atomic::Ordering::Release);
+    if let Ok(mut seq) = wake.0.lock() {
+        *seq = seq.wrapping_add(1);
+        wake.1.notify_all();
+    } else {
+        wake.1.notify_all();
+    }
+    let handle = match MEDIA_SUPERVISOR_HANDLE.lock() {
+        Ok(mut g) => g.take(),
+        Err(e) => e.into_inner().take(),
+    };
+    if let Some(h) = handle {
+        let _ = h.join();
+    }
+}
+
 impl Drop for App {
     fn drop(&mut self) {
+        stop_media_supervisor(&self.shell.media_wake);
         // The crossfade tail owns a Player too; retire it rather than letting
         // App destruction join the decoder on Android's UI thread.
         if let Some((tail, _)) = self.shell.tail.take() {
+            #[cfg(target_os = "android")]
             retire_android_player(tail);
         }
     }
@@ -994,6 +1017,13 @@ impl App {
         }
         app
     }
+    fn mark_save_dirty(&mut self) {
+        self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
+        self.shell.pending_save_rev = self.shell.list_rev;
+        self.shell.save_dirty_at = self.time;
+        self.shell.save_dirty = true;
+    }
+
     fn save(&mut self) {
         if std::env::var_os("WM_PREVIEW").is_some() {
             return;
@@ -1099,9 +1129,19 @@ impl App {
             self.lib.settings["gamepad_lightbar_sync"] = self.shell.gamepad_lightbar_sync.into();
             self.lib.settings["gamepad_haptics"] = self.shell.gamepad_haptics.into();
         }
-        self.lib.save();
-        self.shell.save_dirty = false;
-        self.shell.pending_save_rev = self.shell.list_rev;
+        let flushed_rev = self.shell.list_rev;
+        match self.lib.save() {
+            Ok(()) => {
+                if self.shell.pending_save_rev <= flushed_rev {
+                    self.shell.save_dirty = false;
+                }
+                self.shell.pending_save_rev = flushed_rev;
+            }
+            Err(err) => {
+                eprintln!("[library] save failed: {err}");
+                self.shell.save_dirty = true;
+            }
+        }
     }
     fn empty_song() -> &'static Song {
         static EMPTY: std::sync::OnceLock<Song> = std::sync::OnceLock::new();
@@ -1688,7 +1728,8 @@ impl App {
         #[cfg(windows)]
         let win_tx = self.shell.win_media.as_ref().map(|b| b.clone_sender());
 
-        let _ = std::thread::Builder::new()
+MEDIA_SUPERVISOR_STOP.store(false, std::sync::atomic::Ordering::Release);
+        let spawn_res = std::thread::Builder::new()
             .name("wm-media-supervisor".into())
             .spawn(move || {
                 let mut seen_seq = None;
@@ -1696,6 +1737,9 @@ impl App {
                     None;
                 let mut last_bg_connect_push = Instant::now() - Duration::from_secs(1);
                 loop {
+                    if MEDIA_SUPERVISOR_STOP.load(std::sync::atomic::Ordering::Acquire) {
+                        break;
+                    }
                     let signaled = {
                         let Ok(guard) = wake.0.lock() else { break };
                         let (g, _) = wake.1.wait_timeout_while(
@@ -2397,7 +2441,19 @@ impl App {
                     }
                 }
             });
-    }
+    
+        if let Ok(handle) = spawn_res {
+            if let Ok(mut slot) = MEDIA_SUPERVISOR_HANDLE.lock() {
+                if let Some(prev) = slot.replace(handle) {
+                    MEDIA_SUPERVISOR_STOP.store(true, std::sync::atomic::Ordering::Release);
+                    let _ = prev.join();
+                    MEDIA_SUPERVISOR_STOP.store(false, std::sync::atomic::Ordering::Release);
+                }
+            } else {
+                let _ = handle.join();
+            }
+        }
+}
 
     fn sync_os_media(&mut self, force: bool) {
         if std::env::var_os("WM_PREVIEW").is_some()
@@ -2443,6 +2499,7 @@ impl App {
     fn start(&mut self) {
         #[cfg(target_os = "android")]
         if let Some((tail, _)) = self.shell.tail.take() {
+            #[cfg(target_os = "android")]
             retire_android_player(tail);
         } else {
             self.shell.tail = None;
@@ -2525,6 +2582,7 @@ impl App {
         }
         #[cfg(target_os = "android")]
         if let Some((tail, _)) = self.shell.tail.take() {
+            #[cfg(target_os = "android")]
             retire_android_player(tail);
         } else {
             self.shell.tail = None;
@@ -2644,16 +2702,14 @@ impl App {
         self.has_session = true;
         #[cfg(target_os = "android")]
         if let Some((tail, _)) = self.shell.tail.take() {
+            #[cfg(target_os = "android")]
             retire_android_player(tail);
         } else {
             self.shell.tail = None;
         }
         #[cfg(not(target_os = "android"))]
         { self.shell.tail = None; }
-        self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
-        self.shell.pending_save_rev = self.shell.list_rev;
-        self.shell.save_dirty_at = self.time;
-        self.shell.save_dirty = true;
+        self.mark_save_dirty();
         self.q = self.queue.update(&msg);
         let id = self.q["id"].as_u64().unwrap_or(0) as usize;
         // A playing selection is retired exactly once by start()/the media
@@ -2677,9 +2733,7 @@ impl App {
             self.start();
         } else {
             self.sync_bg_deck();
-            self.shell.pending_save_rev = self.shell.list_rev;
-            self.shell.save_dirty_at = self.time;
-            self.shell.save_dirty = true;
+            self.mark_save_dirty();
             self.sync_os_media(true);
         }
     }
@@ -2800,7 +2854,7 @@ impl App {
             }
         }
         if let Some(&first) = added.first() {
-            self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
+            self.mark_save_dirty();
             self.shell.ready = true;
             self.command(json!({"op":"load","items":added,"id":first}), false);
             self.goto(Now);
@@ -2971,7 +3025,7 @@ impl App {
                     "repeat": repeat,
                     "shuffled": shuffled,
                 }));
-                self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
+                self.mark_save_dirty();
                 if !self.has_player() {
                     self.position = saved_pos;
                 }
@@ -2984,7 +3038,7 @@ impl App {
                     if !dirty {
                         self.q = self.queue.update(&json!({"op": "select", "id": new_id}));
                     }
-                    self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
+                    self.mark_save_dirty();
                     self.shell.graph = None;
                     self.shell.analysis = None;
                     self.change = self.time;
@@ -3046,6 +3100,7 @@ impl App {
         if !self.is_playing() {
             #[cfg(target_os = "android")]
             if let Some((tail, _)) = self.shell.tail.take() {
+                #[cfg(target_os = "android")]
                 retire_android_player(tail);
             } else {
                 self.shell.tail = None;
@@ -3082,8 +3137,11 @@ impl App {
         {
             self.shell.last_autosave_at = self.time;
             self.shell.last_autosave_pos = self.position;
-            self.shell.save_dirty = false;
+            let flush_rev = self.shell.pending_save_rev;
             self.save();
+            if self.shell.pending_save_rev <= flush_rev {
+                self.shell.save_dirty = false;
+            }
         }
         let tail_finished = self.shell.tail.as_ref().is_some_and(|(old, duration)| {
             let tail_ended = old.meter.lock().map(|meter| meter.ended).unwrap_or(false);
@@ -3092,6 +3150,7 @@ impl App {
         if tail_finished {
             #[cfg(target_os = "android")]
             if let Some((tail, _)) = self.shell.tail.take() {
+                #[cfg(target_os = "android")]
                 retire_android_player(tail);
             } else {
                 self.shell.tail = None;
@@ -3629,8 +3688,8 @@ impl App {
         if fav_feel.clicked {
             if let Some(song) = self.lib.songs.get_mut(self.id) {
                 song.favorite = !star;
-                self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
-                self.save();
+                self.mark_save_dirty();
+                // deferred to mark_save_dirty() coalesced flush
             }
         }
         // Sleek borderless Walkman handover switcher centered cleanly between Album & Seek bar
@@ -3869,17 +3928,11 @@ impl App {
                     .send_session_cmd(crate::connect::RemoteCmd::ToggleShuffle);
             } else if let Some(ref mut sq) = self.shell.connect_shared_queue {
                 sq.toggle_shuffle();
-                self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
-                self.shell.pending_save_rev = self.shell.list_rev;
-                self.shell.save_dirty_at = self.time;
-                self.shell.save_dirty = true;
+                self.mark_save_dirty();
                 self.sync_connect_queue_snapshot();
             } else {
                 self.q = self.queue.update(&json!({"op":"shuffle"}));
-                self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
-                self.shell.pending_save_rev = self.shell.list_rev;
-                self.shell.save_dirty_at = self.time;
-                self.shell.save_dirty = true;
+                self.mark_save_dirty();
                 self.sync_bg_deck();
                 self.sync_os_media(true);
             }
@@ -3892,17 +3945,11 @@ impl App {
                     .send_session_cmd(crate::connect::RemoteCmd::CycleRepeat);
             } else if let Some(ref mut sq) = self.shell.connect_shared_queue {
                 sq.cycle_repeat();
-                self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
-                self.shell.pending_save_rev = self.shell.list_rev;
-                self.shell.save_dirty_at = self.time;
-                self.shell.save_dirty = true;
+                self.mark_save_dirty();
                 self.sync_connect_queue_snapshot();
             } else {
                 self.q = self.queue.update(&json!({"op":"repeat"}));
-                self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
-                self.shell.pending_save_rev = self.shell.list_rev;
-                self.shell.save_dirty_at = self.time;
-                self.shell.save_dirty = true;
+                self.mark_save_dirty();
                 self.sync_bg_deck();
                 self.sync_os_media(true);
             }

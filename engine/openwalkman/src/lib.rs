@@ -1,3 +1,4 @@
+pub mod mailbox;
 pub mod audio;
 pub mod dsd;
 pub mod queue;

@@ -4,6 +4,7 @@ mod analysis;
 mod android_audio;
 #[cfg(target_os = "android")]
 mod android_bt;
+mod persistence_sink;
 mod app;
 mod artist_art;
 mod artwork;
