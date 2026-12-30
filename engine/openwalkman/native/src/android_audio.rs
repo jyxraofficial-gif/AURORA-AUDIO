@@ -297,6 +297,8 @@ impl AndroidAudioStream {
     }
 
     pub fn can_reuse_for_rate(&self, requested_rate: u32) -> bool {
-        self.stream.is_some() && self.rate == requested_rate
+        self.stream.is_some()
+            && self.rate == requested_rate
+            && !self.failed.load(std::sync::atomic::Ordering::Acquire)
     }
 }
