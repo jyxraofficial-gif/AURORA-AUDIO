@@ -206,10 +206,7 @@ struct AndroidAudioHost {
     retired_overflow: std::sync::Mutex<Vec<Player>>,
     retirement_overflow_pending: std::sync::atomic::AtomicBool,
     // Ordered transport commands are distinct from the latest-wins play/pause mailbox.
-    sequenced_commands: concurrent_queue::ConcurrentQueue<media_transport::SequencedCommand>,
-    sequenced_command_overflow: std::sync::Mutex<std::collections::VecDeque<media_transport::SequencedCommand>>,
-    sequenced_overflow_pending: std::sync::atomic::AtomicBool,
-    next_command_sequence: std::sync::atomic::AtomicU64,
+    sequenced_commands: media_transport::SequencedMailbox,
     supervisor_started: std::sync::Once,
 }
 
@@ -229,10 +226,7 @@ fn android_audio_host() -> &'static AndroidAudioHost {
             retired_players: concurrent_queue::ConcurrentQueue::bounded(64),
             retired_overflow: std::sync::Mutex::new(Vec::new()),
             retirement_overflow_pending: std::sync::atomic::AtomicBool::new(false),
-            sequenced_commands: concurrent_queue::ConcurrentQueue::bounded(128),
-            sequenced_command_overflow: std::sync::Mutex::new(std::collections::VecDeque::new()),
-            sequenced_overflow_pending: std::sync::atomic::AtomicBool::new(false),
-            next_command_sequence: std::sync::atomic::AtomicU64::new(1),
+            sequenced_commands: media_transport::SequencedMailbox::new(128),
             supervisor_started: std::sync::Once::new(),
         }
     })
@@ -324,18 +318,7 @@ mod android_retirement_tests {
 fn enqueue_android_sequenced_command(host: &AndroidAudioHost, command: media_transport::BgCmd) {
     let generation = host.bg_deck.lock().map(|deck| deck.active_gen).unwrap_or(u64::MAX);
     if generation == u64::MAX { return; }
-    let sequenced = media_transport::SequencedCommand {
-        sequence: host.next_command_sequence.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
-        deck_generation: generation,
-        command,
-    };
-    if let Err(error) = host.sequenced_commands.push(sequenced) {
-        host.sequenced_command_overflow
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .push_back(error.into_inner());
-        host.sequenced_overflow_pending.store(true, std::sync::atomic::Ordering::Release);
-    }
+    host.sequenced_commands.push(generation, command);
     host.media_wake.notify();
 }
 
@@ -1680,6 +1663,72 @@ mod media_transport {
         pub command: BgCmd,
     }
 
+    // Serializes sequence allocation with publication and consumer draining. Atomic
+    // sequence numbers alone are insufficient: producer A can reserve N, stall, and
+    // producer B can publish N+1 before N is visible to the consumer.
+    #[cfg(target_os = "android")]
+    pub(super) struct SequencedMailbox {
+        publication_gate: std::sync::Mutex<()>,
+        next_sequence: std::sync::atomic::AtomicU64,
+        queue: concurrent_queue::ConcurrentQueue<SequencedCommand>,
+        overflow: std::sync::Mutex<std::collections::VecDeque<SequencedCommand>>,
+        overflow_pending: std::sync::atomic::AtomicBool,
+    }
+
+    #[cfg(target_os = "android")]
+    impl SequencedMailbox {
+        pub(super) fn new(capacity: usize) -> Self {
+            Self {
+                publication_gate: std::sync::Mutex::new(()),
+                next_sequence: std::sync::atomic::AtomicU64::new(1),
+                queue: concurrent_queue::ConcurrentQueue::bounded(capacity),
+                overflow: std::sync::Mutex::new(std::collections::VecDeque::new()),
+                overflow_pending: std::sync::atomic::AtomicBool::new(false),
+            }
+        }
+
+        pub(super) fn push(&self, deck_generation: u64, command: BgCmd) -> u64 {
+            // The gate makes sequence assignment and publication one indivisible
+            // producer operation relative to every other producer and the consumer.
+            let _publication = self.publication_gate
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let sequence = self.next_sequence.fetch_add(
+                1,
+                std::sync::atomic::Ordering::Relaxed,
+            );
+            let item = SequencedCommand { sequence, deck_generation, command };
+            if let Err(error) = self.queue.push(item) {
+                self.overflow
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .push_back(error.into_inner());
+                self.overflow_pending.store(true, std::sync::atomic::Ordering::Release);
+            }
+            sequence
+        }
+
+        pub(super) fn drain(&self) -> Vec<SequencedCommand> {
+            // A consumer cannot observe N+1 until N's producer has completed
+            // publication and released the same gate.
+            let _publication = self.publication_gate
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut commands = Vec::new();
+            while let Ok(command) = self.queue.pop() {
+                commands.push(command);
+            }
+            if self.overflow_pending.swap(false, std::sync::atomic::Ordering::AcqRel) {
+                let mut overflow = self.overflow
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                commands.extend(overflow.drain(..));
+            }
+            commands.sort_by_key(|command| command.sequence);
+            commands
+        }
+    }
+
     pub(super) fn is_current(command: &SequencedCommand, active_generation: u64) -> bool {
         command.deck_generation == active_generation
     }
@@ -1834,6 +1883,40 @@ mod media_transport {
             assert!(matches!(super::from_android("seek:1234"), Some(super::BgCmd::SeekMs(1234))));
         }
 
+        #[cfg(target_os = "android")]
+        #[test]
+        fn sequenced_mailbox_serializes_concurrent_producers_and_overflow() {
+            use super::SequencedMailbox;
+            use std::sync::Arc;
+
+            let mailbox = Arc::new(SequencedMailbox::new(1));
+            let mut workers = Vec::new();
+            for producer in 0..4 {
+                let mailbox = mailbox.clone();
+                workers.push(std::thread::spawn(move || {
+                    for item in 0..64 {
+                        let command = if (producer + item) % 2 == 0 {
+                            Next
+                        } else {
+                            SeekMs((producer * 64 + item) as i64)
+                        };
+                        mailbox.push(9, command);
+                    }
+                }));
+            }
+            for worker in workers {
+                worker.join().unwrap();
+            }
+
+            let commands = mailbox.drain();
+            assert_eq!(commands.len(), 256, "bounded queue overflow must retain every command");
+            for (index, command) in commands.iter().enumerate() {
+                assert_eq!(command.sequence, index as u64 + 1, "consumer order must be strict");
+                assert_eq!(command.deck_generation, 9);
+            }
+            assert!(mailbox.drain().is_empty(), "drain must consume each command once");
+        }
+
         #[test]
         fn sequenced_commands_preserve_order_and_reject_stale_deck_generation() {
             let commands = [
@@ -1965,17 +2048,7 @@ impl App {
                     #[cfg(target_os = "android")]
                     {
                         let host = android_audio_host();
-                        let mut commands = Vec::new();
-                        while let Ok(command) = host.sequenced_commands.pop() {
-                            commands.push(command);
-                        }
-                        if host.sequenced_overflow_pending.swap(false, std::sync::atomic::Ordering::AcqRel) {
-                            let mut overflow = host.sequenced_command_overflow
-                                .lock()
-                                .unwrap_or_else(|poisoned| poisoned.into_inner());
-                            commands.extend(overflow.drain(..));
-                        }
-                        commands.sort_by_key(|command| command.sequence);
+                        let commands = host.sequenced_commands.drain();
                         let active_generation = deck.lock().map(|state| state.active_gen).unwrap_or(u64::MAX);
                         for command in commands {
                             if media_transport::is_current(&command, active_generation) {
