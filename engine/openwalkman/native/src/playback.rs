@@ -1110,7 +1110,7 @@ impl NativeDsdOut {
     /// Probes the highest real-time Native 1-bit DSD rate supported by an attached DSD DAC
     /// for PCM -> Native DSD Remastering (`DSD256 -> DSD128 -> DSD64` on Windows, `DSD128 -> DSD64` on Android).
     fn try_open_remaster(opts: &Options) -> Option<(Self, crate::dsd_mod::DsdRate)> {
-        use crate::dsd_mod::DsdRate;
+        
         let unity = opts
             .volume
             .as_ref()
@@ -1218,9 +1218,9 @@ impl NativeDsdOut {
         }
     }
 
-    fn send_silence_ms(&self, dsd_rate: u32, dop_rate: u32, ms: u32, marker_toggle: &mut bool) -> Result<u64, String> {
+    fn send_silence_ms(&self, dsd_rate: u32, dop_rate: u32, ms: u32, _marker_toggle: &mut bool) -> Result<u64, String> {
         let _ = dsd_rate;
-        let pre_frames = ((dop_rate as u64 * ms as u64) / 1000).max(1) as usize;
+        let _pre_frames = ((dop_rate as u64 * ms as u64) / 1000).max(1) as usize;
         match self {
             #[cfg(windows)]
             Self::WasapiDop { out: w, channels, .. } => {
@@ -1343,7 +1343,7 @@ fn run_native_dsd(
     if let Ok(mut m) = meter.lock() {
         m.path = out.route_label(h);
     }
-    let mut marker_toggle = false;
+    let _marker_toggle = false;
     let mut sent_units = 0u64; // DoP frames or ASIO DSD sample bits
     #[allow(unused_mut)]
     let mut unit_rate = h.dop_pcm_rate() as f64;
@@ -1355,7 +1355,7 @@ fn run_native_dsd(
     }
 
     // Pop-free 20 ms DSD 0x69 silence preamble so DAC relays lock silently
-    let pre_frames = (h.dop_pcm_rate() / 50) as usize;
+    let _pre_frames = (h.dop_pcm_rate() / 50) as usize;
     match &out {
         #[cfg(windows)]
         NativeDsdOut::WasapiDop { out: w, channels, .. } => {
@@ -1397,7 +1397,7 @@ fn run_native_dsd(
     if start_paused {
         out.pause();
     }
-    let mut raw_buf: Vec<u8> = Vec::new();
+    let _raw_buf: Vec<u8> = Vec::new();
     #[cfg(windows)]
     let mut left_planar = vec![0u8; 8192];
     #[cfg(windows)]
@@ -1713,7 +1713,7 @@ fn run_native_dsd_remaster(
     let mut mod_sent_frames = 0u64;
     let mut left_dsd = Vec::<u8>::with_capacity(65_536);
     let mut right_dsd = Vec::<u8>::with_capacity(65_536);
-    let mut raw_buf = Vec::<u8>::with_capacity(65_536);
+    let _raw_buf = Vec::<u8>::with_capacity(65_536);
     let mut last_rev = live_dsp.rev();
 
     while !stop.load(Ordering::Acquire) {

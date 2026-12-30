@@ -295,15 +295,15 @@ impl App {
         ));
         sc.clicked &= c.inside(0., top, 360., h);
         let b = &sc;
-        let mut name = if self.shell.endpoint.is_empty()
+        let name = if self.shell.endpoint.is_empty()
             || self.shell.endpoint.eq_ignore_ascii_case("default")
         {
             self.active_output_label()
         } else {
             self.shell.endpoint.clone()
         };
-        let mut battery = String::new();
-        let mut effect: Option<(&'static str, u8)> = None;
+        let battery = String::new();
+        let effect: Option<(&'static str, u8)> = None;
         #[cfg(any(windows, target_os = "android"))]
         let report = self.shell.headset.clone();
         #[cfg(any(windows, target_os = "android"))]
