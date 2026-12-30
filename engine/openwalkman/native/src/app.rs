@@ -1300,6 +1300,13 @@ impl App {
     }
     fn set_player(&mut self, p: Player) {
         let old = self.player.lock().ok().and_then(|mut g| g.replace(p));
+        #[cfg(target_os = "android")]
+        if let Some(old_player) = old {
+            let _ = std::thread::Builder::new()
+                .name("wm-player-drop".into())
+                .spawn(move || drop(old_player));
+            return;
+        }
         drop(old);
     }
     fn take_player(&mut self) -> Option<Player> {
