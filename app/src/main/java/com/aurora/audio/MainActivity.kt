@@ -79,6 +79,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.PrintWriter
+import java.io.StringWriter
 
 data class Song(
     val title: String,
@@ -193,6 +195,29 @@ private object CrashDiagnostics {
     private const val ACTIVITY_IN_PROGRESS = "activity_launch_in_progress"
     private const val REPORT = "last_crash_report"
     private const val RECOVERY_PENDING = "crash_recovery_pending"
+    private const val UNCAUGHT_EXCEPTION = "last_uncaught_exception"
+    private var handlerInstalled = false
+
+    @Synchronized
+    fun installUncaughtExceptionHandler(context: Context) {
+        if (handlerInstalled) return
+        val prefs = context.applicationContext.getSharedPreferences("aurora_audio", Context.MODE_PRIVATE)
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            val stack = StringWriter().also { writer ->
+                error.printStackTrace(PrintWriter(writer))
+            }.toString().takeLast(48 * 1024)
+            // commit() is intentional: the process is about to terminate and apply() may never flush.
+            runCatching { prefs.edit().putString(UNCAUGHT_EXCEPTION, stack).commit() }
+            if (previous != null) {
+                previous.uncaughtException(thread, error)
+            } else {
+                android.os.Process.killProcess(android.os.Process.myPid())
+                kotlin.system.exitProcess(10)
+            }
+        }
+        handlerInstalled = true
+    }
 
     fun inspectPreviousExit(context: Context): String? {
         val prefs = context.getSharedPreferences("aurora_audio", Context.MODE_PRIVATE)
@@ -206,16 +231,30 @@ private object CrashDiagnostics {
                 buildExitCrashReport(exit, previousStart)
             }.getOrNull()
         } else null
-        val crashed = exitReport != null ||
+        val savedStack = prefs.getString(UNCAUGHT_EXCEPTION, null)?.takeIf { it.isNotBlank() }
+        val crashed = exitReport != null || savedStack != null ||
             (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && previousLaunchUnclean)
-        val report = exitReport ?: if (crashed) {
-            "Velora detected an unclean previous launch. Detailed ApplicationExitInfo is unavailable on this Android version. Automatic queue restore was disabled."
+        val report = if (crashed) buildString {
+            appendLine(exitReport ?: "Velora detected an unclean previous launch. Detailed ApplicationExitInfo is unavailable.")
+            if (savedStack != null) {
+                appendLine()
+                appendLine("Saved uncaught exception stack trace:")
+                appendLine(savedStack)
+            }
+            if (savedStack == null && exitReport == null) {
+                appendLine("No uncaught exception stack trace was captured.")
+            }
+            appendLine("Automatic queue restore was disabled.")
         } else null
         val edit = prefs.edit()
             .putLong(LAST_ACTIVITY_START, System.currentTimeMillis())
             .putBoolean(ACTIVITY_IN_PROGRESS, true)
-        if (report != null) edit.putString(REPORT, report).putBoolean(RECOVERY_PENDING, true)
-            .remove("playback_queue_snapshot_v1")
+        if (report != null) {
+            edit.putString(REPORT, report)
+                .putBoolean(RECOVERY_PENDING, true)
+                .remove(UNCAUGHT_EXCEPTION)
+                .remove("playback_queue_snapshot_v1")
+        }
         edit.apply()
         return report ?: prefs.getString(REPORT, null)
     }
@@ -241,6 +280,20 @@ private object CrashDiagnostics {
             appendLine("PSS: ${exit.pss} KB")
             appendLine("RSS: ${exit.rss} KB")
             appendLine("Process: ${exit.processName}")
+            val trace = runCatching {
+                exit.traceInputStream?.use { input ->
+                    val bytes = ByteArray(48 * 1024)
+                    val count = input.read(bytes)
+                    if (count > 0) String(bytes, 0, count, Charsets.UTF_8) else null
+                }
+            }.getOrNull()
+            if (!trace.isNullOrBlank()) {
+                appendLine()
+                appendLine("ApplicationExitInfo trace (ANR/native, when provided):")
+                appendLine(trace.take(48 * 1024))
+            } else {
+                appendLine("ApplicationExitInfo trace: unavailable")
+            }
         }
     }
 }
@@ -275,6 +328,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashDiagnostics.installUncaughtExceptionHandler(applicationContext)
         walkmanSounds = WalkmanUiSoundEngine(this)
         val crashReport = CrashDiagnostics.inspectPreviousExit(this)
         getSharedPreferences("aurora_audio", MODE_PRIVATE)
