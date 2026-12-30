@@ -1,6 +1,7 @@
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, TryLockError};
+#[cfg(debug_assertions)]
 use std::time::Instant;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -173,6 +174,7 @@ pub struct QueueSupervisor<S: PersistenceSink> {
     published_track_index: AtomicU64,
     published_applied_revision: AtomicU64,
     poison_recoveries: AtomicU64,
+    contended_locks: AtomicU64,
 }
 
 impl<S: PersistenceSink> QueueSupervisor<S> {
@@ -188,6 +190,7 @@ impl<S: PersistenceSink> QueueSupervisor<S> {
             published_track_index: AtomicU64::new(0),
             published_applied_revision: AtomicU64::new(0),
             poison_recoveries: AtomicU64::new(0),
+            contended_locks: AtomicU64::new(0),
         }
     }
 
@@ -215,8 +218,7 @@ impl<S: PersistenceSink> QueueSupervisor<S> {
                 guard.mailbox.enqueue(command)
             }
             Err(TryLockError::WouldBlock) => {
-                let mut guard = self.lock_state();
-                guard.mailbox.metrics.contended += 1;
+                self.contended_locks.fetch_add(1, Ordering::Relaxed);
                 EnqueueOutcome::Contended
             }
         }
@@ -292,6 +294,9 @@ impl<S: PersistenceSink> QueueSupervisor<S> {
         let guard = self.lock_state();
         let mut metrics = guard.mailbox.metrics();
         metrics.lock_poison_recoveries = self.poison_recoveries.load(Ordering::Acquire);
+        metrics.contended = metrics
+            .contended
+            .saturating_add(self.contended_locks.load(Ordering::Acquire));
         metrics
     }
 
