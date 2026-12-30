@@ -127,7 +127,10 @@ fn java_process<T>(
     let vm = unsafe { JavaVM::from_raw(p.vm_ptr as *mut jni::sys::JavaVM) }
         .map_err(|e| e.to_string())?;
     let mut env = vm.attach_current_thread().map_err(|e| e.to_string())?;
-    let cls = JClass::from(p.wm_activity_cls.as_obj().clone());
+    let cls_obj = env
+        .new_local_ref(p.wm_activity_cls.as_obj())
+        .map_err(|e| e.to_string())?;
+    let cls = JClass::from(cls_obj);
     let result =
         env.with_local_frame::<_, _, jni::errors::Error>(96, |env| op(env, p.app_ctx.as_obj(), &cls));
     if result.is_err() {
