@@ -123,6 +123,12 @@ public class WmActivity extends NativeActivity {
     private static native void nativeWakeMediaController();
     private static native void nativeStopAmbience();
     private static native void nativeOnResume();
+    public static native int nativePollActivityEvents();
+
+    /** Non-blocking event snapshot for Kotlin/UI polling. Bits: wake=1, resumed=2, stopped=4, foreground=8. */
+    public static int pollNativeActivityEvents() {
+        return nativePollActivityEvents();
+    }
 
     public static boolean canStartAmbience(android.content.Context context) {
         android.media.AudioManager audio = context.getSystemService(android.media.AudioManager.class);

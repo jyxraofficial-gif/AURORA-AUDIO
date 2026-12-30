@@ -9,7 +9,7 @@ use std::{
     ffi::c_void,
     io::{self, Read, Write},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU8, Ordering},
         Mutex, OnceLock,
     },
     time::{Duration, Instant},
@@ -24,6 +24,12 @@ struct ProcessJni {
 static PROCESS_JNI: OnceLock<ProcessJni> = OnceLock::new();
 static NATIVES_REGISTERED: AtomicBool = AtomicBool::new(false);
 static ACTIVITY_FOREGROUND: AtomicBool = AtomicBool::new(false);
+// Fixed-size JNI-to-Kotlin event mailbox. Producers only OR bits; polling consumes them.
+static ACTIVITY_EVENTS: AtomicU8 = AtomicU8::new(0);
+const EVENT_MEDIA_WAKE: u8 = 0x01;
+const EVENT_RESUMED: u8 = 0x02;
+const EVENT_STOPPED: u8 = 0x04;
+const EVENT_FOREGROUND: u8 = 0x08;
 
 pub fn init_process_jni(app: &winit::platform::android::activity::AndroidApp) {
     if PROCESS_JNI.get().is_some() {
@@ -69,6 +75,11 @@ pub fn init_process_jni(app: &winit::platform::android::activity::AndroidApp) {
                 name: JNIString::from("nativeOnResume"),
                 sig: JNIString::from("()V"),
                 fn_ptr: Java_app_wm_nativeplayer_WmActivity_nativeOnResume as *mut c_void,
+            },
+            NativeMethod {
+                name: JNIString::from("nativePollActivityEvents"),
+                sig: JNIString::from("()I"),
+                fn_ptr: Java_app_wm_nativeplayer_WmActivity_nativePollActivityEvents as *mut c_void,
             },
         ];
         if e.register_native_methods(&cls, &methods).is_ok() {
@@ -893,14 +904,21 @@ pub extern "system" fn Java_app_wm_nativeplayer_WmActivity_nativeWakeMediaContro
     _env: jni::JNIEnv,
     _class: jni::objects::JClass,
 ) {
-    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        if let Some(w) = MEDIA_WAKE.get() {
-            if let Ok(mut seq) = w.0.lock() {
-                *seq = seq.wrapping_add(1);
-                w.1.notify_all();
-            }
-        }
-    }));
+    ACTIVITY_EVENTS.fetch_or(EVENT_MEDIA_WAKE, Ordering::Release);
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_wm_nativeplayer_WmActivity_nativePollActivityEvents(
+    _env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+) -> i32 {
+    let events = ACTIVITY_EVENTS.swap(0, Ordering::AcqRel);
+    let foreground = if ACTIVITY_FOREGROUND.load(Ordering::Acquire) {
+        EVENT_FOREGROUND
+    } else {
+        0
+    };
+    i32::from(events | foreground)
 }
 
 fn epoch_ms() -> u64 {
@@ -942,10 +960,8 @@ pub extern "system" fn Java_app_wm_nativeplayer_WmActivity_nativeOnResume(
     _env: jni::JNIEnv,
     _class: jni::objects::JClass,
 ) {
-    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        ACTIVITY_FOREGROUND.store(true, Ordering::Release);
-        crate::sfx::foreground(true);
-    }));
+    ACTIVITY_FOREGROUND.store(true, Ordering::Release);
+    ACTIVITY_EVENTS.fetch_or(EVENT_RESUMED, Ordering::Release);
 }
 
 #[no_mangle]
@@ -953,12 +969,8 @@ pub extern "system" fn Java_app_wm_nativeplayer_WmActivity_nativeStopAmbience(
     _env: jni::JNIEnv,
     _class: jni::objects::JClass,
 ) {
-    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        ACTIVITY_FOREGROUND.store(false, Ordering::Release);
-        crate::sfx::foreground(false);
-        crate::ambience::stop_burst();
-        crate::ambience::interrupt_fast();
-    }));
+    ACTIVITY_FOREGROUND.store(false, Ordering::Release);
+    ACTIVITY_EVENTS.fetch_or(EVENT_STOPPED, Ordering::Release);
 }
 
 pub fn can_start_ambience() -> bool {
