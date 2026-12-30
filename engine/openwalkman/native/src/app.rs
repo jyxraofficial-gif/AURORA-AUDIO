@@ -1751,7 +1751,7 @@ mod media_transport {
     ) -> bool {
         let old_active_id = deck.live_id.or_else(|| deck.current_id());
         let new_active_id = order.get(index).copied();
-        if deck.order != order || deck.original != original || old_active_id != new_active_id {
+        if deck.order != order || deck.original != original || deck.index != index || old_active_id != new_active_id {
             return true;
         }
         let old_track = old_active_id.and_then(|id| deck.tracks.get(&id));
@@ -1987,6 +1987,21 @@ mod media_transport {
             let latest = resolve(&mut d, false, 88.0, &[StartCurrent, StopCurrent, StartCurrent]);
             assert!(latest.playing && latest.reposition);
             assert_eq!(latest.seconds, 17.25);
+        }
+
+        #[test]
+        fn ui_deck_replacement_invalidates_commands_from_previous_selection() {
+            use super::ui_deck_identity_changed;
+            let mut d = deck();
+            let original = d.original.clone();
+            let tracks = d.tracks.clone();
+            assert!(!ui_deck_identity_changed(&d, &d.order, &original, 0, &tracks, None));
+            assert!(ui_deck_identity_changed(&d, &d.order, &original, 1, &tracks, None));
+            let mut changed_order = d.order.clone();
+            changed_order.reverse();
+            assert!(ui_deck_identity_changed(&d, &changed_order, &original, 0, &tracks, None));
+            d.bump_generation();
+            assert_eq!(d.active_gen, 2);
         }
 
         #[test]
