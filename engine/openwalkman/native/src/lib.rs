@@ -120,7 +120,7 @@ pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeOpen
                 if let Err(error) = result {
                     // Preserve the distinction between clean EOF (Ok + empty) and a real
                     // decoder failure. The JNI player reports the latter as an error state.
-                    eprintln!("Velora decoder failure: {error}");
+                    let _ = error; // Error is not normal EOF; keep playback stopped rather than retrying.
                     ended_thread.store(true, Ordering::Release);
                     continue;
                 }
