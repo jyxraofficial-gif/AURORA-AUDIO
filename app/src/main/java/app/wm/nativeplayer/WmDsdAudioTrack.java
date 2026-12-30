@@ -60,7 +60,6 @@ public class WmDsdAudioTrack {
             List<AudioMixerAttributes> supported = am.getSupportedMixerAttributes(usb);
             AudioMixerAttributes chosen = null;
             int containerBytes = 0;
-            int encoding = AudioFormat.ENCODING_INVALID;
 
             // Prefer 32-bit container (24-in-32) or 24-bit packed bit-perfect at exact DoP rate
             for (AudioMixerAttributes attr : supported) {
@@ -75,18 +74,22 @@ public class WmDsdAudioTrack {
                 if (enc == AudioFormat.ENCODING_PCM_24BIT_PACKED) {
                     chosen = attr;
                     containerBytes = 3;
-                    encoding = enc;
                     break;
                 } else if (enc == AudioFormat.ENCODING_PCM_32BIT && chosen == null) {
                     chosen = attr;
                     containerBytes = 4;
-                    encoding = enc;
                 }
             }
 
             if (chosen == null || containerBytes == 0) {
                 return 0;
             }
+
+            // Derive the encoding from the two explicitly supported container formats.
+            // This keeps the value statically constrained to Android's valid encoding constants.
+            final int encoding = containerBytes == 3
+                ? AudioFormat.ENCODING_PCM_24BIT_PACKED
+                : AudioFormat.ENCODING_PCM_32BIT;
 
             AudioAttributes attrs = new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
