@@ -1172,7 +1172,7 @@ impl NativeDsdOut {
         }
         #[cfg(target_os = "android")]
         {
-            for rate in [DsdRate::Dsd128, DsdRate::Dsd64] {
+            for rate in [crate::dsd_mod::DsdRate::Dsd128, crate::dsd_mod::DsdRate::Dsd64] {
                 let container = crate::android_bt::open_bitperfect_dop(rate.dop_rate_44k(), 2);
                 if container == 3 || container == 4 {
                     return Some((
@@ -1218,9 +1218,9 @@ impl NativeDsdOut {
         }
     }
 
-    fn send_silence_ms(&self, dsd_rate: u32, dop_rate: u32, ms: u32, _marker_toggle: &mut bool) -> Result<u64, String> {
-        let _ = dsd_rate;
-        let _pre_frames = ((dop_rate as u64 * ms as u64) / 1000).max(1) as usize;
+    #[cfg_attr(not(any(windows, target_os = "android")), allow(unused_variables))]
+    fn send_silence_ms(&self, _dsd_rate: u32, dop_rate: u32, ms: u32, marker_toggle: &mut bool) -> Result<u64, String> {
+        let pre_frames = ((dop_rate as u64 * ms as u64) / 1000).max(1) as usize;
         match self {
             #[cfg(windows)]
             Self::WasapiDop { out: w, channels, .. } => {
@@ -1344,7 +1344,8 @@ fn run_native_dsd(
     if let Ok(mut m) = meter.lock() {
         m.path = out.route_label(h);
     }
-    let _marker_toggle = false;
+    #[cfg_attr(not(any(windows, target_os = "android")), allow(unused_mut, unused_variables))]
+    let mut marker_toggle = false;
     let mut sent_units = 0u64; // DoP frames or ASIO DSD sample bits
     #[allow(unused_mut)]
     let mut unit_rate = h.dop_pcm_rate() as f64;
@@ -1356,7 +1357,8 @@ fn run_native_dsd(
     }
 
     // Pop-free 20 ms DSD 0x69 silence preamble so DAC relays lock silently
-    let _pre_frames = (h.dop_pcm_rate() / 50) as usize;
+    #[cfg_attr(not(any(windows, target_os = "android")), allow(unused_variables))]
+    let pre_frames = (h.dop_pcm_rate() / 50) as usize;
     match &out {
         #[cfg(windows)]
         NativeDsdOut::WasapiDop { out: w, channels, .. } => {
@@ -1398,7 +1400,8 @@ fn run_native_dsd(
     if start_paused {
         out.pause();
     }
-    let _raw_buf: Vec<u8> = Vec::new();
+    #[cfg_attr(not(any(windows, target_os = "android")), allow(unused_mut, unused_variables))]
+    let mut raw_buf: Vec<u8> = Vec::new();
     #[cfg(windows)]
     let mut left_planar = vec![0u8; 8192];
     #[cfg(windows)]
@@ -1715,7 +1718,8 @@ fn run_native_dsd_remaster(
     let mut mod_sent_frames = 0u64;
     let mut left_dsd = Vec::<u8>::with_capacity(65_536);
     let mut right_dsd = Vec::<u8>::with_capacity(65_536);
-    let _raw_buf = Vec::<u8>::with_capacity(65_536);
+    #[cfg_attr(not(any(windows, target_os = "android")), allow(unused_mut, unused_variables))]
+    let mut raw_buf = Vec::<u8>::with_capacity(65_536);
     let mut last_rev = live_dsp.rev();
 
     while !stop.load(Ordering::Acquire) {
