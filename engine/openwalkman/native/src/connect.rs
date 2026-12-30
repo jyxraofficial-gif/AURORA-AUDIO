@@ -1758,7 +1758,7 @@ pub struct ConnectConfig {
     pub remote_cover_path: PathBuf,
     pub tcp_port: u16,
     pub enable_udp_discovery: bool,
-    pub media_wake: Option<Arc<(Mutex<u64>, Condvar)>>,
+    pub media_wake: Option<Arc<crate::app::SupervisorWake>>,
 }
 
 /// Live snapshot of an active remote Walkman session shared safely with `wm-media-supervisor`
@@ -1906,10 +1906,7 @@ impl SharedHost {
 
     fn wake_media(&self) {
         if let Some(ref mw) = self.media_wake {
-            if let Ok(mut seq) = mw.0.lock() {
-                *seq = seq.wrapping_add(1);
-                mw.1.notify_all();
-            }
+            mw.notify();
         }
     }
 
