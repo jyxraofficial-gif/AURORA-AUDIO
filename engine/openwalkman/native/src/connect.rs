@@ -1758,7 +1758,7 @@ pub struct ConnectConfig {
     pub remote_cover_path: PathBuf,
     pub tcp_port: u16,
     pub enable_udp_discovery: bool,
-    pub media_wake: Option<Arc<crate::app::SupervisorWake>>,
+    pub(crate) media_wake: Option<Arc<crate::app::SupervisorWake>>,
 }
 
 /// Live snapshot of an active remote Walkman session shared safely with `wm-media-supervisor`
