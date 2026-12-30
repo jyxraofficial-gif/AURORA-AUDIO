@@ -435,24 +435,25 @@ fn encode_last_played(
     })
 }
 
-static MEDIA_SUPERVISOR_STOP: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-static MEDIA_SUPERVISOR_HANDLE: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> =
-    std::sync::Mutex::new(None);
+static MEDIA_SUPERVISOR_HANDLE: std::sync::Mutex<
+    Option<(std::sync::Arc<std::sync::atomic::AtomicBool>, std::thread::JoinHandle<()>)>,
+> = std::sync::Mutex::new(None);
 
 fn stop_media_supervisor(wake: &std::sync::Arc<(std::sync::Mutex<u64>, std::sync::Condvar)>) {
-    MEDIA_SUPERVISOR_STOP.store(true, std::sync::atomic::Ordering::Release);
+    let entry = match MEDIA_SUPERVISOR_HANDLE.lock() {
+        Ok(mut g) => g.take(),
+        Err(e) => e.into_inner().take(),
+    };
+    if let Some((stop, _)) = entry.as_ref() {
+        stop.store(true, std::sync::atomic::Ordering::Release);
+    }
     if let Ok(mut seq) = wake.0.lock() {
         *seq = seq.wrapping_add(1);
         wake.1.notify_all();
     } else {
         wake.1.notify_all();
     }
-    let handle = match MEDIA_SUPERVISOR_HANDLE.lock() {
-        Ok(mut g) => g.take(),
-        Err(e) => e.into_inner().take(),
-    };
-    if let Some(h) = handle {
+    if let Some((_, h)) = entry {
         let _ = h.join();
     }
 }
@@ -1730,7 +1731,8 @@ impl App {
         #[cfg(windows)]
         let win_tx = self.shell.win_media.as_ref().map(|b| b.clone_sender());
 
-MEDIA_SUPERVISOR_STOP.store(false, std::sync::atomic::Ordering::Release);
+        let supervisor_stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let thread_stop = supervisor_stop.clone();
         let spawn_res = std::thread::Builder::new()
             .name("wm-media-supervisor".into())
             .spawn(move || {
@@ -1739,7 +1741,7 @@ MEDIA_SUPERVISOR_STOP.store(false, std::sync::atomic::Ordering::Release);
                     None;
                 let mut last_bg_connect_push = Instant::now() - Duration::from_secs(1);
                 loop {
-                    if MEDIA_SUPERVISOR_STOP.load(std::sync::atomic::Ordering::Acquire) {
+                    if thread_stop.load(std::sync::atomic::Ordering::Acquire) {
                         break;
                     }
                     let signaled = {
@@ -2445,16 +2447,23 @@ MEDIA_SUPERVISOR_STOP.store(false, std::sync::atomic::Ordering::Release);
             });
     
         if let Ok(handle) = spawn_res {
-            if let Ok(mut slot) = MEDIA_SUPERVISOR_HANDLE.lock() {
-                if let Some(prev) = slot.replace(handle) {
-                    MEDIA_SUPERVISOR_STOP.store(true, std::sync::atomic::Ordering::Release);
-                    let _ = prev.join();
-                    if !MEDIA_SUPERVISOR_STOP.load(std::sync::atomic::Ordering::Acquire) {
-                        MEDIA_SUPERVISOR_STOP.store(false, std::sync::atomic::Ordering::Release);
-                    }
+            let prev = match MEDIA_SUPERVISOR_HANDLE.lock() {
+                Ok(mut slot) => slot.replace((supervisor_stop, handle)),
+                Err(_e) => {
+                    let _ = handle.join();
+                    None
                 }
-            } else {
-                let _ = handle.join();
+            };
+            if let Some((prev_stop, prev_handle)) = prev {
+                prev_stop.store(true, std::sync::atomic::Ordering::Release);
+                let prev_wake = self.shell.media_wake.clone();
+                if let Ok(mut seq) = prev_wake.0.lock() {
+                    *seq = seq.wrapping_add(1);
+                    prev_wake.1.notify_all();
+                } else {
+                    prev_wake.1.notify_all();
+                }
+                let _ = prev_handle.join();
             }
         }
 }
