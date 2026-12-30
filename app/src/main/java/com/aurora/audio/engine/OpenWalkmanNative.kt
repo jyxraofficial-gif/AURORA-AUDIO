@@ -19,6 +19,7 @@ class OpenWalkmanNative private constructor(private var handle: Long) : Closeabl
     fun seekTo(positionMs: Long) = checkOpen { nativeSeek(handle, positionMs.coerceAtLeast(0L)) }
     fun positionMs(): Long { check(isOpen); return nativePositionMs(handle) }
     fun isEnded(): Boolean { check(isOpen); return nativeIsEnded(handle) }
+    fun decodeError(): String? { check(isOpen); return nativeDecodeError(handle) }
     fun setGain(multiplier: Float) = checkOpen {
         nativeSetGain(handle, if (multiplier.isFinite()) multiplier.coerceIn(0f, 16f) else 1f)
     }
@@ -86,6 +87,7 @@ class OpenWalkmanNative private constructor(private var handle: Long) : Closeabl
         @JvmStatic private external fun nativeClose(handle: Long): Int
         @JvmStatic private external fun nativePositionMs(handle: Long): Long
         @JvmStatic private external fun nativeIsEnded(handle: Long): Boolean
+        @JvmStatic private external fun nativeDecodeError(handle: Long): String?
         @JvmStatic private external fun nativeSetGain(handle: Long, gain: Float): Int
         @JvmStatic private external fun nativeSetDspConfig(handle: Long, enabled: Boolean, graphic: Boolean, parametric: Boolean, limiter: Boolean, preamp: Float, output: Float, lowShelf: Float, highShelf: Float, phaseEnabled: Boolean, phaseType: Int, vinylEnabled: Boolean, vinylMode: Int, bands: FloatArray, peq: FloatArray): Int
         @JvmStatic private external fun nativeMetadataJson(handle: Long): String
