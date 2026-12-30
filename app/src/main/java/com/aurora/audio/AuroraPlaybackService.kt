@@ -288,9 +288,9 @@ class AuroraPlaybackService : MediaSessionService() {
             it == Player.REPEAT_MODE_OFF || it == Player.REPEAT_MODE_ONE || it == Player.REPEAT_MODE_ALL
         } ?: Player.REPEAT_MODE_OFF
         activePlayer.prepare()
-        // Restore the last requested playback state. A paused/stopped snapshot stays paused;
-        // an interrupted active session resumes once its restored item is prepared.
-        activePlayer.playWhenReady = snapshot.wasPlaying
+        // Service recreation must never unexpectedly restart audio. Restore queue,
+        // selection and position only; the user explicitly resumes from the player.
+        activePlayer.playWhenReady = false
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
