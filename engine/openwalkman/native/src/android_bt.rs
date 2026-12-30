@@ -896,14 +896,6 @@ pub fn pretty_path(path: &std::path::Path) -> String {
 }
 
 static LAST_UI_FRAME_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static MEDIA_WAKE: std::sync::OnceLock<
-    std::sync::Arc<(std::sync::Mutex<u64>, std::sync::Condvar)>,
-> = std::sync::OnceLock::new();
-
-pub fn register_media_wake(wake: std::sync::Arc<(std::sync::Mutex<u64>, std::sync::Condvar)>) {
-    let _ = MEDIA_WAKE.set(wake);
-}
-
 #[no_mangle]
 pub extern "system" fn Java_app_wm_nativeplayer_WmActivity_nativeWakeMediaController(
     _env: jni::JNIEnv,
@@ -942,9 +934,7 @@ pub extern "system" fn Java_app_wm_nativeplayer_WmActivity_nativeConsumeActivity
         }
     }
     if events & EVENT_MEDIA_WAKE != 0 {
-        if let Some(wake) = MEDIA_WAKE.get() {
-            forward_media_wake(wake);
-        }
+        crate::app::wake_android_media_supervisor();
     }
 }
 
@@ -1483,11 +1473,8 @@ fn lifecycle_foreground(events: u8) -> Option<bool> {
     else { Some(events & EVENT_FOREGROUND != 0) }
 }
 
-fn forward_media_wake(wake: &std::sync::Arc<(std::sync::Mutex<u64>, std::sync::Condvar)>) {
-    if let Ok(mut sequence) = wake.0.lock() {
-        *sequence = sequence.wrapping_add(1);
-        wake.1.notify_one();
-    }
+fn forward_media_wake(wake: &crate::app::SupervisorWake) {
+    wake.notify();
 }
 
 
