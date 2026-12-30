@@ -3895,6 +3895,10 @@ impl App {
                 self.sync_connect_queue_snapshot();
             } else {
                 self.q = self.queue.update(&json!({"op":"repeat"}));
+                self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
+                self.shell.pending_save_rev = self.shell.list_rev;
+                self.shell.save_dirty_at = self.time;
+                self.shell.save_dirty = true;
                 self.sync_bg_deck();
                 self.sync_os_media(true);
             }
