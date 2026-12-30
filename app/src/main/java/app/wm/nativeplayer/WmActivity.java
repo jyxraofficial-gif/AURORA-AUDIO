@@ -66,19 +66,24 @@ public class WmActivity extends NativeActivity {
     private Runnable activityEventPoller;
     private AtomicBoolean activityEventShutdown = new AtomicBoolean(true);
     private volatile long activityEventGeneration = 0L;
+    // Native activity-event polling/consumption is a single-consumer interface.
+    // Serialize the recurring poller with the bounded lifecycle drain.
+    private final Object activityEventDrainLock = new Object();
 
     private void drainActivityEventsBounded() {
-        // Final lifecycle drain is deliberately bounded: consume pending STOPPED/wake
-        // flags without allowing teardown to wait indefinitely on native code.
-        for (int i = 0; i < 4; i++) {
-            try {
-                int events = pollNativeActivityEvents();
-                if (events == 0) return;
-                nativeConsumeActivityEvents(events);
-            } catch (UnsatisfiedLinkError ignored) {
-                return;
-            } catch (RuntimeException ignored) {
-                return;
+        // The poller is stopped before this method is called. The lock also waits
+        // for any callback already inside JNI and prevents overlapping consumers.
+        synchronized (activityEventDrainLock) {
+            for (int i = 0; i < 4; i++) {
+                try {
+                    int events = pollNativeActivityEvents();
+                    if (events == 0) return;
+                    nativeConsumeActivityEvents(events);
+                } catch (UnsatisfiedLinkError ignored) {
+                    return;
+                } catch (RuntimeException ignored) {
+                    return;
+                }
             }
         }
     }
@@ -267,13 +272,16 @@ public class WmActivity extends NativeActivity {
 
             @Override public void run() {
                 if (shutdown.get() || generation != activityEventGeneration) return;
-                try {
-                    int events = pollNativeActivityEvents();
-                    if ((events & 0x07) != 0) nativeConsumeActivityEvents(events);
-                } catch (UnsatisfiedLinkError ignored) {
-                    // Native registration can complete just after NativeActivity creation.
-                } catch (RuntimeException ignored) {
-                    // Keep the dedicated consumer alive after transient JNI failures.
+                synchronized (activityEventDrainLock) {
+                    if (shutdown.get() || generation != activityEventGeneration) return;
+                    try {
+                        int events = pollNativeActivityEvents();
+                        if ((events & 0x07) != 0) nativeConsumeActivityEvents(events);
+                    } catch (UnsatisfiedLinkError ignored) {
+                        // Native registration can complete just after NativeActivity creation.
+                    } catch (RuntimeException ignored) {
+                        // Keep the dedicated consumer alive after transient JNI failures.
+                    }
                 }
 
                 if (shutdown.get() || generation != activityEventGeneration) return;
@@ -395,8 +403,8 @@ public class WmActivity extends NativeActivity {
             } catch (UnsatisfiedLinkError ignored) {
             }
         }
-        drainActivityEventsBounded();
         stopActivityEventPoller();
+        drainActivityEventsBounded();
         super.onStop();
     }
 
@@ -410,8 +418,8 @@ public class WmActivity extends NativeActivity {
             } catch (UnsatisfiedLinkError ignored) {
             }
         }
-        drainActivityEventsBounded();
         stopActivityEventPoller();
+        drainActivityEventsBounded();
         TAPE_VOLUME_TRANSPORT = false;
         TAPE_KEYS.clear();
         super.onDestroy();
