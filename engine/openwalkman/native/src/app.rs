@@ -1659,6 +1659,7 @@ impl App {
 // burst in order, then touch the output device only once for its final target.
 mod media_transport {
     use super::{BackgroundDeck, BgLiveStream, BgTrackInfo};
+    use std::collections::HashMap;
 
     #[derive(Clone, Copy, Debug)]
     #[allow(dead_code)]
