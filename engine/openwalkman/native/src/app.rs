@@ -1389,23 +1389,6 @@ impl App {
         };
         let mut opts = self.opts.clone();
         opts.iem_limited = self.shell.ceiling < 120;
-        let mut tracks = HashMap::new();
-        for &tid in order.iter().chain(original.iter()) {
-            if tracks.contains_key(&tid) { continue; }
-            if let Some(song) = self.lib.songs.get(tid) {
-                tracks.insert(tid, BgTrackInfo {
-                    id: tid,
-                    path: song.path.clone(),
-                    bits: song.bits(),
-                    title: song.text("title").to_owned(),
-                    artist: song.text("artist").to_owned(),
-                    album: song.text("album").to_owned(),
-                    format: song.label().to_owned(),
-                    duration: song.duration(),
-                    cover_path: song.cover.clone(),
-                });
-            }
-        }
         let Ok(mut deck) = self.shell.bg_deck.lock() else { return };
         if idle {
             deck.order.clear();
@@ -1418,6 +1401,26 @@ impl App {
             deck.queue_dirty = false;
             return;
         }
+        if deck.original != original || deck.tracks.is_empty() {
+            let mut tracks = HashMap::new();
+                for &tid in order.iter().chain(original.iter()) {
+                if tracks.contains_key(&tid) { continue; }
+                if let Some(song) = self.lib.songs.get(tid) {
+                    tracks.insert(tid, BgTrackInfo {
+                        id: tid,
+                        path: song.path.clone(),
+                        bits: song.bits(),
+                        title: song.text("title").to_owned(),
+                        artist: song.text("artist").to_owned(),
+                        album: song.text("album").to_owned(),
+                        format: song.label().to_owned(),
+                        duration: song.duration(),
+                        cover_path: song.cover.clone(),
+                    });
+                }
+            }
+            deck.tracks = tracks;
+        }
         deck.live_stream = live_stream;
         deck.index = index;
         deck.preload_index = index;
@@ -1428,7 +1431,6 @@ impl App {
         deck.live_id = None;
         deck.live_index = None;
         deck.queue_dirty = false;
-        deck.tracks = tracks;
         deck.order = order;
         deck.original = original;
     }
