@@ -1762,10 +1762,17 @@ mod media_transport {
             (None, None) => {}
             _ => return true,
         }
+        // Compare an owned identity key: returning borrowed string slices from
+        // this closure makes the input/output lifetimes ambiguous to Rust. This
+        // check runs only when the UI publishes a deck snapshot, not per audio
+        // callback, so the small clones are preferable to lifetime coupling.
         let live_key = |stream: Option<&BgLiveStream>| {
             stream.map(|s| (
-                s.track_id, s.from_id.as_str(), s.file_name.as_str(),
-                s.file_size, s.cover_hash.as_str(),
+                s.track_id,
+                s.from_id.clone(),
+                s.file_name.clone(),
+                s.file_size,
+                s.cover_hash.clone(),
             ))
         };
         live_key(deck.live_stream.as_ref()) != live_key(live_stream)
