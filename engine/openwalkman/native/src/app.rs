@@ -312,7 +312,7 @@ fn build_fonts(include_system_fallbacks: bool) -> FontDefinitions {
         };
 
         let mut loaded_cjk_ttc = false;
-        let prop = fonts.families.get_mut(&FontFamily::Proportional).unwrap();
+        let Some(prop) = fonts.families.get_mut(&FontFamily::Proportional) else { return; };
         for &(key, path, idx) in candidates {
             if loaded_cjk_ttc && key.starts_with("CJK-") {
                 continue;
@@ -602,7 +602,7 @@ impl App {
                     app.opts.strict = false;
                     app.opts.fx.eq_on = true;
                     app.shell.eq_preset = crate::dsp::EqPreset::Bright;
-                    app.opts.bands = crate::dsp::EqPreset::Bright.factory_bands().unwrap();
+                    app.opts.bands = crate::dsp::EqPreset::Bright.factory_bands().unwrap_or_default();
                     app.shell.eq_selected_band = 6;
                 }
                 "fx" | "fx-bottom" => {
@@ -631,7 +631,7 @@ impl App {
                         name: "Late Night Warmth".into(),
                         eq_on: true,
                         eq_preset: crate::dsp::EqPreset::Relaxed.index(),
-                        bands: crate::dsp::EqPreset::Relaxed.factory_bands().unwrap(),
+                        bands: crate::dsp::EqPreset::Relaxed.factory_bands().unwrap_or_default(),
                         dsee_ultimate: true,
                         dc_phase_on: true,
                         dc_phase_type: crate::dsp::DcPhaseType::ALow.index(),
@@ -643,7 +643,7 @@ impl App {
                         name: "IEM Studio Reference".into(),
                         eq_on: true,
                         eq_preset: crate::dsp::EqPreset::Vocal.index(),
-                        bands: crate::dsp::EqPreset::Vocal.factory_bands().unwrap(),
+                        bands: crate::dsp::EqPreset::Vocal.factory_bands().unwrap_or_default(),
                         dsee_ultimate: true,
                         dc_phase_on: true,
                         dc_phase_type: crate::dsp::DcPhaseType::BStandard.index(),
@@ -4086,7 +4086,7 @@ mod polish_tests {
             name: "Walkman Warmth".into(),
             eq_on: true,
             eq_preset: crate::dsp::EqPreset::Relaxed.index(),
-            bands: crate::dsp::EqPreset::Relaxed.factory_bands().unwrap(),
+            bands: crate::dsp::EqPreset::Relaxed.factory_bands().unwrap_or_default(),
             dsee_ultimate: true,
             dc_phase_on: true,
             dc_phase_type: crate::dsp::DcPhaseType::BHigh.index(),
