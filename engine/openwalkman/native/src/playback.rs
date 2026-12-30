@@ -1327,6 +1327,7 @@ impl NativeDsdOut {
 #[allow(clippy::too_many_arguments)]
 fn run_native_dsd(
     live_track: &mut NextTrack,
+    #[allow(unused_variables)]
     mut raw: RawDsd<BufReader<Box<dyn ReadSeek>>>,
     mut h: dsd::Header,
     at: f64,
@@ -1613,7 +1614,8 @@ fn run_native_dsd(
                                 if nh.rate() == h.rate() && nh.channels() == h.channels() {
                                     let br = BufReader::with_capacity(256 * 1024, nf);
                                     if let Some(nraw) = RawDsd::open(br, nh, 0.0) {
-                                        raw = nraw;
+                                        #[allow(unused_assignments)]
+                    { raw = nraw; }
                                         h = nh;
                                         pending_switches.push_back((sent_units, next.clone()));
                                         eof = false;

@@ -1,11 +1,15 @@
+#[cfg(test)]
 use std::sync::{Arc, Mutex};
+#[cfg(test)]
 use wm_player::mailbox::{PersistenceSink, QueueSnapshot};
 
 #[derive(Clone, Default)]
+#[cfg(test)]
 pub(crate) struct CoalescedSnapshotSink {
     latest: Arc<Mutex<Option<QueueSnapshot>>>,
 }
 
+#[cfg(test)]
 impl CoalescedSnapshotSink {
     pub(crate) fn take_latest(&self) -> Option<QueueSnapshot> {
         let mut slot = match self.latest.lock() {
@@ -15,6 +19,7 @@ impl CoalescedSnapshotSink {
         slot.take()
     }
 
+    #[allow(dead_code)]
     pub(crate) fn peek_revision(&self) -> Option<u64> {
         let slot = match self.latest.lock() {
             Ok(guard) => guard,
@@ -24,6 +29,7 @@ impl CoalescedSnapshotSink {
     }
 }
 
+#[cfg(test)]
 impl PersistenceSink for CoalescedSnapshotSink {
     fn persist(&self, snapshot: &QueueSnapshot) {
         let mut slot = match self.latest.lock() {

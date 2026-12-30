@@ -12,14 +12,17 @@ use wm_player::queue::Queue as PlayOrder;
 // exercised by the regular native unit-test job as well as Android builds.
 pub(crate) mod aaudio_teardown {
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    #[allow(dead_code)]
     pub(crate) enum State {
         Uninitialized, Unknown, Open, Starting, Started, Pausing, Paused,
         Flushing, Flushed, Stopping, Stopped, Closing, Closed, Disconnected,
     }
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    #[allow(dead_code)]
     pub(crate) enum Action { RequestStop, Wait, Close }
 
+    #[allow(dead_code)]
     pub(crate) fn next_action(state: State, stop_requested: bool, timed_out: bool) -> Action {
         if timed_out { return Action::Close; }
         match state {
@@ -1556,6 +1559,7 @@ mod media_transport {
         ToggleShuffle, SetShuffle(bool), CycleRepeat, SetRepeat(u8),
     }
 
+    #[allow(dead_code)]
     pub(super) fn take_player_request(pending: &std::sync::atomic::AtomicU8) -> Option<BgCmd> {
         match pending.swap(0, std::sync::atomic::Ordering::AcqRel) {
             1 => Some(BgCmd::StartCurrent),

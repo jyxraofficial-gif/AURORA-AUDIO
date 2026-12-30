@@ -19,6 +19,7 @@ use std::f64::consts::PI;
 
 /// Supported DSD target multiples relative to the 44.1 / 48 kHz base family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
 pub enum DsdRate {
     Dsd64 = 64,
     Dsd128 = 128,
@@ -743,6 +744,7 @@ impl NativeDsdRemaster {
 
 /// Packs planar MSB-first 1-bit DSD stereo bytes into DoP v1.1 interleaved frames
 /// (3-byte 24-bit or 4-byte 32-bit MSB-aligned containers).
+#[allow(dead_code)]
 pub fn pack_planar_to_dop(
     left: &[u8],
     right: &[u8],

@@ -7,6 +7,7 @@ use std::sync::mpsc::Sender;
 pub const APP_VERSION: &str = "1.6.4f";
 #[allow(dead_code)]
 pub const GITHUB_REPO: &str = "ExelecAKL/OpenWalkman";
+#[allow(dead_code)]
 pub const LATEST_API_URL: &str =
     "https://api.github.com/repos/ExelecAKL/OpenWalkman/releases/latest";
 
@@ -62,6 +63,7 @@ pub fn parse_semver(raw: &str) -> Option<(u32, u32, u32, u8)> {
     Some((major, minor, patch, hotfix))
 }
 
+#[allow(dead_code)]
 pub fn is_newer(remote_tag: &str, current_version: &str) -> bool {
     match (parse_semver(remote_tag), parse_semver(current_version)) {
         (Some(r), Some(c)) => r > c,
@@ -69,6 +71,7 @@ pub fn is_newer(remote_tag: &str, current_version: &str) -> bool {
     }
 }
 
+#[allow(dead_code)]
 pub fn parse_release_json(body: &str, current_version: &str, for_android: bool) -> Result<Option<ReleaseInfo>, String> {
     let json: Value = serde_json::from_str(body).map_err(|e| format!("Invalid release response: {e}"))?;
     if json["draft"] == true || json["prerelease"] == true {
@@ -97,6 +100,7 @@ pub fn parse_release_json(body: &str, current_version: &str, for_android: bool) 
     }))
 }
 
+#[allow(dead_code)]
 fn select_platform_asset(assets: &[Value], for_android: bool) -> Option<(String, String, u64)> {
     let mut candidates: Vec<(u8, String, String, u64)> = Vec::new();
     for asset in assets {
@@ -127,6 +131,7 @@ fn select_platform_asset(assets: &[Value], for_android: bool) -> Option<(String,
     candidates.into_iter().next().map(|(_, n, u, s)| (n, u, s))
 }
 
+#[allow(dead_code)]
 fn summarize_notes(raw: &str) -> String {
     let mut lines: Vec<String> = Vec::new();
     let mut chars = 0usize;
@@ -251,6 +256,7 @@ impl Drop for WinHttpHandle {
 }
 
 #[derive(Debug)]
+#[allow(dead_code)]
 pub enum HttpBytesResult {
     Ok(Vec<u8>),
     HttpStatus(u16),

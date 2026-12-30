@@ -56,6 +56,7 @@ pub fn set_crash_context(context: impl Into<String>) {
 pub fn set_last_command(command: impl Into<String>) {
     if let Ok(mut current) = LAST_COMMAND.get_or_init(|| std::sync::Mutex::new("none".into())).lock() { *current = command.into(); }
 }
+#[allow(dead_code)]
 fn crash_context() -> String {
     let state = CRASH_CONTEXT.get_or_init(|| std::sync::Mutex::new("state unavailable".into())).lock()
         .map(|s| s.clone()).unwrap_or_else(|_| "state lock poisoned".into());
@@ -63,6 +64,7 @@ fn crash_context() -> String {
         .map(|s| s.clone()).unwrap_or_else(|_| "command lock poisoned".into());
     format!("{state}; last_command={command}")
 }
+#[allow(dead_code)]
 fn append_bounded_crash_report(path: &std::path::Path, report: &[u8]) {
     use std::io::{Read, Write};
     const MAX: usize = 256 * 1024;

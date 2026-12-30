@@ -1959,6 +1959,7 @@ impl Canvas {
 
 /// 2D spatial focus navigation direction (DualShock / DualSense D-Pad & Left Stick).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
 pub enum GamepadDir {
     Up,
     Down,

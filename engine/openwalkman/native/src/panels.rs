@@ -1,6 +1,7 @@
 
 /// Shared boundary guard for animation clocks, phases, and opacity multipliers.
 /// Non-finite/negative values become zero; finite values are capped at the caller's bound.
+#[allow(dead_code)]
 fn finite_nonnegative(value: f32, upper_bound: f32) -> f32 {
     if value.is_finite() && value >= 0.0 && upper_bound.is_finite() && upper_bound >= 0.0 {
         value.max(0.0).min(upper_bound)
@@ -10,6 +11,7 @@ fn finite_nonnegative(value: f32, upper_bound: f32) -> f32 {
 }
 
 /// Returns a finite ring phase in [0, 1] for the acoustic calibration animation.
+#[allow(dead_code)]
 fn acoustic_ring_phase(elapsed: f32, ring: usize) -> f32 {
     let elapsed = finite_nonnegative(elapsed, f32::MAX);
     let phase = (elapsed * 0.55 + ring as f32 / 3.0).fract();
@@ -17,6 +19,7 @@ fn acoustic_ring_phase(elapsed: f32, ring: usize) -> f32 {
 }
 
 /// Returns a finite opacity multiplier suitable for ecolor's gamma multiplier.
+#[allow(dead_code)]
 fn acoustic_ring_fade(elapsed: f32, ring: usize) -> f32 {
     finite_nonnegative((1.0 - acoustic_ring_phase(elapsed, ring)).powf(1.35), 1.0)
 }
