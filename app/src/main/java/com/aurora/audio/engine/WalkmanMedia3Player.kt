@@ -76,8 +76,13 @@ class WalkmanMedia3Player(
             if (active != null) {
                 syncNativeDsp()
                 nativeCall(Unit) { basePositionMs = active.positionMs() }
-                if (native === active && nativeCall(false) { active.isEnded() }) {
-                    advanceAtEnd()
+                if (native === active) {
+                    val decodeFailure = nativeCall(null as String?) { active.decodeError() }
+                    if (decodeFailure != null) {
+                        fail(IllegalStateException("OpenWalkman decoder failed: $decodeFailure"))
+                    } else if (native === active && nativeCall(false) { active.isEnded() }) {
+                        advanceAtEnd()
+                    }
                 }
                 invalidateState()
             }
