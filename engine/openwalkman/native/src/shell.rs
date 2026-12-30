@@ -988,7 +988,7 @@ struct Shell {
     fullscreen: bool,
     pending_fullscreen_frames: u8,
     bg_deck: std::sync::Arc<std::sync::Mutex<BackgroundDeck>>,
-    media_wake: std::sync::Arc<(std::sync::Mutex<u64>, std::sync::Condvar)>,
+    media_wake: std::sync::Arc<crate::app::SupervisorWake>,
     media_sync_key: (usize, bool, usize, bool, u8),
     #[cfg(windows)]
     win_media: Option<crate::win_media::MediaBridge>,
@@ -1252,10 +1252,7 @@ impl Shell {
         };
         #[cfg(not(target_os = "android"))]
         let (media_wake, bg_deck) = (
-            std::sync::Arc::new((
-                std::sync::Mutex::new(0u64),
-                std::sync::Condvar::new(),
-            )),
+            std::sync::Arc::new(crate::app::SupervisorWake::new()),
             std::sync::Arc::new(std::sync::Mutex::new(BackgroundDeck::default())),
         );
         #[cfg(windows)]
