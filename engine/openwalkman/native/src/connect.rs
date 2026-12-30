@@ -6170,8 +6170,8 @@ mod tests {
         let root_pc = test_temp_dir("bg-pc");
         let root_ph = test_temp_dir("bg-ph");
         let secret = "bg-secret-v164".to_owned();
-        let wake_pc = Arc::new((Mutex::new(0u64), Condvar::new()));
-        let wake_ph = Arc::new((Mutex::new(0u64), Condvar::new()));
+        let wake_pc = Arc::new(crate::app::SupervisorWake::new());
+        let wake_ph = Arc::new(crate::app::SupervisorWake::new());
 
         let pc_24bit = root_pc.join("back_in_black_24.flac");
         let ph_16bit = root_ph.join("back_in_black_16.flac");
