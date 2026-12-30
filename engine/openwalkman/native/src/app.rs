@@ -1508,6 +1508,10 @@ impl App {
         }
         let Ok(mut deck) = self.shell.bg_deck.lock() else { return };
         if idle {
+            // Invalidate media-button commands stamped for the deck being cleared.
+            if !deck.order.is_empty() || deck.live_stream.is_some() || deck.live_id.is_some() {
+                deck.bump_generation();
+            }
             deck.order.clear();
             deck.original.clear();
             deck.tracks.clear();
@@ -1517,6 +1521,14 @@ impl App {
             deck.live_index = None;
             deck.queue_dirty = false;
             return;
+        }
+        // UI deck replacement is a generation boundary too. Otherwise a Next/Seek
+        // already queued for the previous selection can pass the supervisor's
+        // generation check after this new queue has been published.
+        if media_transport::ui_deck_identity_changed(
+            &deck, &order, &original, index, &tracks, live_stream.as_ref(),
+        ) {
+            deck.bump_generation();
         }
         deck.live_stream = live_stream;
         deck.index = index;
@@ -1727,6 +1739,35 @@ mod media_transport {
             commands.sort_by_key(|command| command.sequence);
             commands
         }
+    }
+
+    pub(super) fn ui_deck_identity_changed(
+        deck: &BackgroundDeck,
+        order: &[usize],
+        original: &[usize],
+        index: usize,
+        tracks: &HashMap<usize, BgTrackInfo>,
+        live_stream: Option<&BgLiveStream>,
+    ) -> bool {
+        let old_active_id = deck.live_id.or_else(|| deck.current_id());
+        let new_active_id = order.get(index).copied();
+        if deck.order != order || deck.original != original || old_active_id != new_active_id {
+            return true;
+        }
+        let old_track = old_active_id.and_then(|id| deck.tracks.get(&id));
+        let new_track = new_active_id.and_then(|id| tracks.get(&id));
+        match (old_track, new_track) {
+            (Some(old), Some(new)) if old.path == new.path && old.bits == new.bits => {}
+            (None, None) => {}
+            _ => return true,
+        }
+        let live_key = |stream: Option<&BgLiveStream>| {
+            stream.map(|s| (
+                s.track_id, s.from_id.as_str(), s.file_name.as_str(),
+                s.file_size, s.cover_hash.as_str(),
+            ))
+        };
+        live_key(deck.live_stream.as_ref()) != live_key(live_stream)
     }
 
     pub(super) fn is_current(command: &SequencedCommand, active_generation: u64) -> bool {
