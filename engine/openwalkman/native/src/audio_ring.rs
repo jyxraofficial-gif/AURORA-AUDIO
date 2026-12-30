@@ -493,6 +493,41 @@ mod tests {
     }
 
     #[test]
+    fn ring_repeated_flushes_are_safe_while_consumer_is_active() {
+        let ring = Arc::new(PcmRing::with_capacity(4096));
+        let done = Arc::new(AtomicBool::new(false));
+        let producer_ring = ring.clone();
+        let producer_done = done.clone();
+        let producer = thread::spawn(move || {
+            let chunk = [0.25f32; 64];
+            for i in 0..400 {
+                let mut offset = 0;
+                while offset < chunk.len() {
+                    let written = producer_ring.push_slice(&chunk[offset..]);
+                    offset += written;
+                    if written == 0 { thread::yield_now(); }
+                }
+                if i % 5 == 0 {
+                    producer_ring.request_flush();
+                }
+            }
+            producer_done.store(true, Ordering::Release);
+        });
+        let consumer_ring = ring.clone();
+        let consumer_done = done.clone();
+        let consumer = thread::spawn(move || {
+            let mut output = [0.0f32; 128];
+            while !consumer_done.load(Ordering::Acquire) || consumer_ring.len() != 0 {
+                let _ = consumer_ring.pop_slice(&mut output);
+                thread::yield_now();
+            }
+        });
+        producer.join().unwrap();
+        consumer.join().unwrap();
+        assert_eq!(ring.len(), 0);
+    }
+
+    #[test]
     fn ring_zero_underruns_under_concurrent_allocator_and_cpu_stress() {
         let ring = Arc::new(PcmRing::with_capacity(65_536));
         let stop_noise = Arc::new(AtomicBool::new(false));
