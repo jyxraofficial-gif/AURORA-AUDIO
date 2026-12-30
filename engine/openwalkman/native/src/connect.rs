@@ -1894,7 +1894,7 @@ struct SharedHost {
     pending_consents_by_peer: Mutex<HashMap<String, Arc<PendingConsentSlot>>>,
     next_consent_id: AtomicU64,
     on_wake: Mutex<Arc<dyn Fn() + Send + Sync>>,
-    media_wake: Option<Arc<(Mutex<u64>, Condvar)>>,
+    media_wake: Option<Arc<crate::app::SupervisorWake>>,
 }
 
 impl SharedHost {
