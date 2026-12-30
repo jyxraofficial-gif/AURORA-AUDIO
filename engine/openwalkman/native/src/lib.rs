@@ -29,6 +29,7 @@ struct Player {
     dsp: Arc<DspShared>,
     producer_gate: Arc<Mutex<()>>,
     decode_generation: Arc<std::sync::atomic::AtomicU64>,
+    decode_error: Arc<Mutex<Option<String>>>,
 }
 static PLAYERS: OnceLock<Mutex<HashMap<jlong,Player>>> = OnceLock::new();
 static NEXT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(1);
@@ -96,6 +97,8 @@ pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeOpen
     let decoder_thread = decoder.clone();
     let stop_thread = stop.clone();
     let ended_thread = ended.clone();
+    let decode_error = Arc::new(Mutex::new(None::<String>));
+    let worker_error = decode_error.clone();
     // Serialize the producer's final generation check/write with seek+flush. Decoding itself
     // remains outside this gate, so a seek never waits for ring-buffer backpressure.
     let producer_gate = Arc::new(Mutex::new(()));
@@ -120,7 +123,7 @@ pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeOpen
                 if let Err(error) = result {
                     // Preserve the distinction between clean EOF (Ok + empty) and a real
                     // decoder failure. The JNI player reports the latter as an error state.
-                    let _ = error; // Error is not normal EOF; keep playback stopped rather than retrying.
+                    if let Ok(mut slot) = worker_error.lock() { *slot = Some(error); }
                     ended_thread.store(true, Ordering::Release);
                     continue;
                 }
@@ -165,7 +168,7 @@ pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeOpen
     }).map_err(|e|e.to_string());
     let worker = match worker { Ok(v)=>v, Err(e)=>{fail(&mut env,&e);return 0;} };
     let handle = NEXT.fetch_add(1,Ordering::Relaxed) as jlong;
-    let player=Player{decoder,audio,stop,worker:Some(worker),ended,rate,mix,metadata_json,dsp,producer_gate,decode_generation};
+    let player=Player{decoder,audio,stop,worker:Some(worker),ended,rate,mix,metadata_json,dsp,producer_gate,decode_generation,decode_error};
     if let Ok(mut map)=players().lock(){map.insert(handle,player);} else {fail(&mut env,"Player registry unavailable");return 0;}
     handle
 
@@ -290,6 +293,20 @@ pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeMeta
         None => { fail(&mut env,"Unknown player handle"); std::ptr::null_mut() }
     }
 
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_aurora_audio_engine_OpenWalkmanNative_nativeDecodeError(mut env: JNIEnv,_:JClass,h:jlong)->jstring {
+    ffi_guard!(&mut env, std::ptr::null_mut(), {
+        let map=match players().lock(){Ok(v)=>v,Err(_)=>{fail(&mut env,"Player registry unavailable");return std::ptr::null_mut();}};
+        match map.get(&h) {
+            Some(p) => {
+                let message = p.decode_error.lock().ok().and_then(|value| value.clone());
+                match message { Some(value) => env.new_string(value).map(|v|v.into_raw()).unwrap_or(std::ptr::null_mut()), None => std::ptr::null_mut() }
+            }
+            None => { fail(&mut env,"Unknown player handle"); std::ptr::null_mut() }
+        }
     })
 }
 
