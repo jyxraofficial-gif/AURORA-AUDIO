@@ -1207,6 +1207,8 @@ impl NativeDsdOut {
                 "PCM → Native {lbl} · DoP · {:.1} kHz USB",
                 *dop_rate as f64 / 1000.0
             ),
+            #[cfg(not(any(windows, target_os = "android")))]
+            _ => format!("PCM → Native {lbl}"),
         }
     }
 
@@ -1241,6 +1243,8 @@ impl NativeDsdOut {
                 let _ = crate::android_bt::write_bitperfect_dop(&sil);
                 Ok(pre_frames as u64)
             }
+            #[cfg(not(any(windows, target_os = "android")))]
+            _ => Ok(0),
         }
     }
 
@@ -1268,6 +1272,8 @@ impl NativeDsdOut {
                 "Native DSD{mult} · DoP · {:.1} kHz USB",
                 *dop_rate as f64 / 1000.0
             ),
+            #[cfg(not(any(windows, target_os = "android")))]
+            _ => format!("Native DSD{mult}"),
         }
     }
 
@@ -1279,6 +1285,8 @@ impl NativeDsdOut {
             Self::Asio { out, .. } => out.pause(),
             #[cfg(target_os = "android")]
             Self::AndroidBitPerfectDop { .. } => crate::android_bt::pause_bitperfect_dop(),
+            #[cfg(not(any(windows, target_os = "android")))]
+            _ => {}
         }
     }
 
@@ -1290,6 +1298,8 @@ impl NativeDsdOut {
             Self::Asio { out, .. } => out.resume(),
             #[cfg(target_os = "android")]
             Self::AndroidBitPerfectDop { .. } => crate::android_bt::resume_bitperfect_dop(),
+            #[cfg(not(any(windows, target_os = "android")))]
+            _ => {}
         }
     }
 
@@ -1301,6 +1311,8 @@ impl NativeDsdOut {
             Self::Asio { out, .. } => out.flush(),
             #[cfg(target_os = "android")]
             Self::AndroidBitPerfectDop { .. } => crate::android_bt::flush_bitperfect_dop(),
+            #[cfg(not(any(windows, target_os = "android")))]
+            _ => {}
         }
     }
 }
@@ -1366,6 +1378,8 @@ fn run_native_dsd(
             let _ = crate::android_bt::write_bitperfect_dop(&sil);
             sent_units += pre_frames as u64;
         }
+        #[cfg(not(any(windows, target_os = "android")))]
+        _ => {}
     }
 
     let mut track_play_base = sent_units;
@@ -1377,7 +1391,7 @@ fn run_native_dsd(
     if start_paused {
         out.pause();
     }
-    let mut raw_buf = Vec::new();
+    let mut raw_buf: Vec<u8> = Vec::new();
     #[cfg(windows)]
     let mut left_planar = vec![0u8; 8192];
     #[cfg(windows)]
@@ -1474,6 +1488,8 @@ fn run_native_dsd(
             NativeDsdOut::AndroidBitPerfectDop { .. } => {
                 crate::android_bt::played_bitperfect_dop()
             }
+            #[cfg(not(any(windows, target_os = "android")))]
+            _ => 0,
         };
         while let Some(&(boundary, _)) = pending_switches.front() {
             if played >= boundary {
@@ -1572,6 +1588,8 @@ fn run_native_dsd(
                 }
                 frames as u64
             }
+            #[cfg(not(any(windows, target_os = "android")))]
+            _ => 0,
         };
 
         if produced_units == 0 {
@@ -1797,6 +1815,8 @@ fn run_native_dsd_remaster(
             NativeDsdOut::AndroidBitPerfectDop { .. } => {
                 crate::android_bt::played_bitperfect_dop()
             }
+            #[cfg(not(any(windows, target_os = "android")))]
+            _ => 0,
         };
         while let Some(&(boundary, _)) = pending_switches.front() {
             if played >= boundary {
@@ -1951,6 +1971,8 @@ fn run_native_dsd_remaster(
                     }
                     frames as u64
                 }
+                #[cfg(not(any(windows, target_os = "android")))]
+                _ => 0,
             };
             sent_units += produced_units;
         }

@@ -310,7 +310,7 @@ fn build_fonts(include_system_fallbacks: bool) -> FontDefinitions {
         };
 
         let mut loaded_cjk_ttc = false;
-        let Some(prop) = fonts.families.get_mut(&FontFamily::Proportional) else { return; };
+        let Some(prop) = fonts.families.get_mut(&FontFamily::Proportional) else { return fonts; };
         for &(key, path, idx) in candidates {
             if loaded_cjk_ttc && key.starts_with("CJK-") {
                 continue;
@@ -3070,7 +3070,6 @@ impl App {
             self.shell.last_autosave_at = self.time;
             self.shell.last_autosave_pos = self.position;
             self.save();
-        }
         } else if self.shell.save_dirty
             && self.time - self.shell.save_dirty_at >= 1.5
         {
