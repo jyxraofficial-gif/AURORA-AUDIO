@@ -28,6 +28,12 @@ pub struct PcmRing {
     flush_epoch: CachePadded<AtomicU64>,
     seen_epoch: CachePadded<AtomicU64>,
     underruns: CachePadded<AtomicU64>,
+    // Debug-only ownership claims make the SPSC contract executable without
+    // adding atomics or branches to optimized audio builds.
+    #[cfg(debug_assertions)]
+    producer_owner: AtomicUsize,
+    #[cfg(debug_assertions)]
+    consumer_owner: AtomicUsize,
 }
 
 // SAFETY: Single producer updates `write_pos` / `flush_target` / `flush_epoch` and only writes
@@ -36,6 +42,38 @@ pub struct PcmRing {
 // orderings establish happens-before between every producer write and consumer read.
 unsafe impl Send for PcmRing {}
 unsafe impl Sync for PcmRing {}
+
+#[cfg(debug_assertions)]
+fn current_spsc_owner_id() -> usize {
+    use std::cell::Cell;
+    static NEXT_OWNER: AtomicUsize = AtomicUsize::new(1);
+    thread_local! {
+        static OWNER_ID: Cell<usize> = const { Cell::new(0) };
+    }
+    OWNER_ID.with(|slot| {
+        let existing = slot.get();
+        if existing != 0 {
+            existing
+        } else {
+            let id = NEXT_OWNER.fetch_add(1, Ordering::Relaxed);
+            slot.set(id);
+            id
+        }
+    })
+}
+
+#[cfg(debug_assertions)]
+#[inline]
+fn assert_spsc_owner(owner: &AtomicUsize, role: &str) {
+    let current = current_spsc_owner_id();
+    match owner.compare_exchange(0, current, Ordering::Relaxed, Ordering::Relaxed) {
+        Ok(_) => {}
+        Err(existing) => debug_assert_eq!(
+            existing, current,
+            "PcmRing SPSC {role} ownership violated: one ring endpoint was used by multiple threads"
+        ),
+    }
+}
 
 impl PcmRing {
     /// Creates a ring buffer holding at least `min_samples` floats (rounded up to a power of two).
@@ -55,6 +93,10 @@ impl PcmRing {
             flush_epoch: CachePadded(AtomicU64::new(0)),
             seen_epoch: CachePadded(AtomicU64::new(0)),
             underruns: CachePadded(AtomicU64::new(0)),
+            #[cfg(debug_assertions)]
+            producer_owner: AtomicUsize::new(0),
+            #[cfg(debug_assertions)]
+            consumer_owner: AtomicUsize::new(0),
         }
     }
 
@@ -97,6 +139,8 @@ impl PcmRing {
     /// Producer-side non-blocking push. Writes as many complete stereo pairs as fit,
     /// returning the exact number of `f32` samples written (always even when input is stereo).
     pub fn push_slice(&self, src: &[f32]) -> usize {
+        #[cfg(debug_assertions)]
+        assert_spsc_owner(&self.producer_owner, "producer");
         if src.is_empty() {
             return 0;
         }
@@ -127,6 +171,8 @@ impl PcmRing {
     /// Producer-side lock-free flush request. Causes the consumer to discard all samples
     /// produced prior to this call before reading any subsequent samples.
     pub fn request_flush(&self) {
+        #[cfg(debug_assertions)]
+        assert_spsc_owner(&self.producer_owner, "producer");
         let w = self.write_pos.0.load(Ordering::Relaxed);
         self.flush_target.0.store(w, Ordering::Release);
         self.flush_epoch.0.fetch_add(1, Ordering::Release);
@@ -156,6 +202,8 @@ impl PcmRing {
     /// (always a multiple of 2 when stereo-aligned).
     #[allow(dead_code)]
     pub fn pop_slice(&self, dst: &mut [f32]) -> usize {
+        #[cfg(debug_assertions)]
+        assert_spsc_owner(&self.consumer_owner, "consumer");
         let (r, w) = self.apply_pending_flush();
         let avail = w.wrapping_sub(r);
         let count = dst.len().min(avail) & !1usize;
@@ -187,6 +235,8 @@ impl PcmRing {
         max_frames: usize,
         mut emit: impl FnMut(f32, f32) -> bool,
     ) -> (usize, bool) {
+        #[cfg(debug_assertions)]
+        assert_spsc_owner(&self.consumer_owner, "consumer");
         let (r, w) = self.apply_pending_flush();
         let avail_frames = w.wrapping_sub(r) / 2;
         let to_read = max_frames.min(avail_frames);
@@ -417,6 +467,31 @@ mod tests {
         assert_eq!(ring.len(), 0);
     }
 
+    #[cfg(debug_assertions)]
+    #[test]
+    fn ring_rejects_a_second_producer_thread() {
+        let ring = Arc::new(PcmRing::with_capacity(4096));
+        assert_eq!(ring.push_slice(&[1.0, 1.0]), 2);
+        let other = ring.clone();
+        let result = thread::spawn(move || other.push_slice(&[2.0, 2.0])).join();
+        assert!(result.is_err(), "a second producer thread must trip the debug SPSC assertion");
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn ring_rejects_a_second_consumer_thread() {
+        let ring = Arc::new(PcmRing::with_capacity(4096));
+        assert_eq!(ring.push_slice(&[1.0, 1.0]), 2);
+        let mut first = [0.0; 2];
+        assert_eq!(ring.pop_slice(&mut first), 2);
+        let other = ring.clone();
+        let result = thread::spawn(move || {
+            let mut out = [0.0; 2];
+            other.pop_slice(&mut out)
+        }).join();
+        assert!(result.is_err(), "a second consumer thread must trip the debug SPSC assertion");
+    }
+
     #[test]
     fn ring_zero_underruns_under_concurrent_allocator_and_cpu_stress() {
         let ring = Arc::new(PcmRing::with_capacity(65_536));
@@ -438,14 +513,11 @@ mod tests {
             }));
         }
 
-        // Pre-fill 16k samples (like initial playback cushion)
+        // The producer thread owns every write, including the initial cushion.
         let total_frames = 120_000usize;
-        let prefill: Vec<f32> = (0..16_000).map(|i| i as f32).collect();
-        assert_eq!(ring.push_slice(&prefill), 16_000);
-
         let r_prod = ring.clone();
         let producer = thread::spawn(move || {
-            let mut idx = 16_000usize;
+            let mut idx = 0usize;
             let end = total_frames * 2;
             let mut buf = vec![0.0f32; 2048];
             while idx < end {
