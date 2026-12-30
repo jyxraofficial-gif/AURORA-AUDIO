@@ -1102,6 +1102,8 @@ impl App {
             self.lib.settings["gamepad_haptics"] = self.shell.gamepad_haptics.into();
         }
         self.lib.save();
+        self.shell.save_dirty = false;
+        self.shell.pending_save_rev = self.shell.list_rev;
     }
     fn empty_song() -> &'static Song {
         static EMPTY: std::sync::OnceLock<Song> = std::sync::OnceLock::new();
@@ -2669,7 +2671,8 @@ impl App {
             self.start();
         } else {
             self.sync_bg_deck();
-            self.save();
+            self.shell.pending_save_rev = self.shell.list_rev;
+            self.shell.save_dirty = true;
             self.sync_os_media(true);
         }
     }
