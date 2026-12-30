@@ -1616,6 +1616,23 @@ mod media_transport {
         command.deck_generation == active_generation
     }
 
+    #[cfg(target_os = "android")]
+    pub(super) fn from_android(raw: &str) -> Option<BgCmd> {
+        match raw {
+            "play" => Some(BgCmd::Play),
+            // Historical Android behavior: Stop is a pause, not a decoder teardown.
+            "pause" | "stop" => Some(BgCmd::Pause),
+            "toggle" => Some(BgCmd::Toggle),
+            "next" => Some(BgCmd::Next),
+            "prev" => Some(BgCmd::Prev),
+            "shuffle" => Some(BgCmd::ToggleShuffle),
+            "repeat" => Some(BgCmd::CycleRepeat),
+            other => other.strip_prefix("seek:")
+                .and_then(|value| value.parse::<i64>().ok())
+                .map(BgCmd::SeekMs),
+        }
+    }
+
     pub(super) fn take_player_request(pending: &std::sync::atomic::AtomicU8) -> Option<BgCmd> {
         match pending.swap(0, std::sync::atomic::Ordering::AcqRel) {
             1 => Some(BgCmd::StartCurrent),
@@ -1739,6 +1756,16 @@ mod media_transport {
             assert!(matches!(super::take_player_request(&pending), Some(super::BgCmd::StopCurrent)));
         }
 
+        #[cfg(target_os = "android")]
+        #[test]
+        fn android_stop_is_translated_to_pause() {
+            assert!(matches!(super::from_android("stop"), Some(super::BgCmd::Pause)));
+            assert!(matches!(super::from_android("pause"), Some(super::BgCmd::Pause)));
+            assert!(matches!(super::from_android("next"), Some(super::BgCmd::Next)));
+            assert!(matches!(super::from_android("prev"), Some(super::BgCmd::Prev)));
+            assert!(matches!(super::from_android("seek:1234"), Some(super::BgCmd::SeekMs(1234))));
+        }
+
         #[test]
         fn sequenced_commands_preserve_order_and_reject_stale_deck_generation() {
             let commands = [
@@ -1857,21 +1884,13 @@ impl App {
                     while let Some(raw) = crate::android_bt::poll_media_command() {
                         crate::set_last_command(raw.clone());
                         let host = android_audio_host();
-                        match raw.as_str() {
-                            "play" => batch.push(BgCmd::Play),
-                            // Keep Android Stop mapped to Pause (do not stop/release the deck).
-                            "pause" | "stop" => batch.push(BgCmd::Pause),
-                            "toggle" => batch.push(BgCmd::Toggle),
-                            "next" => enqueue_android_sequenced_command(host, BgCmd::Next),
-                            "prev" => enqueue_android_sequenced_command(host, BgCmd::Prev),
-                            "shuffle" => batch.push(BgCmd::ToggleShuffle),
-                            "repeat" => batch.push(BgCmd::CycleRepeat),
-                            other => {
-                                if let Some(ms_str) = other.strip_prefix("seek:") {
-                                    if let Ok(ms) = ms_str.parse::<i64>() {
-                                        enqueue_android_sequenced_command(host, BgCmd::SeekMs(ms));
-                                    }
+                        if let Some(command) = media_transport::from_android(&raw) {
+                            match command {
+                                BgCmd::Next | BgCmd::Prev | BgCmd::SeekMs(_) => {
+                                    enqueue_android_sequenced_command(host, command);
                                 }
+                                // Stop remains Pause and never releases the decoder.
+                                other => batch.push(other),
                             }
                         }
                     }
