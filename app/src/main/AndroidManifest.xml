@@ -7,10 +7,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <application
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher"
+        android:icon="@drawable/ic_launcher"
         android:allowBackup="true"
-        android:label="Velora"
+        android:label="AURORA AUDIO"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <service
@@ -21,19 +20,6 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
-        <receiver
-            android:name=".widgets.VeloraStandardWidget"
-            android:exported="true">
-            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/velora_standard_widget_info" />
-        </receiver>
-        <receiver
-            android:name=".widgets.VeloraCassetteWidget"
-            android:exported="true">
-            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/velora_cassette_widget_info" />
-        </receiver>
-        <receiver android:name=".widgets.VeloraWidgetActionReceiver" android:exported="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

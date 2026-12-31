@@ -15,9 +15,7 @@ internal data class AuroraPalette(
 
 internal object AuroraPalettes {
     val all = listOf(
-        // OpenWalkman-inspired obsidian and warm-metal accent, implemented with native Compose.
-        AuroraPalette("walkman", "Walkman Gold", Color(0xFFF5CE79), Color(0xFF9A7738), Color(0xFFE6B85C), Color(0xFFFFE7A8), Color(0xFF090A0C), Color(0xFF191A1D)),
-        AuroraPalette("aurora", "Velora Blue", Color(0xFF8DAEFF), Color(0xFF315FA8), Color(0xFF65DCEB), Color(0xFFB6A0FF)),
+        AuroraPalette("aurora", "Aurora Blue", Color(0xFF8DAEFF), Color(0xFF315FA8), Color(0xFF65DCEB), Color(0xFFB6A0FF)),
         AuroraPalette("arctic", "Arctic Cyan", Color(0xFF62DDF5), Color(0xFF167D9D), Color(0xFF8EBBFF), Color(0xFFC1F5F3)),
         AuroraPalette("violet", "Nebula Violet", Color(0xFFB69CFF), Color(0xFF6848B8), Color(0xFF78C9FF), Color(0xFFFFA8D5)),
         AuroraPalette("emerald", "Emerald", Color(0xFF62D6B0), Color(0xFF187E65), Color(0xFF77D9E8), Color(0xFFB6E6A0)),
