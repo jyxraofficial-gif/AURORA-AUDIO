@@ -1221,13 +1221,6 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
         queueBuildJob = null
     }
 
-    fun playSong(song: Song) {
-        val index = libraryIndex.songIndicesByUri[song.uri]
-            ?.takeIf { songs.getOrNull(it)?.uri == song.uri }
-            ?: songs.indexOfFirst { it.uri == song.uri }
-        if (index >= 0) playSongAtIndex(index)
-    }
-
     fun playSongAtIndex(index: Int) {
         if (index !in songs.indices) return
         val selectedSongs = songs
@@ -1259,6 +1252,13 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
             player.play()
             currentIndex = index
         }
+    }
+
+    fun playSong(song: Song) {
+        val index = libraryIndex.songIndicesByUri[song.uri]
+            ?.takeIf { songs.getOrNull(it)?.uri == song.uri }
+            ?: songs.indexOfFirst { it.uri == song.uri }
+        if (index >= 0) playSongAtIndex(index)
     }
 
     fun queueSongNext(song: Song) {

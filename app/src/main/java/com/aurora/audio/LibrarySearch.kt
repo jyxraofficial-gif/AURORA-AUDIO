@@ -8,8 +8,10 @@ object LibrarySearch {
     fun normalize(value: String): String =
         Normalizer.normalize(value, Normalizer.Form.NFKC).lowercase(Locale.ROOT).trim()
 
-    fun matches(query: String, vararg fields: String?): Boolean {
-        val needle = normalize(query)
+    fun matches(query: String, vararg fields: String?): Boolean =
+        matchesNormalized(normalize(query), fields)
+
+    internal fun matchesNormalized(needle: String, fields: Array<out String?>): Boolean {
         if (needle.isEmpty()) return true
         return fields.any { field -> field != null && normalize(field).contains(needle) }
     }
