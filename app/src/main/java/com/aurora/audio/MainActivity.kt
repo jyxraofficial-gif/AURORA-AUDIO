@@ -280,10 +280,14 @@ class MainActivity : ComponentActivity() {
         getSharedPreferences("aurora_audio", MODE_PRIVATE)
             .edit().putBoolean("force_player_open", true).apply()
         setContent {
+            var showOpenWalkmanIntro by remember { mutableStateOf(true) }
             Box(Modifier.fillMaxSize()) {
                 AuroraAudioScreen(walkmanSounds)
                 if (!crashReport.isNullOrBlank()) {
                     CrashReportCard(crashReport)
+                }
+                if (showOpenWalkmanIntro) {
+                    OpenWalkmanIntro(onFinished = { showOpenWalkmanIntro = false })
                 }
             }
         }
