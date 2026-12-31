@@ -162,6 +162,7 @@ private suspend fun buildLibraryContent(
     favouriteSongs: Set<String>
 ): LibraryContent {
     val scanContext = currentCoroutineContext()
+    val normalizedSearchQuery = LibrarySearch.normalize(searchQuery)
     val filteredSongs = buildList {
         for (index in songs.indices) {
             if (index % 128 == 0) scanContext.ensureActive()
@@ -175,7 +176,10 @@ private suspend fun buildLibraryContent(
                 "Compressed" -> LibraryCollections.collection(song.uri, song.sampleRateHz) == AudioCollection.COMPRESSED
                 else -> true
             }
-            if (LibrarySearch.matches(searchQuery, song.title, song.artist, song.album, song.genre.orEmpty()) &&
+            if (LibrarySearch.matchesNormalized(
+                    normalizedSearchQuery,
+                    arrayOf(song.title, song.artist, song.album, song.genre.orEmpty())
+                ) &&
                 (libraryTab != "Favourites" || song.uri in favouriteSongs) &&
                 collectionMatches
             ) {
@@ -192,7 +196,7 @@ private suspend fun buildLibraryContent(
                 "Albums" -> song.album.takeIf { it.isNotBlank() }
                 "Artists" -> song.artist.takeIf { it.isNotBlank() }
                 else -> LibraryCollections.genreKey(song.genre)
-            } ?: return@forEach
+            } ?: return@forEachIndexed
             val previous = groups[group]
             groups[group] = if (previous == null) {
                 LibraryGroupSummary(song, 1)
@@ -492,9 +496,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val soundEngine by soundEngineState
+            val activeSoundEngine = soundEngine
             val crashReport by crashReportState
             Box(Modifier.fillMaxSize()) {
-                if (soundEngine == null) {
+                if (activeSoundEngine == null) {
                     Column(
                         Modifier.fillMaxSize().background(Background),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -505,7 +510,7 @@ class MainActivity : ComponentActivity() {
                         Text("Starting Velora…", color = Color.White)
                     }
                 } else {
-                    AuroraAudioScreen(soundEngine)
+                    AuroraAudioScreen(activeSoundEngine)
                     if (!crashReport.isNullOrBlank()) {
                         CrashReportCard(crashReport)
                     }
@@ -1220,10 +1225,10 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
         val index = libraryIndex.songIndicesByUri[song.uri]
             ?.takeIf { songs.getOrNull(it)?.uri == song.uri }
             ?: songs.indexOfFirst { it.uri == song.uri }
-        if (index >= 0) playSong(index)
+        if (index >= 0) playSongAtIndex(index)
     }
 
-    fun playSong(index: Int) {
+    fun playSongAtIndex(index: Int) {
         if (index !in songs.indices) return
         val selectedSongs = songs
         invalidateQueueBuild()
