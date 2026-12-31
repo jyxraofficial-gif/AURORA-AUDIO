@@ -27,6 +27,7 @@ import androidx.media3.session.MediaSessionService
 import com.aurora.audio.widgets.ACTION_REFRESH_WIDGETS
 import com.aurora.audio.widgets.VeloraWidgetActionReceiver
 import org.json.JSONObject
+import java.util.concurrent.Executors
 
 @UnstableApi
 class AuroraPlaybackService : MediaSessionService() {
@@ -76,17 +77,19 @@ class AuroraPlaybackService : MediaSessionService() {
                 activePlayer.stop()
                 activePlayer.clearMediaItems()
             }
-            val emptySnapshot = PlaybackQueueSnapshot(
-                tracks = emptyList(),
-                currentIndex = -1,
-                positionMs = 0L,
-                shuffleEnabled = false,
-                repeatMode = Player.REPEAT_MODE_OFF
-            )
-            playbackPreferences.edit()
-                .putString(PREF_PLAYBACK_QUEUE, PlaybackQueueSnapshotCodec.encode(emptySnapshot))
-                .putBoolean("force_player_open", false)
-                .apply()
+            queuePersistenceExecutor.execute {
+                val emptySnapshot = PlaybackQueueSnapshot(
+                    tracks = emptyList(),
+                    currentIndex = -1,
+                    positionMs = 0L,
+                    shuffleEnabled = false,
+                    repeatMode = Player.REPEAT_MODE_OFF
+                )
+                playbackPreferences.edit()
+                    .putString(PREF_PLAYBACK_QUEUE, PlaybackQueueSnapshotCodec.encode(emptySnapshot))
+                    .putBoolean("force_player_open", false)
+                    .apply()
+            }
             triggerNotificationUpdate()
             return Futures.immediateFuture(
                 SessionResult(SessionResult.RESULT_SUCCESS)
@@ -95,22 +98,50 @@ class AuroraPlaybackService : MediaSessionService() {
     }
 
     private var player: WalkmanMedia3Player? = null
+    private var playbackListener: Player.Listener? = null
+    private var persistedMediaItems: List<MediaItem> = emptyList()
     private val timerHandler = Handler(Looper.getMainLooper())
     private var sleepDeadlineMs: Long = 0L
     private val playbackPreferences by lazy { getSharedPreferences("aurora_audio", MODE_PRIVATE) }
     private val queueSaveHandler = Handler(Looper.getMainLooper())
+    private val queuePersistenceExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "Velora-Queue-Persistence")
+    }
     // Keep rapid successive decoder/source failures bounded. A track must play
     // continuously for the stability window before the failure streak is cleared.
     private val playbackErrorRecovery = PlaybackErrorRecoveryState()
     private var recoveryPending = false
     private var currentReplayGain = ReplayGainMetadata()
+    private var replayGainMode = ReplayGainMode.OFF
+    private var pendingReplayGainMode: ReplayGainMode? = null
     private val stablePlaybackRunnable = Runnable {
         playbackErrorRecovery.markStable()
     }
 
-    private fun selectedReplayGainMode(): ReplayGainMode = runCatching {
-        ReplayGainMode.valueOf(playbackPreferences.getString(PREF_REPLAY_GAIN_MODE, "OFF") ?: "OFF")
-    }.getOrDefault(ReplayGainMode.OFF)
+    private fun selectedReplayGainMode(): ReplayGainMode = replayGainMode
+
+    private fun initializePersistedState(activePlayer: WalkmanMedia3Player) {
+        queuePersistenceExecutor.execute {
+            playbackPreferences.all
+            val storedMode = runCatching {
+                ReplayGainMode.valueOf(playbackPreferences.getString(PREF_REPLAY_GAIN_MODE, "OFF") ?: "OFF")
+            }.getOrDefault(ReplayGainMode.OFF)
+            val crashRecoveryPending = playbackPreferences.getBoolean(PREF_CRASH_RECOVERY_PENDING, false)
+            if (crashRecoveryPending) {
+                playbackPreferences.edit()
+                    .remove(PREF_PLAYBACK_QUEUE)
+                    .putBoolean(PREF_CRASH_RECOVERY_PENDING, false)
+                    .apply()
+            }
+            queueSaveHandler.post {
+                if (player !== activePlayer) return@post
+                replayGainMode = pendingReplayGainMode ?: storedMode
+                applyReplayGain()
+                if (!crashRecoveryPending) restorePlaybackQueue(activePlayer)
+                restoreSleepTimer()
+            }
+        }
+    }
 
     private fun applyReplayGain() {
         player?.setReplayGainMultiplier(
@@ -156,8 +187,9 @@ class AuroraPlaybackService : MediaSessionService() {
     private fun clearSleepTimer() {
         timerHandler.removeCallbacks(sleepTimerRunnable)
         sleepDeadlineMs = 0L
-        getSharedPreferences("aurora_audio", MODE_PRIVATE)
-            .edit().remove(PREF_SLEEP_DEADLINE).apply()
+        queuePersistenceExecutor.execute {
+            playbackPreferences.edit().remove(PREF_SLEEP_DEADLINE).apply()
+        }
     }
 
     private fun scheduleSleepTimer(minutes: Int) {
@@ -167,8 +199,10 @@ class AuroraPlaybackService : MediaSessionService() {
             return
         }
         sleepDeadlineMs = SleepTimerDeadline.afterMinutes(minutes, System.currentTimeMillis())
-        getSharedPreferences("aurora_audio", MODE_PRIVATE)
-            .edit().putLong(PREF_SLEEP_DEADLINE, sleepDeadlineMs).apply()
+        val deadline = sleepDeadlineMs
+        queuePersistenceExecutor.execute {
+            playbackPreferences.edit().putLong(PREF_SLEEP_DEADLINE, deadline).apply()
+        }
         timerHandler.postDelayed(sleepTimerRunnable, minutes * 60_000L)
     }
 
@@ -184,32 +218,44 @@ class AuroraPlaybackService : MediaSessionService() {
         }
     }
 
-    private fun persistPlaybackQueue() {
+    private fun persistPlaybackQueue(captureQueue: Boolean = false) {
         val activePlayer = player ?: return
-        val tracks = (0 until activePlayer.mediaItemCount).map { index ->
-            val item = activePlayer.getMediaItemAt(index)
-            val metadata = item.mediaMetadata
-            PersistedTrack(
-                mediaId = item.mediaId,
-                uri = item.localConfiguration?.uri?.toString().orEmpty(),
-                title = metadata.title?.toString() ?: "Unknown title",
-                artist = metadata.artist?.toString() ?: "Unknown artist",
-                album = metadata.albumTitle?.toString() ?: "Unknown album",
-                artworkUri = metadata.artworkUri?.toString()
+        if (captureQueue) {
+            persistedMediaItems = (0 until activePlayer.mediaItemCount).map(activePlayer::getMediaItemAt)
+        }
+        val mediaItems = persistedMediaItems
+        val currentIndex = activePlayer.currentMediaItemIndex
+        val positionMs = activePlayer.currentPosition.coerceAtLeast(0L)
+        val shuffleEnabled = activePlayer.shuffleModeEnabled
+        val repeatMode = activePlayer.repeatMode
+        val wasPlaying = activePlayer.playWhenReady
+        queuePersistenceExecutor.execute {
+            val tracks = mediaItems.mapNotNull { item ->
+                val uri = item.localConfiguration?.uri?.toString().orEmpty()
+                if (uri.isBlank()) return@mapNotNull null
+                val metadata = item.mediaMetadata
+                PersistedTrack(
+                    mediaId = item.mediaId,
+                    uri = uri,
+                    title = metadata.title?.toString() ?: "Unknown title",
+                    artist = metadata.artist?.toString() ?: "Unknown artist",
+                    album = metadata.albumTitle?.toString() ?: "Unknown album",
+                    artworkUri = metadata.artworkUri?.toString()
+                )
+            }
+            val hasPersistableTracks = tracks.isNotEmpty()
+            val snapshot = PlaybackQueueSnapshot(
+                tracks = tracks,
+                currentIndex = if (hasPersistableTracks) currentIndex else -1,
+                positionMs = if (hasPersistableTracks) positionMs else 0L,
+                shuffleEnabled = shuffleEnabled,
+                repeatMode = repeatMode,
+                wasPlaying = wasPlaying
             )
-        }.filter { it.uri.isNotBlank() }
-        val hasPersistableTracks = tracks.isNotEmpty()
-        val snapshot = PlaybackQueueSnapshot(
-            tracks = tracks,
-            currentIndex = if (hasPersistableTracks) activePlayer.currentMediaItemIndex else -1,
-            positionMs = if (hasPersistableTracks) activePlayer.currentPosition.coerceAtLeast(0L) else 0L,
-            shuffleEnabled = activePlayer.shuffleModeEnabled,
-            repeatMode = activePlayer.repeatMode,
-            wasPlaying = activePlayer.playWhenReady
-        )
-        playbackPreferences.edit()
-            .putString(PREF_PLAYBACK_QUEUE, PlaybackQueueSnapshotCodec.encode(snapshot))
-            .apply()
+            playbackPreferences.edit()
+                .putString(PREF_PLAYBACK_QUEUE, PlaybackQueueSnapshotCodec.encode(snapshot))
+                .apply()
+        }
     }
 
     /**
@@ -264,33 +310,39 @@ class AuroraPlaybackService : MediaSessionService() {
     }
 
     private fun restorePlaybackQueue(activePlayer: WalkmanMedia3Player) {
-        val snapshot = PlaybackQueueSnapshotCodec.decode(
-            playbackPreferences.getString(PREF_PLAYBACK_QUEUE, null)
-        ) ?: return
-        if (snapshot.tracks.isEmpty()) return
-        val mediaItems = snapshot.tracks.map { track ->
-            MediaItem.Builder()
-                .setMediaId(track.mediaId)
-                .setUri(Uri.parse(track.uri))
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle(track.title)
-                        .setArtist(track.artist)
-                        .setAlbumTitle(track.album)
-                        .apply { track.artworkUri?.let { setArtworkUri(Uri.parse(it)) } }
-                        .build()
-                )
-                .build()
+        queuePersistenceExecutor.execute {
+            val snapshot = PlaybackQueueSnapshotCodec.decode(
+                playbackPreferences.getString(PREF_PLAYBACK_QUEUE, null)
+            )
+            val mediaItems = snapshot?.tracks?.map { track ->
+                MediaItem.Builder()
+                    .setMediaId(track.mediaId)
+                    .setUri(Uri.parse(track.uri))
+                    .setMediaMetadata(
+                        MediaMetadata.Builder()
+                            .setTitle(track.title)
+                            .setArtist(track.artist)
+                            .setAlbumTitle(track.album)
+                            .apply { track.artworkUri?.let { setArtworkUri(Uri.parse(it)) } }
+                            .build()
+                    )
+                    .build()
+            }
+            queueSaveHandler.post {
+                if (player !== activePlayer || activePlayer.mediaItemCount > 0 ||
+                    snapshot == null || mediaItems.isNullOrEmpty()
+                ) return@post
+                activePlayer.setMediaItems(mediaItems, snapshot.currentIndex, snapshot.positionMs)
+                activePlayer.shuffleModeEnabled = snapshot.shuffleEnabled
+                activePlayer.repeatMode = snapshot.repeatMode.takeIf {
+                    it == Player.REPEAT_MODE_OFF || it == Player.REPEAT_MODE_ONE || it == Player.REPEAT_MODE_ALL
+                } ?: Player.REPEAT_MODE_OFF
+                activePlayer.prepare()
+                // Restore the last requested playback state. A paused/stopped snapshot stays paused;
+                // an interrupted active session resumes once its restored item is prepared.
+                activePlayer.playWhenReady = snapshot.wasPlaying
+            }
         }
-        activePlayer.setMediaItems(mediaItems, snapshot.currentIndex, snapshot.positionMs)
-        activePlayer.shuffleModeEnabled = snapshot.shuffleEnabled
-        activePlayer.repeatMode = snapshot.repeatMode.takeIf {
-            it == Player.REPEAT_MODE_OFF || it == Player.REPEAT_MODE_ONE || it == Player.REPEAT_MODE_ALL
-        } ?: Player.REPEAT_MODE_OFF
-        activePlayer.prepare()
-        // Restore the last requested playback state. A paused/stopped snapshot stays paused;
-        // an interrupted active session resumes once its restored item is prepared.
-        activePlayer.playWhenReady = snapshot.wasPlaying
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -299,7 +351,11 @@ class AuroraPlaybackService : MediaSessionService() {
         } else if (intent?.action == ACTION_SET_REPLAY_GAIN) {
             val requested = intent.getStringExtra(EXTRA_REPLAY_GAIN_MODE).orEmpty()
             val mode = runCatching { ReplayGainMode.valueOf(requested) }.getOrDefault(ReplayGainMode.OFF)
-            playbackPreferences.edit().putString(PREF_REPLAY_GAIN_MODE, mode.name).apply()
+            pendingReplayGainMode = mode
+            replayGainMode = mode
+            queuePersistenceExecutor.execute {
+                playbackPreferences.edit().putString(PREF_REPLAY_GAIN_MODE, mode.name).apply()
+            }
             applyReplayGain()
         }
         return super.onStartCommand(intent, flags, startId)
@@ -308,52 +364,42 @@ class AuroraPlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
 
-        val walkmanPlayer = WalkmanMedia3Player(contentResolver).apply {
-            addListener(object : Player.Listener {
-                override fun onPlayerError(error: PlaybackException) {
-                    queueSaveHandler.removeCallbacks(stablePlaybackRunnable)
-                    recoverFromPlaybackError()
-                }
-                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                    currentReplayGain = ReplayGainMetadata()
-                    readReplayGainFromNativeTrack()
-                    persistPlaybackQueue()
-                    refreshHomeScreenWidgets()
-                }
-                override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    queueSaveHandler.removeCallbacks(stablePlaybackRunnable)
-                    if (isPlaying) queueSaveHandler.postDelayed(stablePlaybackRunnable, STABLE_PLAYBACK_RESET_MS)
-                    persistPlaybackQueue()
-                    refreshHomeScreenWidgets()
-                }
-                override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
-                    persistPlaybackQueue()
-                }
-                override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
-                    persistPlaybackQueue()
-                }
-                override fun onPlaybackStateChanged(playbackState: Int) {
-                    persistPlaybackQueue()
-                    refreshHomeScreenWidgets()
-                }
-                override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = persistPlaybackQueue()
-                override fun onRepeatModeChanged(repeatMode: Int) = persistPlaybackQueue()
-            })
+        val listener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                queueSaveHandler.removeCallbacks(stablePlaybackRunnable)
+                recoverFromPlaybackError()
+            }
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                currentReplayGain = ReplayGainMetadata()
+                readReplayGainFromNativeTrack()
+                persistPlaybackQueue()
+                refreshHomeScreenWidgets()
+            }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                queueSaveHandler.removeCallbacks(stablePlaybackRunnable)
+                if (isPlaying) queueSaveHandler.postDelayed(stablePlaybackRunnable, STABLE_PLAYBACK_RESET_MS)
+                persistPlaybackQueue()
+                refreshHomeScreenWidgets()
+            }
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                persistPlaybackQueue()
+            }
+            override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+                persistPlaybackQueue(captureQueue = true)
+            }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) readReplayGainFromNativeTrack()
+                persistPlaybackQueue()
+                refreshHomeScreenWidgets()
+            }
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = persistPlaybackQueue()
+            override fun onRepeatModeChanged(repeatMode: Int) = persistPlaybackQueue()
         }
+        val walkmanPlayer = WalkmanMedia3Player(contentResolver).apply { addListener(listener) }
+        playbackListener = listener
 
         player = walkmanPlayer
         currentReplayGain = ReplayGainMetadata()
-        applyReplayGain()
-        val crashRecoveryPending = playbackPreferences.getBoolean(PREF_CRASH_RECOVERY_PENDING, false)
-        if (crashRecoveryPending) {
-            playbackPreferences.edit()
-                .remove(PREF_PLAYBACK_QUEUE)
-                .putBoolean(PREF_CRASH_RECOVERY_PENDING, false)
-                .apply()
-        } else {
-            restorePlaybackQueue(walkmanPlayer)
-        }
-        readReplayGainFromNativeTrack()
         val sessionActivity = PendingIntent.getActivity(
             this,
             0,
@@ -368,8 +414,8 @@ class AuroraPlaybackService : MediaSessionService() {
             .setCallback(mediaSessionCallback)
             .setMediaButtonPreferences(listOf(stopAndCloseButton))
             .build()
+        initializePersistedState(walkmanPlayer)
         refreshHomeScreenWidgets()
-        restoreSleepTimer()
         queueSaveHandler.postDelayed(queueSaveRunnable, QUEUE_SAVE_INTERVAL_MS)
     }
 
@@ -388,11 +434,16 @@ class AuroraPlaybackService : MediaSessionService() {
         queueSaveHandler.removeCallbacks(stablePlaybackRunnable)
         persistPlaybackQueue()
         timerHandler.removeCallbacks(sleepTimerRunnable)
+        player?.let { activePlayer ->
+            playbackListener?.let(activePlayer::removeListener)
+        }
+        playbackListener = null
         mediaSession?.release()
         mediaSession = null
         player?.release()
         (player as? java.io.Closeable)?.close()
         player = null
+        queuePersistenceExecutor.shutdown()
         super.onDestroy()
     }
 

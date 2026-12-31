@@ -18,6 +18,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlin.math.exp
 import kotlin.math.ln
@@ -98,10 +101,13 @@ fun ParametricEqPanel(
 @Composable
 fun DspDiagnosticsPanel(diagnostics: DspAudioDiagnostics, accentColor: Color) {
     var snapshot by remember { mutableStateOf(diagnostics.snapshot()) }
-    LaunchedEffect(diagnostics) {
-        while (true) {
-            snapshot = diagnostics.snapshot()
-            delay(750)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(diagnostics, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                snapshot = diagnostics.snapshot()
+                delay(750)
+            }
         }
     }
     fun dbfs(value: Float): String =

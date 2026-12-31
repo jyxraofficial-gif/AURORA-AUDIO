@@ -76,4 +76,15 @@ class TtmlLyricsParserTest {
     @Test fun rejectsOversizedDocuments() {
         assertTrue(TtmlLyricsParser.parse("<tt>" + "x".repeat(2 * 1024 * 1024) + "</tt>").isEmpty())
     }
+
+    @Test fun rejectsExcessivelyNestedTimedSpansWithoutRecursingUnboundedly() {
+        val xml = buildString {
+            append("<tt><body><p>")
+            repeat(256) { append("<span>") }
+            append("nested")
+            repeat(256) { append("</span>") }
+            append("</p></body></tt>")
+        }
+        assertTrue(TtmlLyricsParser.parse(xml).isEmpty())
+    }
 }

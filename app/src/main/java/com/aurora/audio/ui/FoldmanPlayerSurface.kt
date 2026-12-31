@@ -67,17 +67,19 @@ fun FoldmanPlayerSurface(
     onNext: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val motion = rememberInfiniteTransition(label = "cassette-reels")
-    val reelAngle by motion.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "reel-angle"
-    )
-    val angle = if (isPlaying) reelAngle else 0f
+    val angle = if (isPlaying) {
+        val motion = rememberInfiniteTransition(label = "cassette-reels")
+        val reelAngle by motion.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "reel-angle"
+        )
+        reelAngle
+    } else 0f
 
     Column(
         modifier = modifier.fillMaxWidth(),

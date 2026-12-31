@@ -62,7 +62,7 @@ object TtmlLyricsParser {
                     ?.let { parseTime(it, effectiveFrameRate, tickRate, subFrameRate) }
                     ?.let { safeAdd(begin, it) }
             val segments = mutableListOf<Segment>()
-            collectSegments(paragraph, begin, end, effectiveFrameRate, tickRate, subFrameRate, segments)
+            collectSegments(paragraph, begin, end, effectiveFrameRate, tickRate, subFrameRate, 0, segments)
             val text = segments.joinToString("") { it.text }.replace(Regex("\\s+"), " ").trim()
             if (text.isEmpty()) continue
             val start = safeAdd(begin, additionalOffsetMs).coerceAtLeast(0L)
@@ -85,6 +85,7 @@ object TtmlLyricsParser {
         frameRate: Double,
         tickRate: Double,
         subFrameRate: Double,
+        depth: Int,
         output: MutableList<Segment>
     ) {
         var cursor = parentStart
@@ -104,6 +105,7 @@ object TtmlLyricsParser {
                         output += Segment(null, null, " ")
                         continue
                     }
+                    if (depth >= MAX_NESTED_SPAN_DEPTH) continue
                     val hasBegin = childElement.hasAttribute("begin")
                     val relativeBegin = parseTime(childElement.getAttribute("begin"), frameRate, tickRate, subFrameRate)
                     val childStart = relativeBegin?.let { safeAdd(parentStart, it) } ?: cursor
@@ -113,7 +115,7 @@ object TtmlLyricsParser {
                     val childEnd = explicitEnd ?: duration?.let { safeAdd(childStart, it) } ?: parentEnd
                     val segmentStart = if (hasBegin) childStart else null
                     val before = output.size
-                    collectSegments(childElement, childStart, childEnd, frameRate, tickRate, subFrameRate, output)
+                    collectSegments(childElement, childStart, childEnd, frameRate, tickRate, subFrameRate, depth + 1, output)
                     if (segmentStart != null && output.size == before) {
                         output += Segment(segmentStart, childEnd, childElement.textContent.orEmpty())
                     } else if (segmentStart != null) {
@@ -183,6 +185,7 @@ object TtmlLyricsParser {
     }
 
     private const val MAX_DOCUMENT_CHARS = 2 * 1024 * 1024
+    private const val MAX_NESTED_SPAN_DEPTH = 128
 
     private fun safeAdd(a: Long, b: Long): Long =
         if (b > 0 && a > Long.MAX_VALUE - b) Long.MAX_VALUE

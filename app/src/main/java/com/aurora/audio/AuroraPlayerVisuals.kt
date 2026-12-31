@@ -223,16 +223,19 @@ internal fun VeloraCassetteDeck(
     isPlaying: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val reelTransition = rememberInfiniteTransition(label = "velora-cassette-reels")
-    val reelRotation by reelTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "reel-rotation"
-    )
+    val reelRotation = if (isPlaying) {
+        val reelTransition = rememberInfiniteTransition(label = "velora-cassette-reels")
+        val rotation by reelTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2800, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "reel-rotation"
+        )
+        rotation
+    } else 0f
 
     Box(
         modifier = modifier

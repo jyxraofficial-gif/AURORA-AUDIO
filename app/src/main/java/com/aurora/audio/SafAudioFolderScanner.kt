@@ -5,6 +5,9 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * Bounded recursive SAF scanner for user-selected audio folders.
@@ -24,7 +27,8 @@ internal object SafAudioFolderScanner {
         Document.COLUMN_MIME_TYPE
     )
 
-    fun scan(context: Context, treeUri: Uri): List<Song> {
+    suspend fun scan(context: Context, treeUri: Uri): List<Song> {
+        val scanContext = currentCoroutineContext()
         val resolver = context.contentResolver
         val rootId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }
             .getOrNull() ?: return emptyList()
@@ -33,6 +37,7 @@ internal object SafAudioFolderScanner {
         val budget = SafScanBudget(MAX_DOCUMENTS, MAX_DIRECTORIES, MAX_DEPTH)
 
         fun walk(parentId: String, depth: Int) {
+            scanContext.ensureActive()
             if (!budget.enterDirectory(depth) || results.size >= MAX_TRACKS || !visited.add(parentId)) return
             val childrenUri = runCatching {
                 DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId)
@@ -50,6 +55,7 @@ internal object SafAudioFolderScanner {
                     if (idColumn < 0 || nameColumn < 0 || mimeColumn < 0) return@use
 
                     while (runCatching { cursor.moveToNext() }.getOrDefault(false)) {
+                        scanContext.ensureActive()
                         if (!budget.visitDocument() || results.size >= MAX_TRACKS) break
                         val documentId = runCatching { cursor.getString(idColumn) }.getOrNull() ?: continue
                         val name = runCatching { cursor.getString(nameColumn) }.getOrNull().orEmpty()
@@ -72,6 +78,8 @@ internal object SafAudioFolderScanner {
                         if (results.size >= MAX_TRACKS) break
                     }
                 }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
             } catch (_: Exception) {
                 // Some document providers fail mid-cursor; keep tracks already discovered.
             }

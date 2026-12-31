@@ -13,6 +13,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -27,15 +30,18 @@ fun AudioDiagnosticsPanel(isPlaying: Boolean, accentColor: Color, modifier: Modi
     var snapshot by remember { mutableStateOf(diagnostics.snapshot()) }
     var bars by remember { mutableStateOf(FloatArray(24)) }
     val outputs = remember(context) { getAvailableOutputs(context) }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    LaunchedEffect(isPlaying) {
-        snapshot = diagnostics.snapshot()
-        while (isPlaying) {
-            delay(100)
-            val latest = diagnostics.snapshot()
-            snapshot = latest
-            if (latest.sampleRateHz > 0 && diagnostics.copySpectrumWindow(samples) > 0) {
-                bars = withContext(Dispatchers.Default) { fft.analyze(samples, latest.sampleRateHz) }
+    LaunchedEffect(isPlaying, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            snapshot = diagnostics.snapshot()
+            while (isPlaying) {
+                delay(100)
+                val latest = diagnostics.snapshot()
+                snapshot = latest
+                if (latest.sampleRateHz > 0 && diagnostics.copySpectrumWindow(samples) > 0) {
+                    bars = withContext(Dispatchers.Default) { fft.analyze(samples, latest.sampleRateHz) }
+                }
             }
         }
     }

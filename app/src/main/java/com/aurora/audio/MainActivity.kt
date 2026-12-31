@@ -58,6 +58,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaController
@@ -66,6 +69,7 @@ import androidx.media3.common.Player
 import com.aurora.audio.dsp.AuroraDspRuntime
 import com.aurora.audio.ui.FoldmanPlayerSurface
 import com.aurora.audio.metadata.ReplayGainMode
+import com.aurora.audio.metadata.BoundedTextReader
 import com.aurora.audio.metadata.LrcLyricsParser
 import com.aurora.audio.metadata.TtmlLyricsParser
 import com.aurora.audio.metadata.TimedLyricLine
@@ -74,9 +78,14 @@ import com.aurora.audio.dsp.ParametricEqPanel
 import com.aurora.audio.dsp.AudioDiagnosticsPanel
 import com.aurora.audio.bluetooth.BluetoothAudioRoutePanel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import java.util.concurrent.Executors
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -94,6 +103,109 @@ data class Playlist(
     val name: String,
     val songUris: List<String>
 )
+
+private data class LibraryGroupSummary(val firstSong: Song, val trackCount: Int)
+
+private data class LibraryContent(
+    val filteredSongs: List<IndexedValue<Song>>,
+    val groupSummaries: Map<String, LibraryGroupSummary>,
+    val groups: List<String>
+)
+
+private fun findActiveLyricIndex(lines: List<TimedLyricLine>, positionMs: Long): Int {
+    var low = 0
+    var high = lines.lastIndex
+    var activeIndex = -1
+    while (low <= high) {
+        val middle = (low + high) ushr 1
+        if (lines[middle].startMs <= positionMs) {
+            activeIndex = middle
+            low = middle + 1
+        } else {
+            high = middle - 1
+        }
+    }
+    return activeIndex
+}
+
+private data class LibraryIndex(
+    val sourceSongs: List<Song>,
+    val songsByUri: Map<String, Song>,
+    val songIndicesByUri: Map<String, Int>,
+    val mediaItems: List<MediaItem>,
+    val artistCount: Int,
+    val albumCount: Int
+)
+
+private suspend fun buildLibraryIndex(songs: List<Song>): LibraryIndex {
+    val scanContext = currentCoroutineContext()
+    val songsByUri = HashMap<String, Song>(songs.size)
+    val songIndicesByUri = HashMap<String, Int>(songs.size)
+    val mediaItems = ArrayList<MediaItem>(songs.size)
+    val artists = HashSet<String>()
+    val albums = HashSet<String>()
+    songs.forEachIndexed { index, song ->
+        if (index % 128 == 0) scanContext.ensureActive()
+        songsByUri[song.uri] = song
+        songIndicesByUri[song.uri] = index
+        mediaItems.add(song.toMediaItem())
+        artists.add(song.artist)
+        albums.add(song.album)
+    }
+    return LibraryIndex(songs, songsByUri, songIndicesByUri, mediaItems, artists.size, albums.size)
+}
+
+private suspend fun buildLibraryContent(
+    songs: List<Song>,
+    searchQuery: String,
+    libraryTab: String,
+    favouriteSongs: Set<String>
+): LibraryContent {
+    val scanContext = currentCoroutineContext()
+    val filteredSongs = buildList {
+        for (index in songs.indices) {
+            if (index % 128 == 0) scanContext.ensureActive()
+            val song = songs[index]
+            val collectionMatches = when (libraryTab) {
+                "Lossless" -> {
+                    val collection = LibraryCollections.collection(song.uri, song.sampleRateHz)
+                    collection == AudioCollection.LOSSLESS || collection == AudioCollection.HI_RES
+                }
+                "DSD" -> LibraryCollections.collection(song.uri, song.sampleRateHz) == AudioCollection.DSD
+                "Compressed" -> LibraryCollections.collection(song.uri, song.sampleRateHz) == AudioCollection.COMPRESSED
+                else -> true
+            }
+            if (LibrarySearch.matches(searchQuery, song.title, song.artist, song.album, song.genre.orEmpty()) &&
+                (libraryTab != "Favourites" || song.uri in favouriteSongs) &&
+                collectionMatches
+            ) {
+                add(IndexedValue(index, song))
+            }
+        }
+    }
+    val groups = linkedMapOf<String, LibraryGroupSummary>()
+    if (libraryTab == "Albums" || libraryTab == "Artists" || libraryTab == "Genres") {
+        filteredSongs.forEachIndexed { index, indexed ->
+            if (index % 128 == 0) scanContext.ensureActive()
+            val song = indexed.value
+            val group = when (libraryTab) {
+                "Albums" -> song.album.takeIf { it.isNotBlank() }
+                "Artists" -> song.artist.takeIf { it.isNotBlank() }
+                else -> LibraryCollections.genreKey(song.genre)
+            } ?: return@forEach
+            val previous = groups[group]
+            groups[group] = if (previous == null) {
+                LibraryGroupSummary(song, 1)
+            } else {
+                previous.copy(trackCount = previous.trackCount + 1)
+            }
+        }
+    }
+    scanContext.ensureActive()
+    val sortedGroups = groups.keys.sortedWith(String.CASE_INSENSITIVE_ORDER)
+    scanContext.ensureActive()
+    return LibraryContent(filteredSongs, groups, sortedGroups)
+}
 
 private fun MediaItem.toSong(): Song {
     val metadata = mediaMetadata
@@ -121,6 +233,92 @@ private fun readSourceSampleRateHz(context: Context, uri: Uri): Int? {
     }
 }
 
+private suspend fun loadMediaStoreSongs(context: Context): List<Song> {
+    val scanContext = currentCoroutineContext()
+    val result = mutableListOf<Song>()
+    val genreByAudioId = mutableMapOf<Long, String>()
+    val genresUri = MediaStore.Audio.Genres.getContentUri("external")
+    context.contentResolver.query(
+        genresUri,
+        arrayOf(MediaStore.Audio.Genres._ID, MediaStore.Audio.Genres.NAME),
+        null, null, null
+    )?.use { genreCursor ->
+        val genreIdColumn = genreCursor.getColumnIndexOrThrow(MediaStore.Audio.Genres._ID)
+        val genreNameColumn = genreCursor.getColumnIndexOrThrow(MediaStore.Audio.Genres.NAME)
+        while (genreCursor.moveToNext()) {
+            scanContext.ensureActive()
+            val genreId = genreCursor.getLong(genreIdColumn)
+            val genreName = genreCursor.getString(genreNameColumn)?.takeIf { it.isNotBlank() } ?: continue
+            val membersUri = MediaStore.Audio.Genres.Members.getContentUri("external", genreId)
+            context.contentResolver.query(
+                membersUri, arrayOf(MediaStore.Audio.Genres.Members.AUDIO_ID), null, null, null
+            )?.use { memberCursor ->
+                val audioIdColumn = memberCursor.getColumnIndexOrThrow(MediaStore.Audio.Genres.Members.AUDIO_ID)
+                while (memberCursor.moveToNext()) {
+                    scanContext.ensureActive()
+                    val audioId = memberCursor.getLong(audioIdColumn)
+                    val previous = genreByAudioId[audioId]
+                    genreByAudioId[audioId] = if (previous == null) genreName else "$previous / $genreName"
+                }
+            }
+        }
+    }
+
+    val projection = arrayOf(
+        MediaStore.Audio.Media.TITLE,
+        MediaStore.Audio.Media.ARTIST,
+        MediaStore.Audio.Media.ALBUM,
+        MediaStore.Audio.Media.ALBUM_ID,
+        MediaStore.Audio.Media._ID,
+        MediaStore.Audio.Media.MIME_TYPE,
+        MediaStore.Audio.Media.DISPLAY_NAME
+    )
+    val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+    context.contentResolver.query(
+        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+        projection,
+        selection,
+        null,
+        "${MediaStore.Audio.Media.TITLE} ASC"
+    )?.use { cursor ->
+        val titleColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+        val artistColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+        val albumColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+        val albumIdColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
+        val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+        val mimeColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
+        val displayNameColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+
+        while (cursor.moveToNext()) {
+            scanContext.ensureActive()
+            if (!AudioFileEligibility.isPlayableAudio(
+                    cursor.getString(mimeColumn),
+                    cursor.getString(displayNameColumn)
+                )
+            ) continue
+
+            val audioId = cursor.getLong(idColumn)
+            val songUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, audioId)
+            val songUriString = songUri.toString()
+            val sourceSampleRate = if (LibraryCollections.collection(songUriString) == AudioCollection.LOSSLESS) {
+                readSourceSampleRateHz(context, songUri)
+            } else null
+            result.add(
+                Song(
+                    title = cursor.getString(titleColumn) ?: "Unknown title",
+                    artist = cursor.getString(artistColumn) ?: "Unknown artist",
+                    album = cursor.getString(albumColumn) ?: "Unknown album",
+                    uri = songUriString,
+                    artworkUri = "content://media/external/audio/albumart/${cursor.getLong(albumIdColumn)}",
+                    genre = genreByAudioId[audioId],
+                    sampleRateHz = sourceSampleRate
+                )
+            )
+        }
+    }
+    return result
+}
+
 private fun Song.toMediaItem(): MediaItem = MediaItem.Builder()
     .setMediaId(uri)
     .setUri(uri)
@@ -133,6 +331,17 @@ private fun Song.toMediaItem(): MediaItem = MediaItem.Builder()
             .build()
     )
     .build()
+
+private suspend fun buildMediaItems(songs: List<Song>): List<MediaItem> =
+    withContext(Dispatchers.Default) {
+        val conversionContext = currentCoroutineContext()
+        buildList(songs.size) {
+            songs.forEachIndexed { index, song ->
+                if (index % 128 == 0) conversionContext.ensureActive()
+                add(song.toMediaItem())
+            }
+        }
+    }
 
 private fun loadPlaylists(context: Context): List<Playlist> {
     val preferences = context.getSharedPreferences(
@@ -271,19 +480,50 @@ private fun CrashReportCard(report: String?) {
 
 @OptIn(markerClass = [UnstableApi::class])
 class MainActivity : ComponentActivity() {
-    private lateinit var walkmanSounds: WalkmanUiSoundEngine
+    private var walkmanSounds: WalkmanUiSoundEngine? = null
+    private var isForeground = true
+    private val preferenceIoExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "Velora-Activity-Preferences")
+    }
+    private val soundEngineState = mutableStateOf<WalkmanUiSoundEngine?>(null)
+    private val crashReportState = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        walkmanSounds = WalkmanUiSoundEngine(this)
-        val crashReport = CrashDiagnostics.inspectPreviousExit(this)
-        getSharedPreferences("aurora_audio", MODE_PRIVATE)
-            .edit().putBoolean("force_player_open", true).apply()
         setContent {
+            val soundEngine by soundEngineState
+            val crashReport by crashReportState
             Box(Modifier.fillMaxSize()) {
-                AuroraAudioScreen(walkmanSounds)
-                if (!crashReport.isNullOrBlank()) {
-                    CrashReportCard(crashReport)
+                if (soundEngine == null) {
+                    Column(
+                        Modifier.fillMaxSize().background(Background),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        CircularProgressIndicator(color = Accent)
+                        Spacer(Modifier.height(16.dp))
+                        Text("Starting Velora…", color = Color.White)
+                    }
+                } else {
+                    AuroraAudioScreen(soundEngine)
+                    if (!crashReport.isNullOrBlank()) {
+                        CrashReportCard(crashReport)
+                    }
+                }
+            }
+        }
+        preferenceIoExecutor.execute {
+            getSharedPreferences("aurora_audio", MODE_PRIVATE).all
+            val report = CrashDiagnostics.inspectPreviousExit(this)
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                getSharedPreferences("aurora_audio", MODE_PRIVATE)
+                    .edit().putBoolean("force_player_open", true).apply()
+                WalkmanUiSoundEngine(this).also {
+                    it.setForeground(isForeground)
+                    walkmanSounds = it
+                    crashReportState.value = report
+                    soundEngineState.value = it
                 }
             }
         }
@@ -291,26 +531,40 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        walkmanSounds.setForeground(true)
+        isForeground = true
+        walkmanSounds?.setForeground(true)
     }
 
     override fun onPause() {
-        walkmanSounds.setForeground(false)
+        isForeground = false
+        walkmanSounds?.setForeground(false)
         super.onPause()
     }
 
     override fun onDestroy() {
-        getSharedPreferences("aurora_audio", MODE_PRIVATE).edit()
-            .putBoolean("activity_launch_in_progress", false).apply()
-        walkmanSounds.release()
+        if (soundEngineState.value != null) {
+            getSharedPreferences("aurora_audio", MODE_PRIVATE).edit()
+                .putBoolean("activity_launch_in_progress", false).apply()
+        } else {
+            preferenceIoExecutor.execute {
+                getSharedPreferences("aurora_audio", MODE_PRIVATE).edit()
+                    .putBoolean("activity_launch_in_progress", false).apply()
+            }
+        }
+        preferenceIoExecutor.shutdown()
+        walkmanSounds?.release()
+        walkmanSounds = null
         super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        getSharedPreferences("aurora_audio", MODE_PRIVATE)
-            .edit().putBoolean("force_player_open", true).apply()
+        val update = {
+            getSharedPreferences("aurora_audio", MODE_PRIVATE)
+                .edit().putBoolean("force_player_open", true).apply()
+        }
+        if (soundEngineState.value != null) update() else preferenceIoExecutor.execute { update() }
     }
 }
 
@@ -390,6 +644,7 @@ fun AuroraAudioScreen(soundEngine: WalkmanUiSoundEngine) {
 @Composable
 private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSoundEngine) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var uiSfxEnabled by remember { mutableStateOf(soundEngine.isEnabled()) }
     var uiSfxVolume by remember { mutableFloatStateOf(soundEngine.volume()) }
 
@@ -416,9 +671,8 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
     }
 
     var songs by remember { mutableStateOf<List<Song>>(emptyList()) }
-    var playlists by remember {
-        mutableStateOf(loadPlaylists(context))
-    }
+    var playlists by remember { mutableStateOf(emptyList<Playlist>()) }
+    var playlistsLoaded by remember { mutableStateOf(false) }
     var selectedPlaylist by remember { mutableStateOf<String?>(null) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
@@ -426,8 +680,25 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
     var playlistToRename by remember { mutableStateOf<String?>(null) }
     var playlistToDelete by remember { mutableStateOf<String?>(null) }
     var playbackQueue by remember { mutableStateOf<List<Song>>(emptyList()) }
+    var libraryQueueSource by remember { mutableStateOf<List<Song>?>(null) }
+    var queueBuildRequest by remember { mutableIntStateOf(0) }
+    var queueBuildJob by remember { mutableStateOf<Job?>(null) }
+    var queueTimelineRevision by remember { mutableIntStateOf(0) }
     val queueBookmarkStore = remember(context) { QueueBookmarkStore(context) }
-    var queueBookmarks by remember(context) { mutableStateOf(queueBookmarkStore.all()) }
+    var queueBookmarks by remember(context) { mutableStateOf(emptyList<QueueBookmark>()) }
+    var queueBookmarksLoaded by remember(context) { mutableStateOf(false) }
+    var queueBookmarkError by remember { mutableStateOf<String?>(null) }
+    var playlistOperationError by remember { mutableStateOf<String?>(null) }
+    val coroutineScope = rememberCoroutineScope()
+    val libraryIndex by produceState(
+        initialValue = LibraryIndex(emptyList(), emptyMap(), emptyMap(), emptyList(), 0, 0),
+        songs
+    ) {
+        value = withContext(Dispatchers.Default) { buildLibraryIndex(songs) }
+    }
+    val songByUri = libraryIndex.songsByUri
+    val artistCount = libraryIndex.artistCount
+    val albumCount = libraryIndex.albumCount
     var showSaveQueueDialog by remember { mutableStateOf(false) }
     var showQueueBookmarksDialog by remember { mutableStateOf(false) }
     var queueBookmarkName by remember { mutableStateOf("") }
@@ -436,11 +707,20 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
     ) { uri ->
         if (uri != null) {
             val selected = playlists.firstOrNull { it.name == selectedPlaylist }
-            val exportSongs = selected?.songUris?.mapNotNull { wanted -> songs.firstOrNull { it.uri == wanted } } ?: songs
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use {
-                    it.write(M3uPlaylistCodec.encode(selected?.name ?: "Velora Library", exportSongs))
-                } ?: error("Unable to open playlist export")
+            val exportSongs = selected?.songUris?.mapNotNull(songByUri::get) ?: songs
+            coroutineScope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use {
+                            it.write(M3uPlaylistCodec.encode(selected?.name ?: "Velora Library", exportSongs))
+                        } ?: error("Unable to open playlist export")
+                    }
+                    playlistOperationError = null
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    playlistOperationError = "Playlist export failed: ${error.message ?: "unknown error"}"
+                }
             }
         }
     }
@@ -448,34 +728,62 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            val imported = runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    ?: error("Unable to read playlist")
-            }.getOrNull()
-            val resolved = imported?.let { M3uPlaylistCodec.resolve(M3uPlaylistCodec.parse(it), songs) }.orEmpty()
-            if (resolved.isNotEmpty()) {
-                val baseName = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')?.take(40)
-                    ?.takeIf { it.isNotBlank() } ?: "Imported playlist"
-                var name = baseName
-                var suffix = 2
-                while (playlists.any { it.name.equals(name, true) }) {
-                    name = "$baseName ($suffix)"
-                    suffix++
+            coroutineScope.launch {
+                try {
+                    val resolved = withContext(Dispatchers.IO) {
+                        val imported = context.contentResolver.openInputStream(uri)
+                            ?.bufferedReader()?.use {
+                                BoundedTextReader.read(it, 8 * 1024 * 1024)
+                            }
+                            ?: error("Unable to read playlist")
+                        M3uPlaylistCodec.resolve(M3uPlaylistCodec.parse(imported), songs)
+                    }
+                    if (resolved.isNotEmpty()) {
+                        val baseName = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')?.take(40)
+                            ?.takeIf { it.isNotBlank() } ?: "Imported playlist"
+                        var name = baseName
+                        var suffix = 2
+                        while (playlists.any { it.name.equals(name, true) }) {
+                            name = "$baseName ($suffix)"
+                            suffix++
+                        }
+                        playlists = playlists + Playlist(name, resolved.map { it.uri })
+                    }
+                    playlistOperationError = null
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    playlistOperationError = "Playlist import failed: ${error.message ?: "unknown error"}"
                 }
-                playlists = playlists + Playlist(name, resolved.map { it.uri })
             }
         }
     }
 
 
-    LaunchedEffect(playlists) {
-        savePlaylists(context, playlists)
+    LaunchedEffect(context) {
+        playlists = withContext(Dispatchers.IO) { loadPlaylists(context) }
+        playlistsLoaded = true
+    }
+
+    LaunchedEffect(playlists, playlistsLoaded) {
+        if (playlistsLoaded) withContext(Dispatchers.IO) { savePlaylists(context, playlists) }
+    }
+
+    LaunchedEffect(queueBookmarkStore) {
+        queueBookmarks = withContext(Dispatchers.IO) { queueBookmarkStore.all() }
+        queueBookmarksLoaded = true
     }
 
     var selectedAudioFolders by remember {
         mutableStateOf(preferences.getStringSet("saf_audio_folders", emptySet())?.toSet() ?: emptySet())
     }
     var pendingFolderScans by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var folderScanLoading by remember { mutableStateOf(false) }
+    var mediaLibraryLoading by remember { mutableStateOf(false) }
+    var folderScanError by remember { mutableStateOf<String?>(null) }
+    var libraryLoadError by remember { mutableStateOf<String?>(null) }
+    var libraryScanRetry by remember { mutableIntStateOf(0) }
+    val loading = folderScanLoading || mediaLibraryLoading
     val audioFolderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
@@ -490,18 +798,24 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
         }
     }
 
-    var loading by remember { mutableStateOf(false) }
-
     LaunchedEffect(pendingFolderScans) {
         val folders = pendingFolderScans
         if (folders.isEmpty()) return@LaunchedEffect
-        loading = true
-        val folderSongs = withContext(Dispatchers.IO) {
-            folders.flatMap { SafAudioFolderScanner.scan(context, it) }
+        folderScanLoading = true
+        folderScanError = null
+        try {
+            val folderSongs = withContext(Dispatchers.IO) {
+                folders.flatMap { SafAudioFolderScanner.scan(context, it) }
+            }
+            songs = (songs + folderSongs).distinctBy { it.uri }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            folderScanError = "Could not scan the selected audio folder: ${error.message?.take(160) ?: "unknown error"}"
+        } finally {
+            folderScanLoading = false
+            if (pendingFolderScans == folders) pendingFolderScans = emptyList()
         }
-        songs = (songs + folderSongs).distinctBy { it.uri }
-        loading = false
-        pendingFolderScans = emptyList()
     }
 
     LaunchedEffect(Unit) {
@@ -525,6 +839,14 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
         )
     }
     var selectedLibraryGroup by remember { mutableStateOf<String?>(null) }
+    val libraryContent by produceState(
+        initialValue = LibraryContent(emptyList(), emptyMap(), emptyList()),
+        songs, searchQuery, libraryTab, favouriteSongs
+    ) {
+        value = withContext(Dispatchers.Default) {
+            buildLibraryContent(songs, searchQuery, libraryTab, favouriteSongs)
+        }
+    }
     var currentIndex by remember { mutableIntStateOf(-1) }
     var isPlaying by remember { mutableStateOf(false) }
     var showPlayer by remember(player) { mutableStateOf(true) }
@@ -605,7 +927,8 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
     var lyricOffsetMs by remember {
         mutableLongStateOf(preferences.getLong("lyrics_offset_ms", 0L))
     }
-    val activeLyricIndex = embeddedLyrics.indexOfLast { it.startMs <= position }
+    var lyricsReloadKey by remember { mutableIntStateOf(0) }
+    val activeLyricIndex = findActiveLyricIndex(embeddedLyrics, position)
 
     LaunchedEffect(player, isPlaying, currentIndex) {
         if (currentIndex >= 0) {
@@ -744,131 +1067,57 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
             hasPermission = granted
         }
 
-    LaunchedEffect(hasPermission) {
-        if (hasPermission) {
-            loading = true
-
-            songs = withContext(Dispatchers.IO) {
-                val result = mutableListOf<Song>()
-                val genreByAudioId = mutableMapOf<Long, String>()
-                val genresUri = MediaStore.Audio.Genres.getContentUri("external")
-                context.contentResolver.query(
-                    genresUri,
-                    arrayOf(MediaStore.Audio.Genres._ID, MediaStore.Audio.Genres.NAME),
-                    null, null, null
-                )?.use { genreCursor ->
-                    val genreIdColumn = genreCursor.getColumnIndexOrThrow(MediaStore.Audio.Genres._ID)
-                    val genreNameColumn = genreCursor.getColumnIndexOrThrow(MediaStore.Audio.Genres.NAME)
-                    while (genreCursor.moveToNext()) {
-                        val genreId = genreCursor.getLong(genreIdColumn)
-                        val genreName = genreCursor.getString(genreNameColumn)?.takeIf { it.isNotBlank() } ?: continue
-                        val membersUri = MediaStore.Audio.Genres.Members.getContentUri("external", genreId)
-                        context.contentResolver.query(
-                            membersUri, arrayOf(MediaStore.Audio.Genres.Members.AUDIO_ID), null, null, null
-                        )?.use { memberCursor ->
-                            val audioIdColumn = memberCursor.getColumnIndexOrThrow(MediaStore.Audio.Genres.Members.AUDIO_ID)
-                            while (memberCursor.moveToNext()) {
-                                val audioId = memberCursor.getLong(audioIdColumn)
-                                val previous = genreByAudioId[audioId]
-                                genreByAudioId[audioId] = if (previous == null) genreName else "$previous / $genreName"
-                            }
-                        }
-                    }
-                }
-
-                val projection = arrayOf(
-                    MediaStore.Audio.Media.TITLE,
-                    MediaStore.Audio.Media.ARTIST,
-                    MediaStore.Audio.Media.ALBUM,
-                    MediaStore.Audio.Media.ALBUM_ID,
-                    MediaStore.Audio.Media._ID,
-                    MediaStore.Audio.Media.MIME_TYPE,
-                    MediaStore.Audio.Media.DISPLAY_NAME
-                )
-
-                val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
-
-                context.contentResolver.query(
-                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                    projection,
-                    selection,
-                    null,
-                    "${MediaStore.Audio.Media.TITLE} ASC"
-                )?.use { cursor ->
-                    val titleColumn = cursor.getColumnIndexOrThrow(
-                        MediaStore.Audio.Media.TITLE
-                    )
-                    val artistColumn = cursor.getColumnIndexOrThrow(
-                        MediaStore.Audio.Media.ARTIST
-                    )
-                    val albumColumn = cursor.getColumnIndexOrThrow(
-                        MediaStore.Audio.Media.ALBUM
-                    )
-                    val albumIdColumn = cursor.getColumnIndexOrThrow(
-                        MediaStore.Audio.Media.ALBUM_ID
-                    )
-                    val idColumn = cursor.getColumnIndexOrThrow(
-                        MediaStore.Audio.Media._ID
-                    )
-                    val mimeColumn = cursor.getColumnIndexOrThrow(
-                        MediaStore.Audio.Media.MIME_TYPE
-                    )
-                    val displayNameColumn = cursor.getColumnIndexOrThrow(
-                        MediaStore.Audio.Media.DISPLAY_NAME
-                    )
-
-                    while (cursor.moveToNext()) {
-                        if (!AudioFileEligibility.isPlayableAudio(
-                                cursor.getString(mimeColumn),
-                                cursor.getString(displayNameColumn)
-                            )
-                        ) continue
-
-                        val audioId = cursor.getLong(idColumn)
-                        val songUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, audioId)
-                        val songUriString = songUri.toString()
-                        val sourceSampleRate = if (LibraryCollections.collection(songUriString) == AudioCollection.LOSSLESS) {
-                            readSourceSampleRateHz(context, songUri)
-                        } else null
-                        result.add(
-                            Song(
-                                title = cursor.getString(titleColumn)
-                                    ?: "Unknown title",
-                                artist = cursor.getString(artistColumn)
-                                    ?: "Unknown artist",
-                                album = cursor.getString(albumColumn)
-                                    ?: "Unknown album",
-                                uri = songUriString,
-                                artworkUri = "content://media/external/audio/albumart/${cursor.getLong(albumIdColumn)}",
-                                genre = genreByAudioId[audioId],
-                                sampleRateHz = sourceSampleRate
-                            )
-                        )
-                    }
-                }
-                result
-            }
-
-            loading = false
+    LaunchedEffect(context, lifecycleOwner, audioPermission) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            hasPermission = context.checkSelfPermission(audioPermission) ==
+                PackageManager.PERMISSION_GRANTED
         }
     }
 
-    DisposableEffect(player, songs) {
+    LaunchedEffect(hasPermission, libraryScanRetry) {
+        if (hasPermission) {
+            mediaLibraryLoading = true
+            libraryLoadError = null
+            try {
+                songs = withContext(Dispatchers.IO) { loadMediaStoreSongs(context) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                libraryLoadError = "Could not load the music library: ${error.message?.take(160) ?: "unknown error"}"
+            } finally {
+                mediaLibraryLoading = false
+            }
+        }
+    }
+
+    DisposableEffect(player) {
+        var queueSnapshotJob: Job? = null
+
+        fun refreshPlaybackQueue() {
+            queueSnapshotJob?.cancel()
+            val revision = ++queueTimelineRevision
+            val itemCount = player.mediaItemCount
+            val mediaItems = (0 until itemCount).map(player::getMediaItemAt)
+            queueSnapshotJob = coroutineScope.launch {
+                val restoredQueue = withContext(Dispatchers.Default) {
+                    val conversionContext = currentCoroutineContext()
+                    mediaItems.mapIndexed { index, item ->
+                        if (index % 128 == 0) conversionContext.ensureActive()
+                        item.toSong()
+                    }
+                }
+                if (revision != queueTimelineRevision) return@launch
+                playbackQueue = restoredQueue
+                if (restoredQueue.isNotEmpty()) showPlayer = true
+            }
+        }
+
         shuffle = player.shuffleModeEnabled
         repeatMode = player.repeatMode
         isPlaying = player.isPlaying
         currentIndex = resolveCurrentMediaItemIndex(player.mediaItemCount, player.currentMediaItemIndex)
-        // Rebuild the UI queue from the service-owned player after Activity recreation.
         // Playback can continue in the MediaSessionService while this screen is destroyed.
-        val restoredQueue = (0 until player.mediaItemCount).map { index ->
-            player.getMediaItemAt(index).toSong()
-        }
-        // The service owns the queue. Always mirror it, including an empty queue,
-        // so a cleared or empty restored queue cannot leave stale UI entries behind.
-        playbackQueue = restoredQueue
-        if (restoredQueue.isNotEmpty()) {
-            showPlayer = true
-        }
+        refreshPlaybackQueue()
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
@@ -886,9 +1135,11 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                 timeline: androidx.media3.common.Timeline,
                 reason: Int
             ) {
-                playbackQueue = (0 until player.mediaItemCount).map { index ->
-                    player.getMediaItemAt(index).toSong()
-                }
+                queueBuildRequest++
+                queueBuildJob?.cancel()
+                queueBuildJob = null
+                libraryQueueSource = null
+                refreshPlaybackQueue()
                 currentIndex = resolveCurrentMediaItemIndex(player.mediaItemCount, player.currentMediaItemIndex)
                 if (player.mediaItemCount > 0) showPlayer = true
             }
@@ -905,32 +1156,38 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
         player.addListener(listener)
 
         onDispose {
+            queueSnapshotJob?.cancel()
+            queueBuildJob?.cancel()
+            queueBuildJob = null
+            queueTimelineRevision++
             player.removeListener(listener)
         }
     }
 
-    LaunchedEffect(player) {
-        while (true) {
-            // Notification/media-card launches and cold starts both request the Player.
-            // Wait for the service-owned queue to finish restoring before consuming the request.
-            if (preferences.getBoolean("force_player_open", false) && player.mediaItemCount > 0) {
-                showPlayer = true
-                showQueue = false
-                showAudioStudio = false
-                returnToPlayerOnBack = false
-                preferences.edit().putBoolean("force_player_open", false).apply()
-            }
-            if (!dragging) {
-                position = player.currentPosition.coerceAtLeast(0L)
-                duration = player.duration.coerceAtLeast(0L)
-
-                sliderPosition = if (duration > 0L) {
-                    (position.toFloat() / duration).coerceIn(0f, 1f)
-                } else {
-                    0f
+    LaunchedEffect(player, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                // Notification/media-card launches and cold starts both request the Player.
+                // Wait for the service-owned queue to finish restoring before consuming the request.
+                if (preferences.getBoolean("force_player_open", false) && player.mediaItemCount > 0) {
+                    showPlayer = true
+                    showQueue = false
+                    showAudioStudio = false
+                    returnToPlayerOnBack = false
+                    preferences.edit().putBoolean("force_player_open", false).apply()
                 }
+                if (!dragging) {
+                    position = player.currentPosition.coerceAtLeast(0L)
+                    duration = player.duration.coerceAtLeast(0L)
+
+                    sliderPosition = if (duration > 0L) {
+                        (position.toFloat() / duration).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                }
+                delay(250)
             }
-            delay(250)
         }
     }
 
@@ -953,121 +1210,184 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
         }
     }
 
-    fun playSong(index: Int) {
-        if (songs.isEmpty()) return
+    fun invalidateQueueBuild() {
+        queueBuildRequest++
+        queueBuildJob?.cancel()
+        queueBuildJob = null
+    }
 
-        // Reuse the active library queue when it already matches. Replacing and
-        // preparing the entire queue for every tap can interrupt audio during rapid
-        // track selection; a seek is enough when the queue is unchanged.
-        val queueMatchesLibrary = player.mediaItemCount == songs.size &&
-            songs.indices.all { queueIndex ->
-                player.getMediaItemAt(queueIndex).mediaId == songs[queueIndex].uri
-            }
-        if (!queueMatchesLibrary) {
-            playbackQueue = songs
-            // Set the target item and start position in the same timeline update.
-            // Preparing the first item and seeking afterwards can race during rapid taps.
-            player.setMediaItems(playbackQueue.map { it.toMediaItem() }, index, 0L)
-            player.prepare()
-        } else {
-            playbackQueue = songs
-            player.seekTo(index, 0L)
-        }
-        player.play()
-        currentIndex = index
+    fun playSong(song: Song) {
+        val index = libraryIndex.songIndicesByUri[song.uri]
+            ?.takeIf { songs.getOrNull(it)?.uri == song.uri }
+            ?: songs.indexOfFirst { it.uri == song.uri }
+        if (index >= 0) playSong(index)
+    }
+
+    fun playSong(index: Int) {
+        if (index !in songs.indices) return
+        val selectedSongs = songs
+        invalidateQueueBuild()
+        val request = queueBuildRequest
         returnToPlayerOnBack = false
         showPlayer = true
+
+        if (libraryQueueSource === selectedSongs) {
+            playbackQueue = selectedSongs
+            player.seekTo(index, 0L)
+            player.play()
+            currentIndex = index
+            return
+        }
+
+        val currentLibraryIndex = libraryIndex
+        queueBuildJob = coroutineScope.launch {
+            val mediaItems = if (currentLibraryIndex.sourceSongs === selectedSongs) {
+                currentLibraryIndex.mediaItems
+            } else {
+                buildMediaItems(selectedSongs)
+            }
+            if (request != queueBuildRequest || songs !== selectedSongs) return@launch
+            playbackQueue = selectedSongs
+            player.setMediaItems(mediaItems, index, 0L)
+            libraryQueueSource = selectedSongs
+            player.prepare()
+            player.play()
+            currentIndex = index
+        }
     }
 
     fun queueSongNext(song: Song) {
+        invalidateQueueBuild()
+        libraryQueueSource = null
         val oldCount = player.mediaItemCount
-        val oldQueue = if (playbackQueue.size == oldCount) {
-            playbackQueue
-        } else {
-            (0 until oldCount).map { player.getMediaItemAt(it).toSong() }
-        }
         val activeIndex = player.currentMediaItemIndex.takeIf { it in 0 until oldCount } ?: 0
         val insertAt = if (oldCount == 0) 0 else (activeIndex + 1).coerceIn(0, oldCount)
         if (oldCount == 0) {
             player.setMediaItem(song.toMediaItem())
             player.prepare()
             player.play()
+            playbackQueue = listOf(song)
+            currentIndex = 0
         } else {
             player.addMediaItem(insertAt, song.toMediaItem())
         }
-        playbackQueue = oldQueue.toMutableList().apply { add(insertAt, song) }
-        if (oldCount == 0) currentIndex = 0
     }
 
     fun playPlaylist(playlist: Playlist, startIndex: Int = 0) {
-        val tracks = playlist.songUris.mapNotNull { uri ->
-            songs.firstOrNull { it.uri == uri }
+        invalidateQueueBuild()
+        val request = queueBuildRequest
+        val songsByUri = songByUri
+        libraryQueueSource = null
+        queueBuildJob = coroutineScope.launch {
+            val tracks = withContext(Dispatchers.Default) {
+                val resolutionContext = currentCoroutineContext()
+                buildList {
+                    playlist.songUris.forEachIndexed { index, uri ->
+                        if (index % 128 == 0) resolutionContext.ensureActive()
+                        songsByUri[uri]?.let(::add)
+                    }
+                }
+            }
+            if (request != queueBuildRequest || tracks.isEmpty()) return@launch
+            val mediaItems = buildMediaItems(tracks)
+            if (request != queueBuildRequest) return@launch
+            val targetIndex = startIndex.coerceIn(0, tracks.lastIndex)
+            playbackQueue = tracks
+            player.setMediaItems(mediaItems, targetIndex, 0L)
+            player.prepare()
+            player.play()
+            currentIndex = targetIndex
+            returnToPlayerOnBack = false
+            showQueue = false
+            showPlayer = true
         }
-        if (tracks.isEmpty()) return
-
-        playbackQueue = tracks
-        val targetIndex = startIndex.coerceIn(0, tracks.lastIndex)
-        // Set the target item in the same playlist update to avoid preparing
-        // the first track before seeking during rapid playlist selection.
-        player.setMediaItems(tracks.map { it.toMediaItem() }, targetIndex, 0L)
-        player.prepare()
-        player.play()
-        currentIndex = startIndex.coerceIn(0, tracks.lastIndex)
-        returnToPlayerOnBack = false
-        showQueue = false
-        showPlayer = true
     }
 
     fun saveCurrentQueueBookmark() {
-        val tracks = (0 until player.mediaItemCount).mapNotNull { index ->
-            val item = player.getMediaItemAt(index)
-            val uri = item.localConfiguration?.uri?.toString().orEmpty()
-            if (uri.isBlank()) return@mapNotNull null
-            val metadata = item.mediaMetadata
-            PersistedTrack(
-                mediaId = item.mediaId, uri = uri,
-                title = metadata.title?.toString() ?: "Unknown title",
-                artist = metadata.artist?.toString() ?: "Unknown artist",
-                album = metadata.albumTitle?.toString() ?: "Unknown album",
-                artworkUri = metadata.artworkUri?.toString()
-            )
-        }
-        if (tracks.isEmpty()) return
+        val mediaItems = (0 until player.mediaItemCount).map(player::getMediaItemAt)
+        if (mediaItems.isEmpty()) return
         val name = queueBookmarkName.trim().take(128)
         if (name.isEmpty()) return
-        val bookmark = QueueBookmark(
-            id = "${System.currentTimeMillis()}-${tracks.size}", name = name, tracks = tracks,
-            currentIndex = player.currentMediaItemIndex,
-            positionMs = player.currentPosition.coerceAtLeast(0L),
-            shuffleEnabled = player.shuffleModeEnabled, repeatMode = player.repeatMode,
-            savedAtEpochMs = System.currentTimeMillis()
-        )
-        if (queueBookmarkStore.save(bookmark)) {
-            queueBookmarks = queueBookmarkStore.all()
-            queueBookmarkName = ""
-            showSaveQueueDialog = false
+        val currentIndexSnapshot = player.currentMediaItemIndex
+        val positionSnapshot = player.currentPosition.coerceAtLeast(0L)
+        val shuffleSnapshot = player.shuffleModeEnabled
+        val repeatSnapshot = player.repeatMode
+        val savedAt = System.currentTimeMillis()
+        queueBookmarkError = null
+        coroutineScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                val snapshotContext = currentCoroutineContext()
+                val tracks = buildList {
+                    mediaItems.forEachIndexed { index, item ->
+                        if (index % 128 == 0) snapshotContext.ensureActive()
+                        val uri = item.localConfiguration?.uri?.toString().orEmpty()
+                        if (uri.isBlank()) return@forEachIndexed
+                        val metadata = item.mediaMetadata
+                        add(
+                            PersistedTrack(
+                                mediaId = item.mediaId, uri = uri,
+                                title = metadata.title?.toString() ?: "Unknown title",
+                                artist = metadata.artist?.toString() ?: "Unknown artist",
+                                album = metadata.albumTitle?.toString() ?: "Unknown album",
+                                artworkUri = metadata.artworkUri?.toString()
+                            )
+                        )
+                    }
+                }
+                if (tracks.isEmpty()) return@withContext false to emptyList()
+                val bookmark = QueueBookmark(
+                    id = "$savedAt-${tracks.size}",
+                    name = name,
+                    tracks = tracks,
+                    currentIndex = currentIndexSnapshot,
+                    positionMs = positionSnapshot,
+                    shuffleEnabled = shuffleSnapshot,
+                    repeatMode = repeatSnapshot,
+                    savedAtEpochMs = savedAt
+                )
+                val saved = queueBookmarkStore.save(bookmark)
+                saved to if (saved) queueBookmarkStore.all() else emptyList()
+            }
+            if (result.first) {
+                queueBookmarks = result.second
+                queueBookmarkName = ""
+                showSaveQueueDialog = false
+            } else {
+                queueBookmarkError = "Could not save bookmark. Check available storage and the bookmark limit."
+            }
         }
     }
 
     fun restoreQueueBookmark(bookmark: QueueBookmark) {
-        val mediaItems = bookmark.tracks.map { track ->
-            MediaItem.Builder().setMediaId(track.mediaId).setUri(Uri.parse(track.uri))
-                .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title)
-                    .setArtist(track.artist).setAlbumTitle(track.album)
-                    .apply { track.artworkUri?.let { setArtworkUri(Uri.parse(it)) } }.build())
-                .build()
+        if (bookmark.tracks.isEmpty()) return
+        invalidateQueueBuild()
+        val request = queueBuildRequest
+        libraryQueueSource = null
+        queueBuildJob = coroutineScope.launch {
+            val (restoredSongs, mediaItems) = withContext(Dispatchers.Default) {
+                val conversionContext = currentCoroutineContext()
+                val restoredSongs = ArrayList<Song>(bookmark.tracks.size)
+                val mediaItems = ArrayList<MediaItem>(bookmark.tracks.size)
+                bookmark.tracks.forEachIndexed { index, track ->
+                    if (index % 128 == 0) conversionContext.ensureActive()
+                    val song = Song(track.title, track.artist, track.album, track.uri, track.artworkUri)
+                    restoredSongs.add(song)
+                    mediaItems.add(song.toMediaItem())
+                }
+                restoredSongs to mediaItems
+            }
+            if (request != queueBuildRequest) return@launch
+            val index = bookmark.currentIndex.coerceIn(0, mediaItems.lastIndex)
+            player.setMediaItems(mediaItems, index, bookmark.positionMs.coerceAtLeast(0L))
+            player.shuffleModeEnabled = bookmark.shuffleEnabled
+            player.repeatMode = bookmark.repeatMode.coerceIn(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ALL)
+            player.prepare()
+            player.play()
+            playbackQueue = restoredSongs
+            currentIndex = index
+            showQueue = false
+            showPlayer = true
         }
-        if (mediaItems.isEmpty()) return
-        val index = bookmark.currentIndex.coerceIn(0, mediaItems.lastIndex)
-        player.setMediaItems(mediaItems, index, bookmark.positionMs.coerceAtLeast(0L))
-        player.shuffleModeEnabled = bookmark.shuffleEnabled
-        player.repeatMode = bookmark.repeatMode.coerceIn(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ALL)
-        player.prepare()
-        player.play()
-        playbackQueue = bookmark.tracks.map { Song(it.title, it.artist, it.album, it.uri, it.artworkUri) }
-        currentIndex = index
-        showQueue = false
-        showPlayer = true
     }
 
     val currentSong = playbackQueue.getOrNull(currentIndex)
@@ -1080,22 +1400,11 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                 context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             preferences.edit().putString("lyrics_uri_${trackUri.hashCode()}", uri.toString()).apply()
-            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-                val raw = LyricsSidecarResolver.readText(context, uri).orEmpty()
-                val parsed = if (raw.trimStart().startsWith("<")) {
-                    TtmlLyricsParser.parse(raw, lyricOffsetMs)
-                } else {
-                    LrcLyricsParser.parse(raw, lyricOffsetMs)
-                }
-                withContext(Dispatchers.Main) {
-                    embeddedLyrics = parsed
-                    unsyncedLyrics = raw.takeIf { parsed.isEmpty() && it.isNotBlank() }?.take(16_000)
-                }
-            }
+            lyricsReloadKey++
         }
     }
 
-    LaunchedEffect(currentSong?.uri, lyricOffsetMs) {
+    LaunchedEffect(currentSong?.uri, lyricOffsetMs, lyricsReloadKey) {
         embeddedLyrics = emptyList()
         unsyncedLyrics = null
         val source = currentSong?.uri ?: return@LaunchedEffect
@@ -1109,10 +1418,12 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
         val raw = withContext(Dispatchers.IO) {
             sidecarUri?.let { uri -> LyricsSidecarResolver.readText(context, uri) }
         } ?: return@LaunchedEffect
-        val parsed = if (raw.trimStart().startsWith("<")) {
-            TtmlLyricsParser.parse(raw, lyricOffsetMs)
-        } else {
-            LrcLyricsParser.parse(raw, lyricOffsetMs)
+        val parsed = withContext(Dispatchers.Default) {
+            if (raw.trimStart().startsWith("<")) {
+                TtmlLyricsParser.parse(raw, lyricOffsetMs)
+            } else {
+                LrcLyricsParser.parse(raw, lyricOffsetMs)
+            }
         }
         if (parsed.isNotEmpty()) embeddedLyrics = parsed
         else unsyncedLyrics = raw.take(16_000).trim().takeIf { it.isNotEmpty() }
@@ -1263,14 +1574,17 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             accent = activePalette.accent
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = { showQueueBookmarksDialog = true }) {
+                                TextButton(onClick = {
+                                    queueBookmarkError = null
+                                    showQueueBookmarksDialog = true
+                                }) {
                                     Text("SAVED  ${queueBookmarks.size}", color = Color.White.copy(alpha = 0.78f))
                                 }
                                 if (playbackQueue.isNotEmpty()) {
                                     TextButton(onClick = { queueBookmarkName = ""; showSaveQueueDialog = true }) {
                                         Text("SAVE", color = activePalette.accent)
                                     }
-                                    TextButton(onClick = { player.play() }) {
+                                    TextButton(onClick = { invalidateQueueBuild(); player.play() }) {
                                         Text("PLAY ALL", color = activePalette.accent)
                                     }
                                 }
@@ -1294,6 +1608,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                     current = isCurrentTrack,
                                     indexLabel = (index + 1).toString(),
                                     onClick = {
+                                        invalidateQueueBuild()
                                         player.seekTo(index, 0L)
                                         player.play()
                                     },
@@ -1362,7 +1677,11 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                 onDismissRequest = { showQueueBookmarksDialog = false },
                                 title = { Text("Saved queues") },
                                 text = {
-                                    if (queueBookmarks.isEmpty()) Text("No saved queues yet.", color = Muted)
+                                    if (queueBookmarkError != null) {
+                                        Text(queueBookmarkError.orEmpty(), color = Color(0xFFFF7777))
+                                    }
+                                    if (!queueBookmarksLoaded) Text("Loading saved queues…", color = Muted)
+                                    else if (queueBookmarks.isEmpty()) Text("No saved queues yet.", color = Muted)
                                     else Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                                         queueBookmarks.forEach { bookmark ->
                                             Row(Modifier.fillMaxWidth().clickable {
@@ -1374,8 +1693,19 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                                     Text("${bookmark.tracks.size} TRACKS  ·  ${formatTime(bookmark.positionMs)}", color = Muted, style = MaterialTheme.typography.labelSmall)
                                                 }
                                                 TextButton(onClick = {
-                                                    queueBookmarkStore.delete(bookmark.id)
-                                                    queueBookmarks = queueBookmarkStore.all()
+                                                    coroutineScope.launch {
+                                                        val deleted = withContext(Dispatchers.IO) {
+                                                            queueBookmarkStore.delete(bookmark.id)
+                                                        }
+                                                        if (deleted) {
+                                                            queueBookmarks = withContext(Dispatchers.IO) {
+                                                                queueBookmarkStore.all()
+                                                            }
+                                                            queueBookmarkError = null
+                                                        } else {
+                                                            queueBookmarkError = "Could not delete bookmark."
+                                                        }
+                                                    }
                                                 }) { Text("DELETE", color = Color(0xFFB87B75)) }
                                             }
                                             HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
@@ -1697,15 +2027,16 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             artwork = albumArtwork,
                             isPlaying = isPlaying,
                             accent = activePalette.accent,
-                            onStop = { soundEngine.play(WalkmanSfx.DECK_LATCH); player.pause(); player.seekTo(0L) },
-                            onRewind = { soundEngine.play(WalkmanSfx.TRANSPORT); player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L)) },
+                            onStop = { invalidateQueueBuild(); soundEngine.play(WalkmanSfx.DECK_LATCH); player.pause(); player.seekTo(0L) },
+                            onRewind = { invalidateQueueBuild(); soundEngine.play(WalkmanSfx.TRANSPORT); player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L)) },
                             onPlayPause = {
+                                invalidateQueueBuild()
                                 soundEngine.play(WalkmanSfx.DECK_LATCH)
                                 if (player.isPlaying) player.pause() else player.play()
                             },
-                            onFastForward = { soundEngine.play(WalkmanSfx.TRANSPORT); player.seekTo((player.currentPosition + 10_000L).coerceAtMost(player.duration.coerceAtLeast(0L))) },
-                            onPrevious = { soundEngine.play(WalkmanSfx.TRANSPORT); player.seekToPreviousMediaItem() },
-                            onNext = { soundEngine.play(WalkmanSfx.TRANSPORT); player.seekToNextMediaItem() }
+                            onFastForward = { invalidateQueueBuild(); soundEngine.play(WalkmanSfx.TRANSPORT); player.seekTo((player.currentPosition + 10_000L).coerceAtMost(player.duration.coerceAtLeast(0L))) },
+                            onPrevious = { invalidateQueueBuild(); soundEngine.play(WalkmanSfx.TRANSPORT); player.seekToPreviousMediaItem() },
+                            onNext = { invalidateQueueBuild(); soundEngine.play(WalkmanSfx.TRANSPORT); player.seekToNextMediaItem() }
                         )
 
                         Spacer(Modifier.height(8.dp))
@@ -1720,6 +2051,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             onDraggingChange = { dragging = it },
                             onSeek = { fraction ->
                                 if (duration > 0L) {
+                                    invalidateQueueBuild()
                                     soundEngine.play(WalkmanSfx.TRANSPORT)
                                     player.seekTo((fraction * duration).toLong())
                                 }
@@ -1828,7 +2160,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                     WalkmanSectionHeader(
                         eyebrow = "WALKMAN  ·  MUSIC LIBRARY",
                         title = "Your collection",
-                        detail = "${songs.size} TRACKS  ·  ${songs.map { it.artist }.distinct().size} ARTISTS  ·  ${songs.map { it.album }.distinct().size} ALBUMS",
+                        detail = "${songs.size} TRACKS  ·  $artistCount ARTISTS  ·  $albumCount ALBUMS",
                         accent = activePalette.accent
                     ) {
                         if (currentSong != null) {
@@ -1944,30 +2276,47 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                         }
                     } else if (loading) {
                         CircularProgressIndicator(color = activePalette.accent)
-                    } else if (songs.isEmpty()) {
-                        Text(
-                            "No music files found on your device.",
-                            color = Color.White
-                        )
-                    } else {
-                        val filteredSongs = songs.withIndex().filter { (_, song) ->
-                            (
-                                LibrarySearch.matches(searchQuery, song.title, song.artist, song.album, song.genre.orEmpty())
-                            ) && (
-                                libraryTab != "Favourites" ||
-                                song.uri in favouriteSongs
-                            ) && (
-                                libraryTab != "Lossless" ||
-                                    LibraryCollections.collection(song.uri, song.sampleRateHz) == AudioCollection.LOSSLESS ||
-                                    LibraryCollections.collection(song.uri, song.sampleRateHz) == AudioCollection.HI_RES
-                            ) && (
-                                libraryTab != "DSD" ||
-                                    LibraryCollections.collection(song.uri, song.sampleRateHz) == AudioCollection.DSD
-                            ) && (
-                                libraryTab != "Compressed" ||
-                                    LibraryCollections.collection(song.uri, song.sampleRateHz) == AudioCollection.COMPRESSED
-                            )
+                    } else if (libraryIndex.sourceSongs !== songs) {
+                        CircularProgressIndicator(color = activePalette.accent)
+                    } else if (libraryLoadError != null && songs.isEmpty()) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(libraryLoadError.orEmpty(), color = Color(0xFFFF7777))
+                            TextButton(onClick = { libraryScanRetry++ }) {
+                                Text("RETRY LIBRARY SCAN", color = activePalette.accent)
+                            }
                         }
+                    } else if (folderScanError != null && songs.isEmpty()) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(folderScanError.orEmpty(), color = Color(0xFFFF7777))
+                            TextButton(onClick = {
+                                pendingFolderScans = selectedAudioFolders.mapNotNull {
+                                    runCatching { Uri.parse(it) }.getOrNull()
+                                }
+                            }) {
+                                Text("RETRY FOLDER SCAN", color = activePalette.accent)
+                            }
+                            OutlinedButton(onClick = { audioFolderPicker.launch(null) }) {
+                                Text("ADD AUDIO FOLDER")
+                            }
+                        }
+                    } else if (songs.isEmpty()) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("No music files found on your device.", color = Color.White)
+                            OutlinedButton(onClick = { audioFolderPicker.launch(null) }) {
+                                Text("ADD AUDIO FOLDER")
+                            }
+                            if (selectedAudioFolders.isNotEmpty()) {
+                                TextButton(onClick = {
+                                    pendingFolderScans = selectedAudioFolders.mapNotNull {
+                                        runCatching { Uri.parse(it) }.getOrNull()
+                                    }
+                                }) {
+                                    Text("RESCAN FOLDERS", color = activePalette.accent)
+                                }
+                            }
+                        }
+                    } else {
+                        val filteredSongs = libraryContent.filteredSongs
 
                         Text("${filteredSongs.size} OF ${songs.size} TRACKS", color = Muted, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.sp)
 
@@ -2030,46 +2379,43 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                 searchQuery = ""
                             }
                         )
+                        playlistOperationError?.let {
+                            Text(it, color = Color(0xFFFF7777), style = MaterialTheme.typography.bodySmall)
+                        }
+                        libraryLoadError?.let {
+                            Text(it, color = Color(0xFFFF7777), style = MaterialTheme.typography.bodySmall)
+                        }
 
                         Spacer(Modifier.height(12.dp))
 
-                        val visibleSongs = when (libraryTab) {
-                            "Albums" -> filteredSongs.filter {
-                                selectedLibraryGroup == null ||
-                                    it.value.album == selectedLibraryGroup
+                        val visibleSongs = remember(filteredSongs, libraryTab, selectedLibraryGroup) {
+                            when (libraryTab) {
+                                "Albums" -> filteredSongs.filter {
+                                    selectedLibraryGroup == null ||
+                                        it.value.album == selectedLibraryGroup
+                                }
+                                "Artists" -> filteredSongs.filter {
+                                    selectedLibraryGroup == null ||
+                                        it.value.artist == selectedLibraryGroup
+                                }
+                                "Genres" -> filteredSongs.filter {
+                                    selectedLibraryGroup == null ||
+                                        LibraryCollections.genreKey(it.value.genre) == selectedLibraryGroup
+                                }
+                                "Playlists" -> emptyList()
+                                else -> filteredSongs
                             }
-                            "Artists" -> filteredSongs.filter {
-                                selectedLibraryGroup == null ||
-                                    it.value.artist == selectedLibraryGroup
-                            }
-                            "Genres" -> filteredSongs.filter {
-                                selectedLibraryGroup == null ||
-                                    LibraryCollections.genreKey(it.value.genre) == selectedLibraryGroup
-                            }
-                            "Playlists" -> emptyList()
-                            else -> filteredSongs
                         }
 
-                        val libraryGroups = when (libraryTab) {
-                            "Albums" -> filteredSongs.map { it.value.album }
-                                .filter { it.isNotBlank() }
-                                .distinct()
-                                .sortedWith(String.CASE_INSENSITIVE_ORDER)
-                            "Artists" -> filteredSongs.map { it.value.artist }
-                                .filter { it.isNotBlank() }
-                                .distinct()
-                                .sortedWith(String.CASE_INSENSITIVE_ORDER)
-                            "Genres" -> filteredSongs.map { LibraryCollections.genreKey(it.value.genre) }
-                                .distinct().sortedWith(String.CASE_INSENSITIVE_ORDER)
-                            else -> emptyList()
-                        }
+                        val libraryGroupSummaries = libraryContent.groupSummaries
+                        val libraryGroups = libraryContent.groups
 
                         val activePlaylist = playlists.firstOrNull {
                             it.name == selectedPlaylist
                         }
-                        val activePlaylistSongs = activePlaylist?.songUris?.mapNotNull { uri ->
-                            songs.firstOrNull { it.uri == uri }
-                        } ?: emptyList()
+                        val activePlaylistSongs = remember(activePlaylist, songByUri) {
+                            activePlaylist?.songUris?.mapNotNull(songByUri::get) ?: emptyList()
+                        }
 
                         LazyColumn(
                             modifier = Modifier
@@ -2095,6 +2441,14 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                         enabled = selectedAudioFolders.isNotEmpty() && !loading,
                                         modifier = Modifier.weight(1f)
                                     ) { Text("RESCAN FOLDERS", maxLines = 1) }
+                                }
+                                folderScanError?.let {
+                                    Text(
+                                        it,
+                                        modifier = Modifier.padding(top = 6.dp),
+                                        color = Color(0xFFFF7777),
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
                                 }
                             }
                             if (libraryTab == "Playlists") {
@@ -2221,25 +2575,13 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                     }
                                 }
                             } else if ((libraryTab == "Albums" || libraryTab == "Artists" || libraryTab == "Genres") && selectedLibraryGroup == null) {
-                                itemsIndexed(libraryGroups) { _, group ->
-                                    val groupSong = filteredSongs.firstOrNull { indexed ->
-                                        when (libraryTab) {
-                                            "Albums" -> indexed.value.album == group
-                                            "Artists" -> indexed.value.artist == group
-                                            else -> LibraryCollections.genreKey(indexed.value.genre) == group
-                                        }
-                                    }?.value
+                                itemsIndexed(libraryGroups, key = { _, group -> group }) { _, group ->
+                                    val summary = libraryGroupSummaries[group]
+                                    val groupSong = summary?.firstSong
                                     val groupArtwork = rememberAlbumArtwork(groupSong?.uri, groupSong?.artworkUri)
-                                    val trackCount = filteredSongs.count { indexed ->
-                                        when (libraryTab) {
-                                            "Albums" -> indexed.value.album == group
-                                            "Artists" -> indexed.value.artist == group
-                                            else -> LibraryCollections.genreKey(indexed.value.genre) == group
-                                        }
-                                    }
                                     WalkmanCollectionRow(
                                         title = group,
-                                        subtitle = "${trackCount} ${if (trackCount == 1) "TRACK" else "TRACKS"}  ·  ${when (libraryTab) { "Albums" -> "ALBUM"; "Artists" -> "ARTIST"; else -> "GENRE" }}",
+                                        subtitle = "${summary?.trackCount ?: 0} ${if (summary?.trackCount == 1) "TRACK" else "TRACKS"}  ·  ${when (libraryTab) { "Albums" -> "ALBUM"; "Artists" -> "ARTIST"; else -> "GENRE" }}",
                                         artwork = groupArtwork,
                                         accent = activePalette.accent,
                                         glyph = if (libraryTab == "Artists") group.take(1).uppercase() else "♫",
@@ -2268,13 +2610,12 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                             artwork = detailArtwork,
                                             accent = activePalette.accent,
                                             glyph = if (libraryTab == "Artists") selectedLibraryGroup?.take(1)?.uppercase() ?: "♪" else "♫",
-                                            onPlay = { visibleSongs.firstOrNull()?.index?.let { playSong(it) } },
+                                            onPlay = { visibleSongs.firstOrNull()?.value?.let { playSong(it) } },
                                             enabled = visibleSongs.isNotEmpty()
                                         )
                                     }
                                 }
-                                itemsIndexed(visibleSongs) { _, indexedSong ->
-                                    val index = indexedSong.index
+                                itemsIndexed(visibleSongs, key = { _, indexedSong -> indexedSong.value.uri }) { _, indexedSong ->
                                     val song = indexedSong.value
                                     val songArtwork = rememberAlbumArtwork(song.uri, song.artworkUri)
 
@@ -2286,7 +2627,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                         accent = activePalette.accent,
                                         current = song.uri == currentSong?.uri,
                                         highlightQuery = searchQuery,
-                                        onClick = { playSong(index) },
+                                        onClick = { playSong(song) },
                                         trailing = {
                                             TextButton(
                                                 onClick = { queueSongNext(song) },
@@ -2322,8 +2663,13 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                     .pointerInput(currentIndex, playbackQueue.size) {
                                         detectHorizontalDragGestures(
                                             onDragEnd = {
-                                                if (miniDrag < -42f) player.seekToNextMediaItem()
-                                                else if (miniDrag > 42f) player.seekToPreviousMediaItem()
+                                                if (miniDrag < -42f) {
+                                                    invalidateQueueBuild()
+                                                    player.seekToNextMediaItem()
+                                                } else if (miniDrag > 42f) {
+                                                    invalidateQueueBuild()
+                                                    player.seekToPreviousMediaItem()
+                                                }
                                                 miniDrag = 0f
                                             },
                                             onHorizontalDrag = { change, amount -> change.consume(); miniDrag += amount }
@@ -2359,10 +2705,18 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                         )
                                     }
                                 }
-                                IconButton(onClick = { soundEngine.play(WalkmanSfx.DECK_LATCH); if (player.isPlaying) player.pause() else player.play() }) {
+                                IconButton(onClick = {
+                                    invalidateQueueBuild()
+                                    soundEngine.play(WalkmanSfx.DECK_LATCH)
+                                    if (player.isPlaying) player.pause() else player.play()
+                                }) {
                                     Text(if (isPlaying) "Ⅱ" else "▶", color = activePalette.accent)
                                 }
-                                IconButton(onClick = { soundEngine.play(WalkmanSfx.TRANSPORT); player.seekToNextMediaItem() }) { Text("⏭", color = Color.White) }
+                                IconButton(onClick = {
+                                    invalidateQueueBuild()
+                                    soundEngine.play(WalkmanSfx.TRANSPORT)
+                                    player.seekToNextMediaItem()
+                                }) { Text("⏭", color = Color.White) }
                             }
                         }
                     }

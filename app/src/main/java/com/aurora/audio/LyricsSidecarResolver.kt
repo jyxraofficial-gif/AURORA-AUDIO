@@ -8,6 +8,9 @@ import android.provider.MediaStore
 import java.util.Locale
 import java.io.InputStreamReader
 import com.aurora.audio.metadata.BoundedTextReader
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * Finds adjacent offline lyric files for a selected audio document.
@@ -30,7 +33,8 @@ internal object LyricsSidecarResolver {
     private const val MAX_DIRECTORY_ENTRIES = 20_000
     private val extensions = listOf("lrc", "ttml", "xml", "txt")
 
-    fun find(context: Context, audioUri: Uri): Uri? {
+    suspend fun find(context: Context, audioUri: Uri): Uri? {
+        val operationContext = currentCoroutineContext()
         val resolver = context.contentResolver
         if (DocumentsContract.isTreeUri(audioUri)) {
             val documentId = runCatching { DocumentsContract.getDocumentId(audioUri) }.getOrNull()
@@ -42,7 +46,7 @@ internal object LyricsSidecarResolver {
                 DocumentsContract.buildChildDocumentsUriUsingTree(audioUri, parentId)
             }.getOrNull() ?: return null
             val projection = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME)
-            val matches = runCatching {
+            val matches = try {
                 resolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
                     val idColumn = cursor.getColumnIndex(Document.COLUMN_DOCUMENT_ID)
                     val nameColumn = cursor.getColumnIndex(Document.COLUMN_DISPLAY_NAME)
@@ -50,6 +54,7 @@ internal object LyricsSidecarResolver {
                     buildMap {
                         var scanned = 0
                         while (scanned < MAX_DIRECTORY_ENTRIES && cursor.moveToNext()) {
+                            operationContext.ensureActive()
                             scanned++
                             val id = cursor.getString(idColumn) ?: continue
                             val name = cursor.getString(nameColumn) ?: continue
@@ -57,17 +62,26 @@ internal object LyricsSidecarResolver {
                             if (normalizedName in expected) put(normalizedName, id)
                         }
                     }
-                }
-            }.getOrNull().orEmpty()
+                }.orEmpty()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                emptyMap()
+            }
             for (name in expected) {
                 val id = matches[name] ?: continue
                 return runCatching { DocumentsContract.buildDocumentUriUsingTree(audioUri, id) }.getOrNull()
             }
         }
-        return findMediaStoreSidecar(context, audioUri)
+        operationContext.ensureActive()
+        return findMediaStoreSidecar(context, audioUri, operationContext)
     }
 
-    private fun findMediaStoreSidecar(context: Context, audioUri: Uri): Uri? {
+    private fun findMediaStoreSidecar(
+        context: Context,
+        audioUri: Uri,
+        operationContext: kotlin.coroutines.CoroutineContext
+    ): Uri? {
         if (android.os.Build.VERSION.SDK_INT < 29) return null
         val resolver = context.contentResolver
         val source = runCatching {
@@ -87,6 +101,7 @@ internal object LyricsSidecarResolver {
         val expected = candidates(source.first)
         val collection = MediaStore.Files.getContentUri("external")
         for (name in expected) {
+            operationContext.ensureActive()
             val result = runCatching {
                 resolver.query(
                     collection,

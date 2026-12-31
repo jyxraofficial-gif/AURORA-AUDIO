@@ -115,18 +115,22 @@ internal object QueueBookmarkCodec {
 internal class QueueBookmarkStore(context: Context) {
     private val prefs = context.applicationContext
         .getSharedPreferences("velora_queue_bookmarks", Context.MODE_PRIVATE)
+    private val lock = Any()
 
-    fun all(): List<QueueBookmark> = QueueBookmarkCodec.decode(prefs.getString(KEY, null))
+    fun all(): List<QueueBookmark> = synchronized(lock) {
+        QueueBookmarkCodec.decode(prefs.getString(KEY, null))
+    }
 
-    fun save(bookmark: QueueBookmark): Boolean {
+    fun save(bookmark: QueueBookmark): Boolean = synchronized(lock) {
         val updated = all().filterNot { it.id == bookmark.id }.toMutableList()
         if (updated.size >= 100) return false
         updated.add(0, bookmark)
-        return prefs.edit().putString(KEY, QueueBookmarkCodec.encode(updated)).commit()
+        prefs.edit().putString(KEY, QueueBookmarkCodec.encode(updated)).commit()
     }
 
-    fun delete(id: String): Boolean =
+    fun delete(id: String): Boolean = synchronized(lock) {
         prefs.edit().putString(KEY, QueueBookmarkCodec.encode(all().filterNot { it.id == id })).commit()
+    }
 
     private companion object { const val KEY = "bookmarks_v1" }
 }
