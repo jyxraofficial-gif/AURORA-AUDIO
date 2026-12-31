@@ -160,6 +160,7 @@ fn android_audio_host() -> &'static AndroidAudioHost {
 #[cfg(target_os = "android")]
 fn retire_android_player(player: Player) {
     let host = android_audio_host();
+    let _ = &host.retired_players;
     if let Ok(mut retired) = host.retired_players.lock() {
         retired.push(player);
     }
