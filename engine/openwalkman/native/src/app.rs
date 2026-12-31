@@ -2468,7 +2468,11 @@ impl App {
                 } else {
                     prev_wake.1.notify_all();
                 }
-                let _ = prev_handle.join();
+                let _ = std::thread::Builder::new()
+                    .name("wm-supervisor-join".into())
+                    .spawn(move || {
+                        let _ = prev_handle.join();
+                    });
             }
         }
 }
