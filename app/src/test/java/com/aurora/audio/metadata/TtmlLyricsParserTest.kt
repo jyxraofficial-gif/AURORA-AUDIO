@@ -87,4 +87,22 @@ class TtmlLyricsParserTest {
         }
         assertTrue(TtmlLyricsParser.parse(xml).isEmpty())
     }
+
+    @Test fun rejectsDocumentsWithTooManyParagraphsBeforeBuildingLyricRows() {
+        val xml = buildString {
+            append("<tt><body><div>")
+            repeat(20_001) { append("<p>line</p>") }
+            append("</div></body></tt>")
+        }
+        assertTrue(TtmlLyricsParser.parse(xml).isEmpty())
+    }
+
+    @Test fun boundsEnhancedWordsInLargeTimedSpans() {
+        val xml = buildString {
+            append("<tt><body><p><span begin=\"1s\">")
+            repeat(20_001) { append("word ") }
+            append("</span></p></body></tt>")
+        }
+        assertEquals(20_000, TtmlLyricsParser.parse(xml).single().words.size)
+    }
 }

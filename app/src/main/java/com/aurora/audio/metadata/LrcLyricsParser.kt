@@ -29,8 +29,8 @@ object LrcLyricsParser {
         val embeddedOffset = offsetTag.findAll(content)
             .firstOrNull()?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
         val totalOffset = safeAdd(embeddedOffset, additionalOffsetMs)
-        return content.lineSequence().flatMap { rawLine ->
-            val timestamps = lineTimestamp.findAll(rawLine).toList()
+        return content.lineSequence().take(MAX_INPUT_LINES).flatMap { rawLine ->
+            val timestamps = lineTimestamp.findAll(rawLine).take(MAX_LYRIC_LINES).toList()
             if (timestamps.isEmpty()) {
                 emptySequence()
             } else {
@@ -46,11 +46,11 @@ object LrcLyricsParser {
                     }
                 }
             }
-        }.sortedBy { it.startMs }.toList()
+        }.take(MAX_LYRIC_LINES).sortedBy { it.startMs }.toList()
     }
 
     private fun parseWords(text: String, offset: Long): List<TimedLyricWord> {
-        val matches = wordTimestamp.findAll(text).toList()
+        val matches = wordTimestamp.findAll(text).take(MAX_LYRIC_WORDS).toList()
         if (matches.isEmpty()) return emptyList()
         return matches.mapIndexedNotNull { index, match ->
             val parsedTimestamp = timestamp(match.groupValues) ?: return@mapIndexedNotNull null
@@ -90,6 +90,9 @@ object LrcLyricsParser {
     }
 
     private const val MAX_DOCUMENT_CHARS = 2 * 1024 * 1024
+    private const val MAX_LYRIC_LINES = 20_000
+    private const val MAX_LYRIC_WORDS = 20_000
+    private const val MAX_INPUT_LINES = MAX_LYRIC_LINES * 4
 
     private fun safeAdd(first: Long, second: Long): Long =
         if (second > 0 && first > Long.MAX_VALUE - second) Long.MAX_VALUE

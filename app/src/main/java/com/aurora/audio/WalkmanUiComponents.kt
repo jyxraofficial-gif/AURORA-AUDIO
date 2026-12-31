@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.sp
 
 /**
  * Compact Walkman-style section heading: small tracked eyebrow, quiet title and optional action.
- * Adapted as a native Compose component for Velora; visual hierarchy follows OpenWalkman's
+ * Adapted as a native Compose component for Aurora Audio; visual hierarchy follows OpenWalkman's
  * restrained, information-first interface.
  */
 private fun highlightedLibraryText(

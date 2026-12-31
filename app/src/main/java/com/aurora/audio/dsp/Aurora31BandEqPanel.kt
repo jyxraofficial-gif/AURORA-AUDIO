@@ -28,7 +28,9 @@ import org.json.JSONObject
 internal data class SavedEqPreset(
     val name: String,
     val preampDb: Float,
-    val gainsDb: List<Float>
+    val gainsDb: List<Float>,
+    val lowShelfGainDb: Float = 0f,
+    val highShelfGainDb: Float = 0f
 )
 
 private fun builtInEqPresets(): List<SavedEqPreset> {
@@ -65,7 +67,9 @@ internal fun parseCustomEqPresets(json: String?): List<SavedEqPreset>? {
                 gainsDb = (0 until 31).map { band ->
                     val value = gains.optDouble(band, 0.0).toFloat()
                     if (value.isFinite()) value.coerceIn(-12f, 12f) else 0f
-                }
+                },
+                lowShelfGainDb = item.optDouble("lowShelf", 0.0).toFloat().let { if (it.isFinite()) it.coerceIn(-12f, 12f) else 0f },
+                highShelfGainDb = item.optDouble("highShelf", 0.0).toFloat().let { if (it.isFinite()) it.coerceIn(-12f, 12f) else 0f }
             ).takeIf { it.name.isNotBlank() }
         }.distinctBy { it.name.lowercase() }.take(30)
     } catch (_: Exception) {
@@ -84,6 +88,8 @@ internal fun encodeCustomEqPresets(presets: List<SavedEqPreset>): String {
                 .put("name", preset.name.take(32))
                 .put("preamp", preset.preampDb.coerceIn(-24f, 12f))
                 .put("gains", JSONArray(preset.gainsDb.take(31)))
+                .put("lowShelf", preset.lowShelfGainDb)
+                .put("highShelf", preset.highShelfGainDb)
         )
     }
     return array.toString()
@@ -102,6 +108,7 @@ fun Aurora31BandEqPanel(
     preferences: SharedPreferences,
     eqEnabled: Boolean,
     onEqEnabledChange: (Boolean) -> Unit,
+    onDirectSourceChange: (Boolean) -> Unit = {},
     accentColor: Color = Color(0xFF55C8FF)
 ) {
     val frequencies = listOf(
@@ -113,7 +120,9 @@ fun Aurora31BandEqPanel(
     )
 
     var engineEnabled by remember {
-        mutableStateOf(preferences.getBoolean("dsp_enabled", true))
+        mutableStateOf(
+            !preferences.getBoolean("direct_source_enabled", !preferences.getBoolean("dsp_enabled", true))
+        )
     }
     var preamp by remember {
         mutableFloatStateOf(preferences.getFloat("dsp_preamp", 0f).coerceIn(-24f, 12f))
@@ -127,6 +136,8 @@ fun Aurora31BandEqPanel(
                 ?: List(31) { 0f }
         )
     }
+    var lowShelf by remember { mutableFloatStateOf(preferences.getFloat("dsp_low_shelf", 0f).coerceIn(-12f, 12f)) }
+    var highShelf by remember { mutableFloatStateOf(preferences.getFloat("dsp_high_shelf", 0f).coerceIn(-12f, 12f)) }
     var customPresets by remember(preferences) {
         mutableStateOf(readCustomEqPresets(preferences))
     }
@@ -182,21 +193,29 @@ fun Aurora31BandEqPanel(
     fun applyPreset(preset: SavedEqPreset) {
         preamp = preset.preampDb
         gains = preset.gainsDb
+        lowShelf = preset.lowShelfGainDb
+        highShelf = preset.highShelfGainDb
         engineEnabled = true
+        onDirectSourceChange(false)
         onEqEnabledChange(true)
         settings.update {
             it.copy(
                 enabled = true,
                 graphicEqEnabled = true,
                 preampDb = preset.preampDb,
-                bandGainsDb = preset.gainsDb
+                bandGainsDb = preset.gainsDb,
+                lowShelfGainDb = preset.lowShelfGainDb,
+                highShelfGainDb = preset.highShelfGainDb
             )
         }
         preferences.edit()
             .putBoolean("dsp_enabled", true)
+            .putBoolean("direct_source_enabled", false)
             .putBoolean("dsp_eq_enabled", true)
             .putFloat("dsp_preamp", preset.preampDb)
             .putString("dsp_bands", preset.gainsDb.joinToString(","))
+            .putFloat("dsp_low_shelf", lowShelf)
+            .putFloat("dsp_high_shelf", highShelf)
             .apply()
         presetMessage = "${preset.name} preset applied"
     }
@@ -204,10 +223,13 @@ fun Aurora31BandEqPanel(
     LaunchedEffect(Unit) {
         settings.update {
             it.copy(
+                outputGainDb = preferences.getFloat("dsp_output_gain", 0f).coerceIn(0f, 6f),
                 enabled = engineEnabled,
                 graphicEqEnabled = eqEnabled,
                 preampDb = preamp,
-                bandGainsDb = gains
+                bandGainsDb = gains,
+                lowShelfGainDb = lowShelf,
+                highShelfGainDb = highShelf
             )
         }
     }
@@ -219,16 +241,26 @@ fun Aurora31BandEqPanel(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("DSP ENGINE", color = Color.White)
+            Text("DIRECT SOURCE", color = Color.White)
             Switch(
-                checked = engineEnabled,
-                onCheckedChange = {
-                    engineEnabled = it
-                    settings.update { config -> config.copy(enabled = it) }
-                    preferences.edit().putBoolean("dsp_enabled", it).apply()
+                checked = !engineEnabled,
+                onCheckedChange = { bypass ->
+                    engineEnabled = !bypass
+                    settings.update { config -> config.copy(enabled = !bypass) }
+                    preferences.edit()
+                        .putBoolean("dsp_enabled", !bypass)
+                        .putBoolean("direct_source_enabled", bypass)
+                        .apply()
+                    onDirectSourceChange(bypass)
                 }
             )
         }
+
+        Text(
+            "Bypasses Aurora DSP and Aurora-created device EQ, bass boost and virtualizer effects. Saved settings are retained.",
+            color = Color(0xFF9BA8C7),
+            style = MaterialTheme.typography.bodySmall
+        )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -392,6 +424,24 @@ fun Aurora31BandEqPanel(
         }
         presetMessage?.let { Text(it, color = Color(0xFF9BA8C7), style = MaterialTheme.typography.bodySmall) }
 
+        var outputGain by remember { mutableFloatStateOf(preferences.getFloat("dsp_output_gain", 0f).coerceIn(0f, 6f)) }
+        Text("OUTPUT GAIN · %.1f dB".format(outputGain), color = Color.White)
+        Slider(
+            value = outputGain,
+            onValueChange = { value ->
+                outputGain = value
+                settings.update { it.copy(outputGainDb = value, limiterEnabled = true) }
+            },
+            onValueChangeFinished = { preferences.edit().putFloat("dsp_output_gain", outputGain).apply() },
+            valueRange = 0f..6f,
+            enabled = engineEnabled
+        )
+        Text("Up to +6 dB digital gain. The limiter ceiling remains active; this cannot exceed your device's hardware volume limit.", color = Color(0xFF9BA8C7), style = MaterialTheme.typography.bodySmall)
+
+        Text("LOW SHELF · 120 Hz: %.1f dB".format(lowShelf), color = Color.White)
+        Slider(value = lowShelf, onValueChange = { lowShelf = it; settings.update { c -> c.copy(lowShelfGainDb = it) } }, onValueChangeFinished = { preferences.edit().putFloat("dsp_low_shelf", lowShelf).apply() }, valueRange = -12f..12f, enabled = engineEnabled && eqEnabled)
+        Text("HIGH SHELF · 10 kHz: %.1f dB".format(highShelf), color = Color.White)
+        Slider(value = highShelf, onValueChange = { highShelf = it; settings.update { c -> c.copy(highShelfGainDb = it) } }, onValueChangeFinished = { preferences.edit().putFloat("dsp_high_shelf", highShelf).apply() }, valueRange = -12f..12f, enabled = engineEnabled && eqEnabled)
         Text("PREAMP: %.1f dB".format(preamp), color = Color.White)
         Slider(
             value = preamp,
@@ -452,10 +502,15 @@ fun Aurora31BandEqPanel(
             }
         }
 
+        WalkmanSoundAdjustmentPanel(settings, preferences, accentColor)
+        DspDiagnosticsPanel(AuroraDspRuntime.diagnostics, accentColor)
+
         TextButton(
             onClick = {
                 preamp = 0f
                 gains = List(31) { 0f }
+                lowShelf = 0f
+                highShelf = 0f
                 settings.resetEqualizer()
                 settings.update {
                     it.copy(enabled = engineEnabled, graphicEqEnabled = eqEnabled)
@@ -463,6 +518,8 @@ fun Aurora31BandEqPanel(
                 preferences.edit()
                     .putFloat("dsp_preamp", 0f)
                     .putString("dsp_bands", gains.joinToString(","))
+                    .putFloat("dsp_low_shelf", 0f)
+                    .putFloat("dsp_high_shelf", 0f)
                     .apply()
                 presetMessage = "Equalizer reset"
             }
@@ -540,7 +597,7 @@ fun Aurora31BandEqPanel(
                     onClick = {
                         val name = newPresetName.trim()
                         if (name.isNotBlank()) {
-                            val preset = SavedEqPreset(name, preamp, gains)
+                            val preset = SavedEqPreset(name, preamp, gains, lowShelf, highShelf)
                             customPresets = (customPresets.filterNot {
                                 it.name.equals(name, ignoreCase = true)
                             } + preset).takeLast(30)

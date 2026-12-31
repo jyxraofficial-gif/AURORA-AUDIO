@@ -51,6 +51,19 @@ class LrcLyricsParserTest {
         assertTrue(LrcLyricsParser.parse(oversized).isEmpty())
     }
 
+    @Test fun boundsLinesAndEnhancedWordsFromDenseDocuments() {
+        val manyLines = buildString {
+            repeat(20_001) { append("[00:01.00]line\n") }
+        }
+        assertEquals(20_000, LrcLyricsParser.parse(manyLines).size)
+
+        val manyWords = buildString {
+            append("[00:01.00]")
+            repeat(20_001) { append("<00:01.00>word ") }
+        }
+        assertEquals(20_000, LrcLyricsParser.parse(manyWords).single().words.size)
+    }
+
     @Test fun clampsNegativeOffsetsAtZeroAndSortsLines() {
         val lines = LrcLyricsParser.parse("[00:02.00]Later\n[00:01.00]Earlier", -1500)
         assertEquals(listOf(0L, 500L), lines.map { it.startMs })

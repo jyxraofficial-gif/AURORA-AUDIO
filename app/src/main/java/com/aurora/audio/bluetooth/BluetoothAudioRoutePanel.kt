@@ -145,7 +145,7 @@ fun BluetoothAudioRoutePanel(
             when {
                 !permissionGranted -> {
                     Text(
-                        "Allow Nearby devices access so Velora can display connected Bluetooth audio outputs. Playback routing remains controlled by Android.",
+                        "Allow Nearby devices access so Aurora Audio can display connected Bluetooth audio outputs. Playback routing remains controlled by Android.",
                         color = Color(0xFFB4BBC7),
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -173,7 +173,7 @@ fun BluetoothAudioRoutePanel(
             }
             Spacer(Modifier.height(2.dp))
             Text(
-                "Pair and select devices in Android Bluetooth settings. Android controls the active audio route; Velora monitors connected outputs and follows the system route.",
+                "Pair and select devices in Android Bluetooth settings. Android controls the active audio route; Aurora Audio monitors connected outputs and follows the system route.",
                 color = Color(0xFF929BAA),
                 style = MaterialTheme.typography.bodySmall
             )

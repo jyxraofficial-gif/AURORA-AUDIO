@@ -62,8 +62,9 @@ fun AudioDiagnosticsPanel(isPlaying: Boolean, accentColor: Color, modifier: Modi
                 val gap = 3.dp.toPx()
                 val width = (size.width - gap * (bars.size - 1)) / bars.size
                 bars.forEachIndexed { i, level ->
-                    val h = size.height * level
-                    drawRoundRect(accentColor.copy(alpha = 0.4f + 0.6f * level),
+                    val safeLevel = diagnosticProgressLevel(level)
+                    val h = size.height * safeLevel
+                    drawRoundRect(accentColor.copy(alpha = 0.4f + 0.6f * safeLevel),
                         topLeft = androidx.compose.ui.geometry.Offset(i * (width + gap), size.height - h),
                         size = androidx.compose.ui.geometry.Size(width, h.coerceAtLeast(2.dp.toPx())),
                         cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
@@ -82,7 +83,7 @@ fun AudioDiagnosticsPanel(isPlaying: Boolean, accentColor: Color, modifier: Modi
             Metric("Invalid samples", snapshot.nonFiniteSamples.toString())
             Metric("Latest post-limiter peak", "%.3f".format(snapshot.postDspPeakLevel))
             Metric("Session max post-limiter peak", "%.3f".format(snapshot.postDspMaxPeakLevel))
-            Text("Measured inside Velora's PCM processor, not at the DAC/headphones.", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
+            Text("Measured inside Aurora's PCM processor, not at the DAC/headphones.", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
         }
         DiagnosticCard("DSP INPUT FORMAT", accentColor) {
             Metric("Sample rate", if (snapshot.sampleRateHz > 0) "${snapshot.sampleRateHz} Hz" else "Waiting for audio")
@@ -115,16 +116,20 @@ fun AudioDiagnosticsPanel(isPlaying: Boolean, accentColor: Color, modifier: Modi
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = accent, modifier = Modifier.width(54.dp), style = MaterialTheme.typography.labelSmall)
         Column(Modifier.weight(1f)) {
-            LinearProgressIndicator(progress = { peak.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(5.dp),
+            LinearProgressIndicator(progress = { diagnosticProgressLevel(peak) }, modifier = Modifier.fillMaxWidth().height(5.dp),
                 color = accent, trackColor = Color.DarkGray)
             Spacer(Modifier.height(3.dp))
-            LinearProgressIndicator(progress = { rms.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(3.dp),
+            LinearProgressIndicator(progress = { diagnosticProgressLevel(rms) }, modifier = Modifier.fillMaxWidth().height(3.dp),
                 color = accent.copy(alpha = 0.55f), trackColor = Color.DarkGray)
         }
         Text("%.2f".format(peak), color = Color.White, modifier = Modifier.padding(start = 8.dp),
             style = MaterialTheme.typography.labelSmall)
     }
 }
+
+internal fun diagnosticProgressLevel(value: Float): Float =
+    if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
+
 private fun getAvailableOutputs(context: Context): List<String> {
     val manager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return emptyList()
     return runCatching {

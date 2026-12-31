@@ -20,7 +20,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-Velora adaptation note:
+Aurora Audio adaptation note:
 The compact seek timeline's visual structure and interaction model are adapted
 from ExelecAKL/OpenWalkman (native/src/app.rs, App::transport), translated from
-egui to Jetpack Compose. The surrounding Velora playback integration is original.
+egui to Jetpack Compose. The surrounding Aurora Audio playback integration is original.
