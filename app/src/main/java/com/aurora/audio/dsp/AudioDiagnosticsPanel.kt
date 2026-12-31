@@ -56,8 +56,9 @@ fun AudioDiagnosticsPanel(isPlaying: Boolean, accentColor: Color, modifier: Modi
                 val gap = 3.dp.toPx()
                 val width = (size.width - gap * (bars.size - 1)) / bars.size
                 bars.forEachIndexed { i, level ->
-                    val h = size.height * level
-                    drawRoundRect(accentColor.copy(alpha = 0.4f + 0.6f * level),
+                    val safeLevel = diagnosticProgressLevel(level)
+                    val h = size.height * safeLevel
+                    drawRoundRect(accentColor.copy(alpha = 0.4f + 0.6f * safeLevel),
                         topLeft = androidx.compose.ui.geometry.Offset(i * (width + gap), size.height - h),
                         size = androidx.compose.ui.geometry.Size(width, h.coerceAtLeast(2.dp.toPx())),
                         cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
@@ -106,19 +107,25 @@ fun AudioDiagnosticsPanel(isPlaying: Boolean, accentColor: Color, modifier: Modi
     }
 }
 @Composable private fun Meter(label: String, peak: Float, rms: Float, accent: Color) {
+    val safePeak = diagnosticProgressLevel(peak)
+    val safeRms = diagnosticProgressLevel(rms)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = accent, modifier = Modifier.width(54.dp), style = MaterialTheme.typography.labelSmall)
         Column(Modifier.weight(1f)) {
-            LinearProgressIndicator(progress = { peak.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(5.dp),
+            LinearProgressIndicator(progress = { safePeak }, modifier = Modifier.fillMaxWidth().height(5.dp),
                 color = accent, trackColor = Color.DarkGray)
             Spacer(Modifier.height(3.dp))
-            LinearProgressIndicator(progress = { rms.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(3.dp),
+            LinearProgressIndicator(progress = { safeRms }, modifier = Modifier.fillMaxWidth().height(3.dp),
                 color = accent.copy(alpha = 0.55f), trackColor = Color.DarkGray)
         }
-        Text("%.2f".format(peak), color = Color.White, modifier = Modifier.padding(start = 8.dp),
+        Text("%.2f".format(safePeak), color = Color.White, modifier = Modifier.padding(start = 8.dp),
             style = MaterialTheme.typography.labelSmall)
     }
 }
+
+internal fun diagnosticProgressLevel(value: Float): Float =
+    if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
+
 private fun getAvailableOutputs(context: Context): List<String> {
     val manager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return emptyList()
     return runCatching {
