@@ -65,7 +65,7 @@ jobs:
       - name: Publish debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: velora-debug-apk
+          name: aurora-walkman-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
