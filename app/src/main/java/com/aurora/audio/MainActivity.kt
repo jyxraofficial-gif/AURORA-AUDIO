@@ -5,6 +5,8 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.ContextWrapper
 import android.app.Activity
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -22,10 +24,8 @@ import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.core.content.ContextCompat
 import androidx.annotation.OptIn
+import androidx.annotation.RequiresApi
 import androidx.media3.common.util.UnstableApi
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -64,7 +64,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.common.Player
 import com.aurora.audio.dsp.AuroraDspRuntime
-import com.aurora.audio.dsp.DspSpectrumAnalyzer
+import com.aurora.audio.ui.FoldmanPlayerSurface
 import com.aurora.audio.metadata.ReplayGainMode
 import com.aurora.audio.metadata.LrcLyricsParser
 import com.aurora.audio.metadata.TtmlLyricsParser
@@ -74,9 +74,7 @@ import com.aurora.audio.dsp.ParametricEqPanel
 import com.aurora.audio.dsp.AudioDiagnosticsPanel
 import com.aurora.audio.bluetooth.BluetoothAudioRoutePanel
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -96,77 +94,6 @@ data class Playlist(
     val name: String,
     val songUris: List<String>
 )
-
-private data class LibraryGroupSummary(val firstSong: Song, val trackCount: Int)
-
-private data class LibraryContent(
-    val filteredSongs: List<IndexedValue<Song>>,
-    val visibleSongs: List<IndexedValue<Song>>,
-    val groupSummaries: Map<String, LibraryGroupSummary>,
-    val groups: List<String>
-)
-
-private suspend fun buildLibraryContent(
-    songs: List<Song>,
-    searchQuery: String,
-    libraryTab: String,
-    favouriteSongs: Set<String>,
-    selectedLibraryGroup: String?
-): LibraryContent {
-    val scanContext = currentCoroutineContext()
-    val filteredSongs = ArrayList<IndexedValue<Song>>()
-    for (index in songs.indices) {
-        if (index % 128 == 0) scanContext.ensureActive()
-        val song = songs[index]
-        val collectionMatches = when (libraryTab) {
-            "Lossless" -> {
-                val collection = LibraryCollections.collection(song.uri, song.sampleRateHz)
-                collection == AudioCollection.LOSSLESS || collection == AudioCollection.HI_RES
-            }
-            "DSD" -> LibraryCollections.collection(song.uri, song.sampleRateHz) == AudioCollection.DSD
-            "Compressed" -> LibraryCollections.collection(song.uri, song.sampleRateHz) == AudioCollection.COMPRESSED
-            else -> true
-        }
-        if (LibrarySearch.matches(searchQuery, song.title, song.artist, song.album, song.genre.orEmpty()) &&
-            (libraryTab != "Favourites" || song.uri in favouriteSongs) &&
-            collectionMatches
-        ) {
-            filteredSongs.add(IndexedValue(index, song))
-        }
-    }
-
-    val groupSummaries = linkedMapOf<String, LibraryGroupSummary>()
-    if (libraryTab == "Albums" || libraryTab == "Artists" || libraryTab == "Genres") {
-        filteredSongs.forEachIndexed { index, indexed ->
-            if (index % 128 == 0) scanContext.ensureActive()
-            val song = indexed.value
-            val group = when (libraryTab) {
-                "Albums" -> song.album.takeIf { it.isNotBlank() }
-                "Artists" -> song.artist.takeIf { it.isNotBlank() }
-                else -> LibraryCollections.genreKey(song.genre)
-            } ?: return@forEachIndexed
-            val previous = groupSummaries[group]
-            groupSummaries[group] = if (previous == null) {
-                LibraryGroupSummary(song, 1)
-            } else {
-                previous.copy(trackCount = previous.trackCount + 1)
-            }
-        }
-    }
-    scanContext.ensureActive()
-    val groups = groupSummaries.keys.sortedWith(String.CASE_INSENSITIVE_ORDER)
-    val visibleSongs = when (libraryTab) {
-        "Albums" -> filteredSongs.filter { selectedLibraryGroup == null || it.value.album == selectedLibraryGroup }
-        "Artists" -> filteredSongs.filter { selectedLibraryGroup == null || it.value.artist == selectedLibraryGroup }
-        "Genres" -> filteredSongs.filter {
-            selectedLibraryGroup == null || LibraryCollections.genreKey(it.value.genre) == selectedLibraryGroup
-        }
-        "Playlists" -> emptyList()
-        else -> filteredSongs
-    }
-    scanContext.ensureActive()
-    return LibraryContent(filteredSongs, visibleSongs, groupSummaries, groups)
-}
 
 private fun MediaItem.toSong(): Song {
     val metadata = mediaMetadata
@@ -261,6 +188,87 @@ private val artworkBitmapCache = object : LruCache<String, Bitmap>(16 * 1024) {
     override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
 }
 
+private object CrashDiagnostics {
+    private const val LAST_ACTIVITY_START = "last_activity_start_ms"
+    private const val ACTIVITY_IN_PROGRESS = "activity_launch_in_progress"
+    private const val REPORT = "last_crash_report"
+    private const val RECOVERY_PENDING = "crash_recovery_pending"
+
+    fun inspectPreviousExit(context: Context): String? {
+        val prefs = context.getSharedPreferences("aurora_audio", Context.MODE_PRIVATE)
+        val previousStart = prefs.getLong(LAST_ACTIVITY_START, 0L)
+        val previousLaunchUnclean = prefs.getBoolean(ACTIVITY_IN_PROGRESS, false)
+        val exitReport = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                val exit = context.getSystemService(ActivityManager::class.java)
+                    ?.getHistoricalProcessExitReasons(context.packageName, 0, 1)
+                    ?.firstOrNull()
+                buildExitCrashReport(exit, previousStart)
+            }.getOrNull()
+        } else null
+        val crashed = exitReport != null ||
+            (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && previousLaunchUnclean)
+        val report = exitReport ?: if (crashed) {
+            "Velora detected an unclean previous launch. Detailed ApplicationExitInfo is unavailable on this Android version. Automatic queue restore was disabled."
+        } else null
+        val edit = prefs.edit()
+            .putLong(LAST_ACTIVITY_START, System.currentTimeMillis())
+            .putBoolean(ACTIVITY_IN_PROGRESS, true)
+        if (report != null) edit.putString(REPORT, report).putBoolean(RECOVERY_PENDING, true)
+            .remove("playback_queue_snapshot_v1")
+        edit.apply()
+        return report ?: prefs.getString(REPORT, null)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun buildExitCrashReport(
+        exit: ApplicationExitInfo?,
+        previousStart: Long
+    ): String? {
+        if (exit == null || previousStart <= 0L || exit.timestamp < previousStart) return null
+        val isCrash = exit.reason == ApplicationExitInfo.REASON_CRASH ||
+            exit.reason == ApplicationExitInfo.REASON_CRASH_NATIVE ||
+            exit.reason == ApplicationExitInfo.REASON_ANR
+        if (!isCrash) return null
+
+        return buildString {
+            appendLine("Velora previous-process crash report")
+            appendLine("Time: ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(exit.timestamp))}")
+            appendLine("Reason: ${exit.reason}")
+            appendLine("Status: ${exit.status}")
+            appendLine("Description: ${exit.description ?: "Unavailable"}")
+            appendLine("Importance: ${exit.importance}")
+            appendLine("PSS: ${exit.pss} KB")
+            appendLine("RSS: ${exit.rss} KB")
+            appendLine("Process: ${exit.processName}")
+        }
+    }
+}
+
+@Composable
+private fun CrashReportCard(report: String?) {
+    if (report.isNullOrBlank()) return
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var expanded by remember(report) { mutableStateOf(false) }
+    Card(Modifier.fillMaxWidth().padding(12.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF38251F))) {
+        Column(Modifier.padding(14.dp)) {
+            Text("Previous crash detected", color = Color.White, style = MaterialTheme.typography.titleMedium)
+            Text("Automatic queue restore was disabled to prevent a repeat crash.", color = Color.White)
+            if (expanded) Text(report, color = Color.White, style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TextButton(onClick = { expanded = !expanded }) {
+                    Text(if (expanded) "HIDE DETAILS" else "VIEW REPORT", color = Color(0xFFFFD4A8))
+                }
+                TextButton(onClick = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Velora crash report", report))
+                }) { Text("COPY", color = Color(0xFFFFD4A8)) }
+            }
+        }
+    }
+}
+
 @OptIn(markerClass = [UnstableApi::class])
 class MainActivity : ComponentActivity() {
     private lateinit var walkmanSounds: WalkmanUiSoundEngine
@@ -268,10 +276,16 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         walkmanSounds = WalkmanUiSoundEngine(this)
+        val crashReport = CrashDiagnostics.inspectPreviousExit(this)
         getSharedPreferences("aurora_audio", MODE_PRIVATE)
             .edit().putBoolean("force_player_open", true).apply()
         setContent {
-            AuroraAudioScreen(walkmanSounds)
+            Box(Modifier.fillMaxSize()) {
+                AuroraAudioScreen(walkmanSounds)
+                if (!crashReport.isNullOrBlank()) {
+                    CrashReportCard(crashReport)
+                }
+            }
         }
     }
 
@@ -286,6 +300,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        getSharedPreferences("aurora_audio", MODE_PRIVATE).edit()
+            .putBoolean("activity_launch_in_progress", false).apply()
         walkmanSounds.release()
         super.onDestroy()
     }
@@ -349,7 +365,7 @@ fun AuroraAudioScreen(soundEngine: WalkmanUiSoundEngine) {
                 if (connection.error == null) {
                     CircularProgressIndicator(color = Accent)
                     Spacer(Modifier.height(16.dp))
-                    Text("Connecting to Aurora playback…", color = Color.White)
+                    Text("Connecting to Velora playback…", color = Color.White)
                 } else {
                     Text("Playback service unavailable", color = Color.White,
                         style = MaterialTheme.typography.titleLarge)
@@ -374,7 +390,6 @@ fun AuroraAudioScreen(soundEngine: WalkmanUiSoundEngine) {
 @Composable
 private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSoundEngine) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     var uiSfxEnabled by remember { mutableStateOf(soundEngine.isEnabled()) }
     var uiSfxVolume by remember { mutableFloatStateOf(soundEngine.volume()) }
 
@@ -424,7 +439,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
             val exportSongs = selected?.songUris?.mapNotNull { wanted -> songs.firstOrNull { it.uri == wanted } } ?: songs
             runCatching {
                 context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use {
-                    it.write(M3uPlaylistCodec.encode(selected?.name ?: "Aurora Library", exportSongs))
+                    it.write(M3uPlaylistCodec.encode(selected?.name ?: "Velora Library", exportSongs))
                 } ?: error("Unable to open playlist export")
             }
         }
@@ -516,12 +531,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
     var showQueue by remember { mutableStateOf(false) }
     var showAudioStudio by remember { mutableStateOf(false) }
     var showDiagnostics by remember { mutableStateOf(false) }
-    var visualizerEnabled by remember {
-        mutableStateOf(preferences.getBoolean("visualizer_enabled", true))
-    }
-    var visualizerMode by remember {
-        mutableStateOf(preferences.getString("visualizer_mode", "BARS") ?: "BARS")
-    }
+    var cassetteDeckMode by remember { mutableStateOf(false) }
     var paletteId by remember {
         mutableStateOf(preferences.getString("aurora_palette", "walkman") ?: "aurora")
     }
@@ -530,12 +540,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
     LaunchedEffect(paletteId) {
         preferences.edit().putString("aurora_palette", paletteId).apply()
     }
-    LaunchedEffect(visualizerEnabled) {
-        preferences.edit().putBoolean("visualizer_enabled", visualizerEnabled).apply()
-    }
-    LaunchedEffect(visualizerMode) {
-        preferences.edit().putString("visualizer_mode", visualizerMode).apply()
-    }
+
 
     var audioSessionId by remember { mutableIntStateOf(0) }
     var directSourceEnabled by remember {
@@ -597,63 +602,10 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
     var sliderPosition by remember { mutableFloatStateOf(0f) }
     var embeddedLyrics by remember { mutableStateOf<List<TimedLyricLine>>(emptyList()) }
     var unsyncedLyrics by remember { mutableStateOf<String?>(null) }
-    val liveSignalLevels = remember { mutableStateOf(FloatArray(32)) }
-    val spectrumAnalyzer = remember { DspSpectrumAnalyzer(size = 1024, bands = 32) }
-    val spectrumSamples = remember { FloatArray(1024) }
     var lyricOffsetMs by remember {
         mutableLongStateOf(preferences.getLong("lyrics_offset_ms", 0L))
     }
     val activeLyricIndex = embeddedLyrics.indexOfLast { it.startMs <= position }
-    val libraryContent by produceState(
-        initialValue = LibraryContent(emptyList(), emptyList(), emptyMap(), emptyList()),
-        songs,
-        searchQuery,
-        libraryTab,
-        favouriteSongs,
-        selectedLibraryGroup
-    ) {
-        value = withContext(Dispatchers.Default) {
-            buildLibraryContent(songs, searchQuery, libraryTab, favouriteSongs, selectedLibraryGroup)
-        }
-    }
-    val songByUri by produceState<Map<String, Song>>(emptyMap(), songs) {
-        value = withContext(Dispatchers.Default) {
-            val indexContext = currentCoroutineContext()
-            val index = HashMap<String, Song>(songs.size)
-            songs.forEachIndexed { position, song ->
-                if (position % 128 == 0) indexContext.ensureActive()
-                index[song.uri] = song
-            }
-            index
-        }
-    }
-
-    LaunchedEffect(lifecycleOwner, player, isPlaying, visualizerEnabled, showPlayer) {
-        val diagnostics = AuroraDspRuntime.processor.diagnostics
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                if (showPlayer && visualizerEnabled && isPlaying) {
-                    val sampleRateHz = diagnostics.snapshot().sampleRateHz
-                    val levels = withContext(Dispatchers.Default) {
-                        if (sampleRateHz > 0 && diagnostics.copySpectrumWindow(spectrumSamples) > 0) {
-                            spectrumAnalyzer.analyze(spectrumSamples, sampleRateHz)
-                        } else {
-                            null
-                        }
-                    }
-                    if (levels != null) liveSignalLevels.value = levels
-                    delay(50)
-                } else {
-                    if (!isPlaying || !visualizerEnabled) {
-                        if (liveSignalLevels.value.any { it > 0.01f }) {
-                            liveSignalLevels.value = FloatArray(32)
-                        }
-                    }
-                    delay(150)
-                }
-            }
-        }
-    }
 
     LaunchedEffect(player, isPlaying, currentIndex) {
         if (currentIndex >= 0) {
@@ -1048,7 +1000,9 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
     }
 
     fun playPlaylist(playlist: Playlist, startIndex: Int = 0) {
-        val tracks = playlist.songUris.mapNotNull(songByUri::get)
+        val tracks = playlist.songUris.mapNotNull { uri ->
+            songs.firstOrNull { it.uri == uri }
+        }
         if (tracks.isEmpty()) return
 
         playbackQueue = tracks
@@ -1215,9 +1169,6 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                         artwork = null,
                         title = "No track selected",
                         artist = "Open your library",
-                        levels = liveSignalLevels,
-                        visualizerEnabled = visualizerEnabled,
-                        visualizerMode = visualizerMode,
                         modifier = Modifier.size(252.dp),
                         accentColor = activePalette.accent,
                         secondaryColor = activePalette.secondary,
@@ -1274,32 +1225,34 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                         .fillMaxSize()
                         .then(if (showQueue || showAudioStudio) Modifier else Modifier)
                         .padding(horizontal = 16.dp, vertical = 4.dp)
-                        .padding(bottom = 76.dp),
+                        .padding(bottom = if (showQueue || showAudioStudio) 76.dp else 0.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(34.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "WALKMAN  ·  NOW PLAYING",
-                            color = activePalette.accent,
-                            style = MaterialTheme.typography.labelSmall,
-                            letterSpacing = 1.2.sp
-                        )
-                        Spacer(Modifier.weight(1f))
-                        TextButton(
-                            onClick = { lyricsPicker.launch(arrayOf("text/*", "application/xml", "application/ttml+xml")) },
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
-                        ) { Text("LYRICS", color = Color.White.copy(alpha = 0.82f)) }
-                        TextButton(
-                            onClick = { showQueue = true; showAudioStudio = false },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                        ) { Text("QUEUE", color = Color.White.copy(alpha = 0.82f)) }
-                        TextButton(
-                            onClick = { showAudioStudio = true; showQueue = false },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                        ) { Text("SOUND", color = Color.White.copy(alpha = 0.82f)) }
+                    if (showQueue || showAudioStudio) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(34.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "WALKMAN  ·  NOW PLAYING",
+                                color = activePalette.accent,
+                                style = MaterialTheme.typography.labelSmall,
+                                letterSpacing = 1.2.sp
+                            )
+                            Spacer(Modifier.weight(1f))
+                            TextButton(
+                                onClick = { lyricsPicker.launch(arrayOf("text/*", "application/xml", "application/ttml+xml")) },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                            ) { Text("LYRICS", color = Color.White.copy(alpha = 0.82f)) }
+                            TextButton(
+                                onClick = { showQueue = true; showAudioStudio = false },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) { Text("QUEUE", color = Color.White.copy(alpha = 0.82f)) }
+                            TextButton(
+                                onClick = { showAudioStudio = true; showQueue = false },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) { Text("SOUND", color = Color.White.copy(alpha = 0.82f)) }
+                        }
                     }
 
                     if (showQueue) {
@@ -1675,7 +1628,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                         HorizontalDivider(color = activePalette.panel)
                         Text("REPLAYGAIN NORMALIZATION", color = activePalette.accent)
                         Text(
-                            "Match track or album loudness with peak protection. Direct Source bypasses all Aurora processing.",
+                            "Match track or album loudness with peak protection. Direct Source bypasses all Velora processing.",
                             color = Muted,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -1737,104 +1690,25 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                         }
                         }
                     } else {
-                        Spacer(Modifier.height(4.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                "NOW PLAYING",
-                                color = activePalette.accent,
-                                style = MaterialTheme.typography.labelSmall,
-                                letterSpacing = 1.4.sp
-                            )
-                            Spacer(Modifier.weight(1f))
-                        }
-
-                        AuroraPlayerArtwork(
-                            artwork = albumArtwork,
+                        com.aurora.audio.ui.FoldmanPlayerSurface(
                             title = currentSong.title,
                             artist = currentSong.artist,
-                            levels = liveSignalLevels,
-                            visualizerEnabled = visualizerEnabled,
-                            visualizerMode = visualizerMode,
-                            accentColor = activePalette.accent,
-                            secondaryColor = activePalette.secondary,
-                            tertiaryColor = activePalette.tertiary,
-                            modifier = Modifier.size((androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp - 500).coerceIn(48, 176).dp).widthIn(max = 176.dp),
-                            onSwipe = { direction ->
-                                when (direction) {
-                                    "up" -> { returnToPlayerOnBack = true; showPlayer = false; showQueue = false; showAudioStudio = false }
-                                    "down" -> { showAudioStudio = true; showQueue = false }
-                                    "left" -> { showQueue = true; showAudioStudio = false }
-                                    "right" -> { returnToPlayerOnBack = true; showPlayer = false; showQueue = false; showAudioStudio = false; libraryTab = "Favourites"; selectedLibraryGroup = null }
-                                }
-                            }
+                            album = currentSong.album,
+                            artwork = albumArtwork,
+                            isPlaying = isPlaying,
+                            accent = activePalette.accent,
+                            onStop = { soundEngine.play(WalkmanSfx.DECK_LATCH); player.pause(); player.seekTo(0L) },
+                            onRewind = { soundEngine.play(WalkmanSfx.TRANSPORT); player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L)) },
+                            onPlayPause = {
+                                soundEngine.play(WalkmanSfx.DECK_LATCH)
+                                if (player.isPlaying) player.pause() else player.play()
+                            },
+                            onFastForward = { soundEngine.play(WalkmanSfx.TRANSPORT); player.seekTo((player.currentPosition + 10_000L).coerceAtMost(player.duration.coerceAtLeast(0L))) },
+                            onPrevious = { soundEngine.play(WalkmanSfx.TRANSPORT); player.seekToPreviousMediaItem() },
+                            onNext = { soundEngine.play(WalkmanSfx.TRANSPORT); player.seekToNextMediaItem() }
                         )
 
-                        Spacer(Modifier.height(6.dp))
-
-                        Text(
-                            audioTechnicalInfo ?: "LOCAL AUDIO",
-                            color = activePalette.accent,
-                            style = MaterialTheme.typography.labelSmall,
-                            letterSpacing = 1.1.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.height(3.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                currentSong.title,
-                                modifier = Modifier.weight(1f),
-                                color = Color.White,
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.Light,
-                                letterSpacing = 0.1.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            IconButton(
-                                onClick = {
-                                    favouriteSongs = if (currentSong.uri in favouriteSongs) {
-                                        favouriteSongs - currentSong.uri
-                                    } else {
-                                        favouriteSongs + currentSong.uri
-                                    }
-                                    preferences.edit()
-                                        .putStringSet("favourite_songs", favouriteSongs.toSet())
-                                        .apply()
-                                },
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Text(
-                                    if (currentSong.uri in favouriteSongs) "♥" else "♡",
-                                    color = if (currentSong.uri in favouriteSongs) activePalette.accent else Muted,
-                                    style = MaterialTheme.typography.headlineSmall
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            currentSong.artist,
-                            color = Color.White.copy(alpha = 0.78f),
-                            style = MaterialTheme.typography.bodyLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            currentSong.album,
-                            color = Muted.copy(alpha = 0.78f),
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.height(3.dp))
-
+                        Spacer(Modifier.height(8.dp))
                         OpenWalkmanSeekTimeline(
                             positionFraction = sliderPosition,
                             elapsedLabel = formatTime(position),
@@ -1853,136 +1727,95 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             onQueueClick = { showQueue = true; showAudioStudio = false }
                         )
 
-                        Spacer(Modifier.height(6.dp))
-
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            IconButton(
-                                onClick = {
-                                    soundEngine.play(WalkmanSfx.UI_TAP)
-                                    shuffle = !shuffle
-                                    player.shuffleModeEnabled = shuffle
-                                },
-                                modifier = Modifier.size(44.dp)
-                                    .background(Color(0xFF191A1D), RoundedCornerShape(50.dp))
-                                    .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(50.dp))
-                            ) {
-                                Text(
-                                    "⤨",
-                                    color = if (shuffle) activePalette.accent else Muted,
-                                    style = MaterialTheme.typography.titleLarge
-                                )
+                            TextButton(onClick = { lyricsPicker.launch(arrayOf("text/*", "application/xml", "application/ttml+xml")) }) {
+                                Text("LYRICS", color = activePalette.accent)
                             }
-                            IconButton(
-                                onClick = { soundEngine.play(WalkmanSfx.TRANSPORT); player.seekToPreviousMediaItem() },
-                                modifier = Modifier.size(44.dp)
-                                    .background(Color(0xFF191A1D), RoundedCornerShape(50.dp))
-                                    .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(50.dp))
-                            ) {
-                                Text("|◀", color = Color.White,
-                                    style = MaterialTheme.typography.titleLarge)
+                            TextButton(onClick = { showQueue = true; showAudioStudio = false }) {
+                                Text("PLAY QUEUE", color = activePalette.accent)
                             }
-                            Button(
-                                onClick = {
-                                    soundEngine.play(WalkmanSfx.DECK_LATCH)
-                                    if (player.isPlaying) player.pause()
-                                    else player.play()
-                                },
-                                modifier = Modifier.size(60.dp),
-                                shape = RoundedCornerShape(50.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = activePalette.accent),
-                                contentPadding = PaddingValues(0.dp)
-                            ) {
-                                Text(
-                                    if (isPlaying) "Ⅱ" else "▶",
-                                    color = activePalette.background,
-                                    style = MaterialTheme.typography.headlineMedium
-                                )
-                            }
-                            IconButton(
-                                onClick = { soundEngine.play(WalkmanSfx.TRANSPORT); player.seekToNextMediaItem() },
-                                modifier = Modifier.size(44.dp)
-                                    .background(Color(0xFF191A1D), RoundedCornerShape(50.dp))
-                                    .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(50.dp))
-                            ) {
-                                Text("▶|", color = Color.White,
-                                    style = MaterialTheme.typography.titleLarge)
-                            }
-                            IconButton(
-                                onClick = {
-                                    soundEngine.play(WalkmanSfx.UI_TAP)
-                                    repeatMode = when (repeatMode) {
-                                        Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-                                        Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-                                        else -> Player.REPEAT_MODE_OFF
-                                    }
-                                    player.repeatMode = repeatMode
-                                },
-                                modifier = Modifier.size(44.dp)
-                                    .background(Color(0xFF191A1D), RoundedCornerShape(50.dp))
-                                    .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(50.dp))
-                            ) {
-                                Text(
-                                    when (repeatMode) {
-                                        Player.REPEAT_MODE_ALL -> "↻"
-                                        Player.REPEAT_MODE_ONE -> "↻₁"
-                                        else -> "↻"
-                                    },
-                                    color = if (repeatMode == Player.REPEAT_MODE_OFF) Muted else activePalette.accent,
-                                    style = MaterialTheme.typography.titleLarge
-                                )
+                            TextButton(onClick = { showAudioStudio = true; showQueue = false }) {
+                                Text("SOUND", color = activePalette.accent)
                             }
                         }
-
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceEvenly,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            TextButton(
-                                onClick = {
-                                    sleepTimerMinutes = when (sleepTimerMinutes) {
-                                        0 -> 15
-                                        15 -> 30
-                                        30 -> 60
-                                        else -> 0
-                                    }
-                                    context.startService(
-                                        Intent(context, AuroraPlaybackService::class.java)
-                                            .setAction(AuroraPlaybackService.ACTION_SET_SLEEP_TIMER)
-                                            .putExtra(
-                                                AuroraPlaybackService.EXTRA_SLEEP_MINUTES,
-                                                sleepTimerMinutes
-                                            )
-                                    )
+                            TextButton(onClick = {
+                                shuffle = !shuffle
+                                player.shuffleModeEnabled = shuffle
+                            }) { Text(if (shuffle) "SHUFFLE ON" else "SHUFFLE", color = if (shuffle) activePalette.accent else Muted) }
+                            TextButton(onClick = {
+                                repeatMode = when (repeatMode) {
+                                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                                    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                                    else -> Player.REPEAT_MODE_OFF
                                 }
-                            ) {
+                                player.repeatMode = repeatMode
+                            }) {
                                 Text(
-                                    if (sleepTimerMinutes == 0) "Sleep timer: Off"
-                                    else "Sleep: ${sleepTimerMinutes} min",
+                                    when (repeatMode) {
+                                        Player.REPEAT_MODE_ALL -> "REPEAT ALL"
+                                        Player.REPEAT_MODE_ONE -> "REPEAT ONE"
+                                        else -> "REPEAT OFF"
+                                    },
+                                    color = if (repeatMode == Player.REPEAT_MODE_OFF) Muted else activePalette.accent
+                                )
+                            }
+                            IconButton(onClick = {
+                                favouriteSongs = if (currentSong.uri in favouriteSongs) favouriteSongs - currentSong.uri else favouriteSongs + currentSong.uri
+                                preferences.edit().putStringSet("favourite_songs", favouriteSongs.toSet()).apply()
+                            }) {
+                                Text(if (currentSong.uri in favouriteSongs) "♥" else "♡", color = activePalette.accent)
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(onClick = {
+                                sleepTimerMinutes = when (sleepTimerMinutes) {
+                                    0 -> 15
+                                    15 -> 30
+                                    30 -> 60
+                                    else -> 0
+                                }
+                                context.startService(
+                                    Intent(context, AuroraPlaybackService::class.java)
+                                        .setAction(AuroraPlaybackService.ACTION_SET_SLEEP_TIMER)
+                                        .putExtra(AuroraPlaybackService.EXTRA_SLEEP_MINUTES, sleepTimerMinutes)
+                                )
+                            }) {
+                                Text(
+                                    if (sleepTimerMinutes == 0) "SLEEP OFF" else "SLEEP ${sleepTimerMinutes} MIN",
                                     color = if (sleepTimerMinutes == 0) Muted else activePalette.accent
                                 )
                             }
-                            TextButton(
-                                onClick = {
-                                    val speeds = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
-                                    val current = player.playbackParameters.speed
-                                    val next = speeds.firstOrNull { it > current + 0.01f } ?: speeds.first()
-                                    player.setPlaybackSpeed(next)
-                                    playbackSpeed = next
-                                }
-                            ) {
-                                Text(
-                                    "Speed ${"%.2gx".format(playbackSpeed)}",
-                                    color = activePalette.accent
-                                )
+                            TextButton(onClick = {
+                                val speeds = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
+                                val current = player.playbackParameters.speed
+                                val next = speeds.firstOrNull { it > current + 0.01f } ?: speeds.first()
+                                player.setPlaybackSpeed(next)
+                                playbackSpeed = next
+                            }) {
+                                Text("SPEED ${"%.2gx".format(playbackSpeed)}", color = activePalette.accent)
                             }
                         }
+                        Text(
+                            audioTechnicalInfo ?: "LOCAL AUDIO",
+                            modifier = Modifier.fillMaxWidth(),
+                            color = Muted,
+                            fontSize = 9.sp,
+                            letterSpacing = 1.1.sp
+                        )
 
-                        Spacer(Modifier.height(3.dp))
                     }
                 }
             } else {
@@ -2067,7 +1900,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             )
                             Spacer(Modifier.height(8.dp))
                             Text(
-                                "Give Aurora Audio access to your audio library so it can organise your songs, show album artwork and build your playback queue.",
+                                "Give Velora access to your audio library so it can organise your songs, show album artwork and build your playback queue.",
                                 color = Color(0xFFD1DCF0),
                                 style = MaterialTheme.typography.bodyMedium
                             )
@@ -2117,7 +1950,24 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                             color = Color.White
                         )
                     } else {
-                        val filteredSongs = libraryContent.filteredSongs
+                        val filteredSongs = songs.withIndex().filter { (_, song) ->
+                            (
+                                LibrarySearch.matches(searchQuery, song.title, song.artist, song.album, song.genre.orEmpty())
+                            ) && (
+                                libraryTab != "Favourites" ||
+                                song.uri in favouriteSongs
+                            ) && (
+                                libraryTab != "Lossless" ||
+                                    LibraryCollections.collection(song.uri, song.sampleRateHz) == AudioCollection.LOSSLESS ||
+                                    LibraryCollections.collection(song.uri, song.sampleRateHz) == AudioCollection.HI_RES
+                            ) && (
+                                libraryTab != "DSD" ||
+                                    LibraryCollections.collection(song.uri, song.sampleRateHz) == AudioCollection.DSD
+                            ) && (
+                                libraryTab != "Compressed" ||
+                                    LibraryCollections.collection(song.uri, song.sampleRateHz) == AudioCollection.COMPRESSED
+                            )
+                        }
 
                         Text("${filteredSongs.size} OF ${songs.size} TRACKS", color = Muted, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.sp)
 
@@ -2183,14 +2033,43 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
 
                         Spacer(Modifier.height(12.dp))
 
-                        val visibleSongs = libraryContent.visibleSongs
-                        val libraryGroups = libraryContent.groups
+                        val visibleSongs = when (libraryTab) {
+                            "Albums" -> filteredSongs.filter {
+                                selectedLibraryGroup == null ||
+                                    it.value.album == selectedLibraryGroup
+                            }
+                            "Artists" -> filteredSongs.filter {
+                                selectedLibraryGroup == null ||
+                                    it.value.artist == selectedLibraryGroup
+                            }
+                            "Genres" -> filteredSongs.filter {
+                                selectedLibraryGroup == null ||
+                                    LibraryCollections.genreKey(it.value.genre) == selectedLibraryGroup
+                            }
+                            "Playlists" -> emptyList()
+                            else -> filteredSongs
+                        }
+
+                        val libraryGroups = when (libraryTab) {
+                            "Albums" -> filteredSongs.map { it.value.album }
+                                .filter { it.isNotBlank() }
+                                .distinct()
+                                .sortedWith(String.CASE_INSENSITIVE_ORDER)
+                            "Artists" -> filteredSongs.map { it.value.artist }
+                                .filter { it.isNotBlank() }
+                                .distinct()
+                                .sortedWith(String.CASE_INSENSITIVE_ORDER)
+                            "Genres" -> filteredSongs.map { LibraryCollections.genreKey(it.value.genre) }
+                                .distinct().sortedWith(String.CASE_INSENSITIVE_ORDER)
+                            else -> emptyList()
+                        }
 
                         val activePlaylist = playlists.firstOrNull {
                             it.name == selectedPlaylist
                         }
-                        val activePlaylistSongs = activePlaylist?.songUris?.mapNotNull(songByUri::get)
-                            ?: emptyList()
+                        val activePlaylistSongs = activePlaylist?.songUris?.mapNotNull { uri ->
+                            songs.firstOrNull { it.uri == uri }
+                        } ?: emptyList()
 
                         LazyColumn(
                             modifier = Modifier
@@ -2233,7 +2112,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                 item {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Button(
-                                            onClick = { exportM3uLauncher.launch("Aurora-Playlist.m3u8") },
+                                            onClick = { exportM3uLauncher.launch("Velora-Playlist.m3u8") },
                                             modifier = Modifier.weight(1f)
                                         ) { Text("EXPORT M3U8", maxLines = 1) }
                                         OutlinedButton(
@@ -2343,10 +2222,21 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                                 }
                             } else if ((libraryTab == "Albums" || libraryTab == "Artists" || libraryTab == "Genres") && selectedLibraryGroup == null) {
                                 itemsIndexed(libraryGroups) { _, group ->
-                                    val groupSummary = libraryContent.groupSummaries[group]
-                                    val groupSong = groupSummary?.firstSong
+                                    val groupSong = filteredSongs.firstOrNull { indexed ->
+                                        when (libraryTab) {
+                                            "Albums" -> indexed.value.album == group
+                                            "Artists" -> indexed.value.artist == group
+                                            else -> LibraryCollections.genreKey(indexed.value.genre) == group
+                                        }
+                                    }?.value
                                     val groupArtwork = rememberAlbumArtwork(groupSong?.uri, groupSong?.artworkUri)
-                                    val trackCount = groupSummary?.trackCount ?: 0
+                                    val trackCount = filteredSongs.count { indexed ->
+                                        when (libraryTab) {
+                                            "Albums" -> indexed.value.album == group
+                                            "Artists" -> indexed.value.artist == group
+                                            else -> LibraryCollections.genreKey(indexed.value.genre) == group
+                                        }
+                                    }
                                     WalkmanCollectionRow(
                                         title = group,
                                         subtitle = "${trackCount} ${if (trackCount == 1) "TRACK" else "TRACKS"}  ·  ${when (libraryTab) { "Albums" -> "ALBUM"; "Artists" -> "ARTIST"; else -> "GENRE" }}",
@@ -2478,7 +2368,7 @@ private fun AuroraAudioContent(player: MediaController, soundEngine: WalkmanUiSo
                     }
                 }
             }
-            if (currentSong != null || showPlayer) {
+            if ((currentSong != null || showPlayer) && (!showPlayer || showQueue || showAudioStudio)) {
                 WalkmanBottomNavigation(
                     destinations = listOf(
                         WalkmanDestination("player", "PLAYER", "◖"),

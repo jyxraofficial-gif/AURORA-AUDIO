@@ -22,6 +22,8 @@ import androidx.media3.session.SessionError
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.aurora.audio.engine.WalkmanMedia3Player
+import com.aurora.audio.widgets.ACTION_REFRESH_WIDGETS
+import com.aurora.audio.widgets.VeloraWidgetActionReceiver
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import org.json.JSONObject
@@ -145,6 +147,12 @@ class AuroraPlaybackService : MediaSessionService() {
         player?.setReplayGainMultiplier(
             currentReplayGain.linearGain(selectedReplayGainMode(), peakProtection = true)
         )
+    }
+
+    private fun refreshHomeScreenWidgets() {
+        sendBroadcast(Intent(this, VeloraWidgetActionReceiver::class.java).apply {
+            action = ACTION_REFRESH_WIDGETS
+        })
     }
 
     private fun readReplayGainFromNativeTrack() {
@@ -365,11 +373,13 @@ class AuroraPlaybackService : MediaSessionService() {
                 currentReplayGain = ReplayGainMetadata()
                 readReplayGainFromNativeTrack()
                 persistPlaybackQueue()
+                refreshHomeScreenWidgets()
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 queueSaveHandler.removeCallbacks(stablePlaybackRunnable)
                 if (isPlaying) queueSaveHandler.postDelayed(stablePlaybackRunnable, STABLE_PLAYBACK_RESET_MS)
                 persistPlaybackQueue()
+                refreshHomeScreenWidgets()
             }
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                 persistPlaybackQueue()
@@ -380,6 +390,7 @@ class AuroraPlaybackService : MediaSessionService() {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) readReplayGainFromNativeTrack()
                 persistPlaybackQueue()
+                refreshHomeScreenWidgets()
             }
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = persistPlaybackQueue()
             override fun onRepeatModeChanged(repeatMode: Int) = persistPlaybackQueue()
@@ -403,6 +414,7 @@ class AuroraPlaybackService : MediaSessionService() {
             .setCallback(mediaSessionCallback)
             .setMediaButtonPreferences(listOf(stopAndCloseButton))
             .build()
+        refreshHomeScreenWidgets()
         initializePersistedState(walkmanPlayer)
         queueSaveHandler.postDelayed(queueSaveRunnable, QUEUE_SAVE_INTERVAL_MS)
     }
