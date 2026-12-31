@@ -61,6 +61,12 @@ impl Drop for AndroidAudioStream {
     }
 }
 
+impl AndroidAudioStream {
+    pub fn fence_callbacks(&self) {
+        self.active_gen.store(u64::MAX, std::sync::atomic::Ordering::Release);
+    }
+}
+
 const AAUDIO_TEARDOWN_BUDGET: std::time::Duration = std::time::Duration::from_millis(350);
 
 fn settle_aaudio_stream(stream: &AudioStream) {
@@ -306,4 +312,8 @@ impl AndroidAudioStream {
             && self.rate == requested_rate
             && !self.failed.load(std::sync::atomic::Ordering::Acquire)
     }
+}
+
+pub fn fence_android_audio_stream(stream: &AndroidAudioStream) {
+    stream.fence_callbacks();
 }
