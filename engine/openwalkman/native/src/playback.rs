@@ -250,7 +250,11 @@ impl Drop for Player {
         self.stop.store(true, Ordering::Release);
         let _ = self.cmd_tx.send(BgAction::Wake);
         if let Some(thread) = self.job.take() {
-            let _ = thread.join();
+            let _ = std::thread::Builder::new()
+                .name("wm-player-join".into())
+                .spawn(move || {
+                    let _ = thread.join();
+                });
         }
     }
 }
@@ -437,6 +441,20 @@ impl SharedBackend {
             #[cfg(target_os = "android")]
             Self::Android(s) => s.pause(),
         }
+    }
+
+    #[cfg(target_os = "android")]
+    fn fence_callbacks(&self) {
+        if let Self::Android(s) = self {
+            crate::android_audio::fence_android_audio_stream(s);
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
+impl Drop for Shared {
+    fn drop(&mut self) {
+        self.backend.fence_callbacks();
     }
 }
 
