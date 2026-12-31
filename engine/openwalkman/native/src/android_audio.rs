@@ -41,6 +41,7 @@ pub struct AndroidAudioStream {
     pub rate: u32,
     #[cfg_attr(target_os = "android", allow(dead_code))]
     pub generation: u64,
+    pub active_gen: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl Drop for AndroidAudioStream {
@@ -48,6 +49,7 @@ impl Drop for AndroidAudioStream {
         // The stream is !Send and is dropped on its owning audio worker. Wait briefly
         // for asynchronous transitions, request stop only from an active state, then
         // let ndk's close path perform the framework callback shutdown/join.
+        self.active_gen.store(u64::MAX, std::sync::atomic::Ordering::Release);
         if let Some(stream) = self.stream.take() {
             settle_aaudio_stream(&stream);
             // ndk 0.9's AudioStream::drop wraps AAudioStream_close in unwrap(). Keep
@@ -281,6 +283,7 @@ impl AndroidAudioStream {
             failed,
             rate: actual_rate,
             generation: stream_gen,
+            active_gen: active_gen.clone(),
         })
     }
 

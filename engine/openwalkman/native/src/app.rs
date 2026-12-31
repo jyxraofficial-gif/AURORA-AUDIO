@@ -1348,9 +1348,7 @@ impl App {
         let old = self.player.lock().ok().and_then(|mut g| g.replace(p));
         #[cfg(target_os = "android")]
         if let Some(old_player) = old {
-            let _ = std::thread::Builder::new()
-                .name("wm-player-drop".into())
-                .spawn(move || drop(old_player));
+            retire_android_player(old_player);
             return;
         }
         drop(old);
