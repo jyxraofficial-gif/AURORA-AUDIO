@@ -62,6 +62,7 @@ import androidx.media3.session.SessionToken
 import androidx.media3.common.Player
 import com.aurora.audio.dsp.AuroraDspRuntime
 import com.aurora.audio.dsp.Aurora31BandEqPanel
+import com.aurora.audio.dsp.DspSpectrumAnalyzer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -379,6 +380,8 @@ private fun AuroraAudioContent(player: MediaController) {
     var dragging by remember { mutableStateOf(false) }
     var sliderPosition by remember { mutableFloatStateOf(0f) }
     val liveSignalLevels = remember { mutableStateOf(FloatArray(32)) }
+    val spectrumAnalyzer = remember { DspSpectrumAnalyzer(size = 1024, bands = 32) }
+    val spectrumSamples = remember { FloatArray(1024) }
 
     val dspProcessor = AuroraDspRuntime.processor
 
@@ -680,10 +683,19 @@ private fun AuroraAudioContent(player: MediaController) {
     }
 
     LaunchedEffect(player, isPlaying, visualizerEnabled, showPlayer) {
+        val diagnostics = dspProcessor.diagnostics
         while (true) {
             if (showPlayer && visualizerEnabled && isPlaying) {
                 // A 50 ms UI snapshot stays fluid while reducing needless UI work.
-                liveSignalLevels.value = dspProcessor.visualizerSnapshot()
+                val sampleRateHz = diagnostics.snapshot().sampleRateHz
+                val levels = withContext(Dispatchers.Default) {
+                    if (sampleRateHz > 0 && diagnostics.copySpectrumWindow(spectrumSamples) > 0) {
+                        spectrumAnalyzer.analyze(spectrumSamples, sampleRateHz)
+                    } else {
+                        null
+                    }
+                }
+                if (levels != null) liveSignalLevels.value = levels
                 delay(50)
             } else {
                 if (!isPlaying || !visualizerEnabled) {

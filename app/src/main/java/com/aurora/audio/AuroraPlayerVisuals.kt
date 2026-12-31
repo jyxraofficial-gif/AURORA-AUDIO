@@ -3,6 +3,7 @@ package com.aurora.audio
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -44,7 +45,7 @@ fun AuroraPlayerArtwork(
             .pointerInput(onSwipe) {
                 var dragX = 0f
                 var dragY = 0f
-                androidx.compose.foundation.gestures.detectDragGestures(
+                detectDragGestures(
                     onDragEnd = {
                         if (kotlin.math.abs(dragX) > kotlin.math.abs(dragY) && kotlin.math.abs(dragX) > 52f) {
                             onSwipe(if (dragX < 0f) "left" else "right")
