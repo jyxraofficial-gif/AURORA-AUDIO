@@ -556,6 +556,9 @@ public class WmMediaService extends Service {
                 s.playing ? "Pause" : "Play", ACTION_TOGGLE, 12))
             .addAction(action(R.drawable.ic_notif_next, "Next", ACTION_NEXT, 13))
             .addAction(action(repeatIcon(s), repeatLabel(s), ACTION_REPEAT, 15))
+            // Keep Stop distinct from the notification's swipe-dismiss action:
+            // Stop is a transport command and must reach the sole wm_native host.
+            .addAction(action(R.drawable.ic_close_24, "Stop", "stop", 19))
             .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken())
                 .setShowActionsInCompactView(1, 2, 3));
         if (Build.VERSION.SDK_INT >= 31) {
