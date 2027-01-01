@@ -60,6 +60,7 @@ public final class WmMediaButtonReceiver extends BroadcastReceiver {
         String cmd;
         switch (intent.getAction()) {
             case Intent.ACTION_MEDIA_BUTTON: mediaButton(context, intent); return;
+            case "stop": cmd = "stop"; break;
             case WmMediaService.ACTION_PLAY: cmd = "play"; break;
             case WmMediaService.ACTION_PAUSE: cmd = "pause"; break;
             case WmMediaService.ACTION_TOGGLE: cmd = "toggle"; break;
