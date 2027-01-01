@@ -3,11 +3,12 @@ plugins {
 }
 
 android {
-    // This branch launches the original OpenWalkman NativeActivity. The legacy
-    // Compose/Media3 implementation under com.aurora.audio is not the active UI
-    // or playback owner; compiling it here creates a second, disconnected stack.
-    // Keep the native OpenWalkman Java sources under app.wm.nativeplayer active.
-    sourceSets.getByName("main").java.setExcludes(setOf("com/aurora/audio/**"))
+    // Compile only the Java integration layer used by the original OpenWalkman
+    // NativeActivity. Legacy com.aurora.audio Kotlin/Compose sources are not the
+    // active launcher or playback owner in this native UI migration.
+    sourceSets.getByName("main").java.setSrcDirs(
+        listOf("src/main/java/app/wm/nativeplayer")
+    )
 
     namespace = "app.wm.nativeplayer"
     compileSdk = 36
