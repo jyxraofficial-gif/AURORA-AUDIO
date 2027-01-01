@@ -1813,8 +1813,17 @@ impl App {
                     {
                         let host = android_audio_host();
                         let retired = host.retired_players.lock()
-                            .map(|mut q| std::mem::take(&mut *q)).unwrap_or_default();
-                        drop(retired);
+                            .map(|mut q| std::mem::take(&mut *q))
+                            .unwrap_or_default();
+                        if !retired.is_empty() {
+                            let _ = std::thread::Builder::new()
+                                .name("wm-player-drop".into())
+                                .spawn(move || {
+                                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                        drop(retired);
+                                    }));
+                                });
+                        }
                         if host.pending_player_state.load(std::sync::atomic::Ordering::Acquire) != 0 {
                             // Consume UI player transitions immediately. The mailbox still
                             // coalesces only requests that arrive before this supervisor

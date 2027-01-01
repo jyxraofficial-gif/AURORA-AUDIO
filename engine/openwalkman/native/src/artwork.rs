@@ -404,9 +404,7 @@ impl Portrait {
             let custom = custom.map(Path::to_path_buf);
             let (tx, rx) = std::sync::mpsc::channel();
             self.pending = Some(rx);
-            std::thread::spawn(move || {
-                let _ = tx.send(resolve(assets_root, folder, custom, model, color));
-            });
+            enqueue_portrait_resolve(assets_root, folder, custom, model, color, tx);
         }
         if let Some(rx) = &self.pending {
             match rx.try_recv() {
@@ -492,7 +490,7 @@ mod tests {
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
+                .flatten()
                 .as_nanos()
         ));
         let devices = assets.join("devices");
@@ -529,4 +527,94 @@ mod tests {
         }
         let _ = fs::remove_dir_all(assets);
     }
+}
+
+#[cfg(target_os = "android")]
+struct PortraitResolveJob {
+    assets_root: std::path::PathBuf,
+    folder: std::path::PathBuf,
+    custom: Option<std::path::PathBuf>,
+    model: String,
+    color: u8,
+    tx: std::sync::mpsc::Sender<Option<Clip>>,
+}
+
+#[cfg(target_os = "android")]
+fn enqueue_portrait_resolve(
+    assets_root: std::path::PathBuf,
+    folder: std::path::PathBuf,
+    custom: Option<std::path::PathBuf>,
+    model: String,
+    color: u8,
+    tx: std::sync::mpsc::Sender<Option<Clip>>,
+) {
+    use std::sync::{Arc, Condvar, Mutex, OnceLock};
+
+    struct Mailbox {
+        state: Mutex<Option<PortraitResolveJob>>,
+        cv: Condvar,
+    }
+
+    static MAILBOX: OnceLock<Arc<Mailbox>> = OnceLock::new();
+    let mailbox = MAILBOX.get_or_init(|| {
+        let mb = Arc::new(Mailbox {
+            state: Mutex::new(None),
+            cv: Condvar::new(),
+        });
+        let worker_mb = Arc::clone(&mb);
+        let _ = std::thread::Builder::new()
+            .name("wm-portrait-worker".into())
+            .spawn(move || loop {
+                let job = {
+                    let mut guard = match worker_mb.state.lock() {
+                        Ok(g) => g,
+                        Err(poisoned) => poisoned.into_inner(),
+                    };
+                    while guard.is_none() {
+                        guard = match worker_mb.cv.wait(guard) {
+                            Ok(g) => g,
+                            Err(poisoned) => poisoned.into_inner(),
+                        };
+                    }
+                    guard.take()
+                };
+                if let Some(job) = job {
+                    let resolved = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        resolve(job.assets_root, job.folder, job.custom, job.model, job.color)
+                    }))
+                    .ok()
+                    .flatten();
+                    let _ = job.tx.send(resolved);
+                }
+            });
+        mb
+    });
+
+    if let Ok(mut guard) = mailbox.state.lock() {
+        *guard = Some(PortraitResolveJob {
+            assets_root,
+            folder,
+            custom,
+            model,
+            color,
+            tx,
+        });
+        mailbox.cv.notify_one();
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn enqueue_portrait_resolve(
+    assets_root: std::path::PathBuf,
+    folder: std::path::PathBuf,
+    custom: Option<std::path::PathBuf>,
+    model: String,
+    color: u8,
+    tx: std::sync::mpsc::Sender<Option<Clip>>,
+) {
+    let _ = std::thread::Builder::new()
+        .name("wm-portrait-worker".into())
+        .spawn(move || {
+            let _ = tx.send(resolve(assets_root, folder, custom, model, color));
+        });
 }
