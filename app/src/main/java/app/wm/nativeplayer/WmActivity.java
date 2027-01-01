@@ -80,7 +80,7 @@ public class WmActivity extends NativeActivity {
     private static void appendCrashLog(Context context, String entry) {
         synchronized (CRASH_LOG_LOCK) {
             try {
-                File file = new File(context.getFilesDir(), "velora_crash.txt");
+                File file = new File(context.getFilesDir(), "wm_crash.txt");
                 byte[] old = file.isFile() ? java.nio.file.Files.readAllBytes(file.toPath()) : new byte[0];
                 byte[] added = entry.getBytes(StandardCharsets.UTF_8);
                 int keep = Math.max(0, MAX_CRASH_LOG_BYTES - Math.min(added.length, MAX_CRASH_LOG_BYTES));
@@ -99,23 +99,23 @@ public class WmActivity extends NativeActivity {
     public static boolean shareCrashLog(Context rawContext) {
         if (rawContext == null) return false;
         Context context = rawContext.getApplicationContext();
-        File log = new File(context.getFilesDir(), "velora_crash.txt");
+        File log = new File(context.getFilesDir(), "wm_crash.txt");
         if (!log.isFile() || log.length() == 0) {
-            android.widget.Toast.makeText(context, "No crash logs recorded", android.widget.Toast.LENGTH_SHORT).show();
+            android.widget.Toast.makeText(context, "No Walkman crash logs recorded", android.widget.Toast.LENGTH_SHORT).show();
             return false;
         }
         try {
             Uri uri = Uri.parse("content://" + WmApkProvider.AUTHORITY + "/crash-log");
             Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain");
             send.putExtra(Intent.EXTRA_STREAM, uri);
-            send.putExtra(Intent.EXTRA_SUBJECT, "Velora crash log");
+            send.putExtra(Intent.EXTRA_SUBJECT, "Walkman crash log");
             send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-            send.setClipData(android.content.ClipData.newUri(context.getContentResolver(), "Velora crash log", uri));
-            context.startActivity(Intent.createChooser(send, "Share Velora crash log")
+            send.setClipData(android.content.ClipData.newUri(context.getContentResolver(), "Walkman crash log", uri));
+            context.startActivity(Intent.createChooser(send, "Share Walkman crash log")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION));
             return true;
         } catch (Throwable error) {
-            android.widget.Toast.makeText(context, "Unable to share crash log", android.widget.Toast.LENGTH_SHORT).show();
+            android.widget.Toast.makeText(context, "Unable to share Walkman crash log", android.widget.Toast.LENGTH_SHORT).show();
             return false;
         }
     }
