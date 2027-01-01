@@ -2,6 +2,14 @@ plugins {
     id("com.android.application")
 }
 
+// The active app is the Java NativeActivity shell plus the Rust/egui UI.
+// Do not compile the archived Compose/Media3 Kotlin implementation in this variant.
+tasks.configureEach {
+    if (name.matches(Regex("compile.*Kotlin"))) {
+        enabled = false
+    }
+}
+
 android {
     // Compile only the Java integration layer used by the original OpenWalkman
     // NativeActivity. Legacy com.aurora.audio Kotlin/Compose sources are not the
