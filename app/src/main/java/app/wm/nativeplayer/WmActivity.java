@@ -38,7 +38,21 @@ public class WmActivity extends NativeActivity {
     private static final int REQ_ONBOARDING_PERMS = 702;
     private static final int REQ_UNKNOWN_SOURCES = 703;
     private static final ConcurrentLinkedQueue<String> PICKED_FOLDERS = new ConcurrentLinkedQueue<>();
-    private static final ConcurrentLinkedQueue<String> MEDIA_COMMANDS = new ConcurrentLinkedQueue<>();
+    // One serialized publication point gives transport commands a total order even
+    // when Android media buttons, notification actions and launch intents race.
+    private static final Object MEDIA_COMMAND_LOCK = new Object();
+    private static final java.util.ArrayDeque<SequencedMediaCommand> MEDIA_COMMANDS = new java.util.ArrayDeque<>();
+    private static long MEDIA_COMMAND_SEQUENCE = 0L;
+    private static final int MAX_PENDING_MEDIA_COMMANDS = 256;
+
+    private static final class SequencedMediaCommand {
+        final long sequence;
+        final String command;
+        SequencedMediaCommand(long sequence, String command) {
+            this.sequence = sequence;
+            this.command = command;
+        }
+    }
     private static final ConcurrentLinkedQueue<String> TAPE_KEYS = new ConcurrentLinkedQueue<>();
     private static volatile boolean TAPE_VOLUME_TRANSPORT = false;
     private static volatile int RESUME_GEN = 0;
@@ -205,7 +219,21 @@ public class WmActivity extends NativeActivity {
         if (!WmMediaButtonReceiver.isCommand(cmd)) {
             return;
         }
-        MEDIA_COMMANDS.add(cmd);
+        synchronized (MEDIA_COMMAND_LOCK) {
+            // Never silently discard transport commands: when the bounded mailbox
+            // is full, coalesce only adjacent identical toggle-like commands.
+            if (MEDIA_COMMANDS.size() >= MAX_PENDING_MEDIA_COMMANDS) {
+                SequencedMediaCommand tail = MEDIA_COMMANDS.peekLast();
+                if (tail != null && tail.command.equals(cmd)
+                    && ("play_pause".equals(cmd) || "toggle".equals(cmd))) {
+                    return;
+                }
+                // Keep the newest user action while preserving the order of all
+                // commands retained in the queue.
+                MEDIA_COMMANDS.pollFirst();
+            }
+            MEDIA_COMMANDS.addLast(new SequencedMediaCommand(++MEDIA_COMMAND_SEQUENCE, cmd));
+        }
         try {
             nativeWakeMediaController();
         } catch (UnsatisfiedLinkError loadingNativeActivity) {
@@ -214,7 +242,10 @@ public class WmActivity extends NativeActivity {
     }
 
     public static String pollMediaCommand() {
-        return MEDIA_COMMANDS.poll();
+        synchronized (MEDIA_COMMAND_LOCK) {
+            SequencedMediaCommand next = MEDIA_COMMANDS.pollFirst();
+            return next == null ? null : next.command;
+        }
     }
 
     @Override
