@@ -268,6 +268,10 @@ impl AndroidAudioStream {
 
         let actual_rate = stream.sample_rate().max(8_000) as u32;
         if strict && actual_rate != requested_rate {
+            // This early-return path owns a raw ndk AudioStream, not our
+            // AndroidAudioStream wrapper. ndk 0.9's Drop may panic if AAudio
+            // close reports an error, so contain that panic here as well.
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(stream)));
             return Err(
                 "Output format mismatch. Choose another device or disable strict matching.".into(),
             );
