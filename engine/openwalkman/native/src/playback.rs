@@ -676,6 +676,7 @@ impl Shared {
             SampleFormat::F32 => Self::build::<f32>(
                 &dev,
                 c,
+                config.sample_format(),
                 volume.clone(),
                 opts.mix.clone(),
                 opts.fade_from.clone(),
@@ -684,6 +685,7 @@ impl Shared {
             SampleFormat::I32 => Self::build::<i32>(
                 &dev,
                 c,
+                config.sample_format(),
                 volume.clone(),
                 opts.mix.clone(),
                 opts.fade_from.clone(),
@@ -692,6 +694,7 @@ impl Shared {
             SampleFormat::I16 => Self::build::<i16>(
                 &dev,
                 c,
+                config.sample_format(),
                 volume.clone(),
                 opts.mix.clone(),
                 opts.fade_from.clone(),
@@ -712,6 +715,7 @@ impl Shared {
     fn build<T: SizedSample + FromSample<f32>>(
         device: &cpal::Device,
         cfg: &StreamConfig,
+        sample_format: SampleFormat,
         volume: Arc<std::sync::atomic::AtomicU8>,
         mix: Option<Arc<std::sync::atomic::AtomicU32>>,
         fade_from: Option<(Arc<std::sync::atomic::AtomicU32>, f64)>,
@@ -759,13 +763,13 @@ impl Shared {
             failed,
             rate: cfg.sample_rate.0,
             channels: cfg.channels,
-            bits: match cfg.sample_format() {
+            bits: match sample_format {
                 SampleFormat::F32 => 32,
                 SampleFormat::I32 => 32,
                 SampleFormat::I16 => 16,
                 _ => 0,
             },
-            format: match cfg.sample_format() {
+            format: match sample_format {
                 SampleFormat::F32 => "PCM float",
                 SampleFormat::I32 => "PCM signed 32-bit",
                 SampleFormat::I16 => "PCM signed 16-bit",

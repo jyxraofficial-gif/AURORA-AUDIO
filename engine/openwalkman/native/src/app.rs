@@ -733,6 +733,11 @@ impl App {
                         bands: crate::dsp::EqPreset::Relaxed
                             .factory_bands()
                             .unwrap_or_default(),
+                        graphic_bands: crate::dsp::EqPreset::Relaxed
+                            .factory_bands()
+                            .unwrap_or_default(),
+                        parametric_bands: [crate::dsp::ParametricBand::default(); 5],
+                        preamp_db: 0.0,
                         dsee_ultimate: true,
                         dc_phase_on: true,
                         dc_phase_type: crate::dsp::DcPhaseType::ALow.index(),
@@ -747,6 +752,11 @@ impl App {
                         bands: crate::dsp::EqPreset::Vocal
                             .factory_bands()
                             .unwrap_or_default(),
+                        graphic_bands: crate::dsp::EqPreset::Vocal
+                            .factory_bands()
+                            .unwrap_or_default(),
+                        parametric_bands: [crate::dsp::ParametricBand::default(); 5],
+                        preamp_db: 0.0,
                         dsee_ultimate: true,
                         dc_phase_on: true,
                         dc_phase_type: crate::dsp::DcPhaseType::BStandard.index(),
@@ -4727,6 +4737,11 @@ mod polish_tests {
             bands: crate::dsp::EqPreset::Relaxed
                 .factory_bands()
                 .unwrap_or_default(),
+            graphic_bands: crate::dsp::EqPreset::Relaxed
+                .factory_bands()
+                .unwrap_or_default(),
+            parametric_bands: [crate::dsp::ParametricBand::default(); 5],
+            preamp_db: 0.0,
             dsee_ultimate: true,
             dc_phase_on: true,
             dc_phase_type: crate::dsp::DcPhaseType::BHigh.index(),
