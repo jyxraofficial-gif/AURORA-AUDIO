@@ -883,6 +883,8 @@ struct BackgroundDeck {
     index: usize,
     preload_index: usize,
     active_gen: u64,
+    queue_revision: u64,
+    track_revision: u64,
     repeat: u8,
     shuffled: bool,
     seed: u32,
@@ -904,6 +906,8 @@ impl Default for BackgroundDeck {
             index: 0,
             preload_index: 0,
             active_gen: 1,
+            queue_revision: 0,
+            track_revision: 0,
             repeat: 0,
             shuffled: false,
             seed: 4711,
@@ -1109,8 +1113,9 @@ struct Shell {
     intro: Option<Intro>,
     ambience: crate::ambience::Ambience,
     sfx: crate::sfx::Settings,
+    vibration_enabled: bool,
     pulse_serial: u8,
-    deck_action_at: Option<f64>,
+    sfx_action_at: Option<f64>,
     fx: TextureHandle,
     dial_tex: Option<TextureHandle>,
     row_cache: RowCache,
@@ -1152,6 +1157,7 @@ struct Shell {
     settings_end: f32,
     fx_end: f32,
     eq_preset: crate::dsp::EqPreset,
+    preset_headroom_sync: bool,
     eq_custom1: [f32; 10],
     eq_custom2: [f32; 10],
     eq_selected_band: usize,
@@ -1351,6 +1357,9 @@ impl Shell {
         let saved = &lib.settings;
         let sfx = crate::sfx::Settings::load(saved);
         sfx.apply();
+        let vibration_enabled = saved["vibration_enabled"].as_bool().unwrap_or(true);
+        #[cfg(target_os = "android")]
+        crate::android_bt::set_vibration_enabled(vibration_enabled);
         let ceiling = saved["ceiling"].as_u64().unwrap_or(120).min(120) as u8;
         opts.volume = Some(Arc::new(AtomicU8::new(
             saved["volume"].as_u64().unwrap_or(120).min(ceiling as u64) as u8,
@@ -1359,9 +1368,11 @@ impl Shell {
         let mut eq_preset = crate::dsp::EqPreset::Off;
         let mut eq_custom1 = [0.0f32; 10];
         let mut eq_custom2 = [0.0f32; 10];
+        let mut preset_headroom_sync = false;
         let mut saved_presets: [Option<SavedSoundSetting>; 3] = [None, None, None];
         if let Some(sa) = saved.get("sound_adjustment").filter(|v| v.is_object()) {
             opts.fx.eq_on = sa["eq_on"] == true;
+            preset_headroom_sync = sa["preset_headroom_sync"].as_bool().unwrap_or(false);
             let sound_version = sa
                 .get("schema_version")
                 .and_then(Value::as_u64)
@@ -1623,8 +1634,9 @@ impl Shell {
             sound_tab_dir: 1.,
             ambience: crate::ambience::Ambience::new(saved["ambience"] != false),
             sfx,
+            vibration_enabled,
             pulse_serial: 0,
-            deck_action_at: None,
+            sfx_action_at: None,
             intro: if std::env::var_os("WM_PREVIEW").is_none() {
                 Some(Intro {
                     black_wait: 0.,
@@ -1703,6 +1715,7 @@ impl Shell {
             settings_end: 1180.,
             fx_end: 1120.,
             eq_preset,
+            preset_headroom_sync,
             eq_custom1,
             eq_custom2,
             eq_selected_band: 5,
@@ -2240,12 +2253,12 @@ impl App {
                         let items: Vec<usize> = (0..self.lib.songs.len()).collect();
                         self.id = 0;
                         self.prev = 0;
-                        self.q = self.queue.update(&json!({
+                        self.update_queue(&json!({
                             "op": "load",
                             "items": items,
                             "id": 0,
                         }));
-                        self.lines = self.song().lyrics();
+                        self.request_lyrics();
                     }
                     self.shell.scan = Some(rx);
                     waiting = true;
@@ -2270,17 +2283,17 @@ impl App {
                                     self.id = rid;
                                     self.position = rpos;
                                     self.has_session = true;
-                                    self.q = self.queue.update(&json!({
+                                    self.update_queue(&json!({
                                         "op": "restore",
                                         "items": items,
                                         "id": rid,
                                         "repeat": rrep,
                                         "shuffled": rshuf,
                                     }));
-                                    self.lines = self.song().lyrics();
+                                    self.request_lyrics();
                                     self.sync_bg_deck();
                                 } else {
-                                    self.q = self.queue.update(&json!({
+                                    self.update_queue(&json!({
                                         "op": "load",
                                         "items": items,
                                         "id": 0,
@@ -2294,7 +2307,7 @@ impl App {
                                 let shuf = self.q["shuffled"] == true;
                                 let rep = self.q["repeat"].as_u64().unwrap_or(0);
                                 self.id = id;
-                                self.q = self.queue.update(&json!({
+                                self.update_queue(&json!({
                                     "op": "restore",
                                     "items": items,
                                     "id": id,
@@ -2302,7 +2315,7 @@ impl App {
                                     "shuffled": shuf,
                                 }));
                                 self.position = saved_pos;
-                                self.lines = self.song().lyrics();
+                                self.request_lyrics();
                                 self.sync_bg_deck();
                             }
                         }
@@ -3841,7 +3854,7 @@ impl App {
                         .connect
                         .send_session_cmd(crate::connect::RemoteCmd::ToggleShuffle);
                 } else {
-                    self.q = self.queue.update(&json!({"op": "shuffle"}));
+                    self.update_queue(&json!({"op": "shuffle"}));
                     self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
                     self.sync_bg_deck();
                     self.sync_os_media(true);
@@ -3860,7 +3873,7 @@ impl App {
                         .connect
                         .send_session_cmd(crate::connect::RemoteCmd::CycleRepeat);
                 } else {
-                    self.q = self.queue.update(&json!({"op": "repeat"}));
+                    self.update_queue(&json!({"op": "repeat"}));
                     self.sync_bg_deck();
                     self.sync_os_media(true);
                     let mode = match self.q["repeat"].as_u64().unwrap_or(0) {

@@ -510,7 +510,7 @@ impl App {
     fn deck_sound(&mut self, cue: DeckSfx) {
         // A selector dot also queues a visual ripple. Claim just this action,
         // even if deck sounds are disabled, leaving other Tape UI taps alone.
-        self.shell.deck_action_at = Some(self.time);
+        self.shell.sfx_action_at = Some(self.time);
         if !self.shell.sfx.deck || self.page != Tape { return; }
         let independent = matches!(cue, DeckSfx::PlayLatch | DeckSfx::Press |
             DeckSfx::Release | DeckSfx::TapeEnd);

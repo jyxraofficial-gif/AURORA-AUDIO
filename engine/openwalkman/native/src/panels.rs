@@ -3042,14 +3042,14 @@ impl App {
             match code {
                 0 => {
                     self.dismiss_modal();
-                    self.q = self.queue.update(&json!({"op":"playNext","id":song_id}));
+                    self.update_queue(&json!({"op":"playNext","id":song_id}));
                     self.sync_bg_deck();
                     self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
                     self.notice("Playing next");
                 }
                 1 => {
                     self.dismiss_modal();
-                    self.q = self.queue.update(&json!({"op":"append","id":song_id}));
+                    self.update_queue(&json!({"op":"append","id":song_id}));
                     self.sync_bg_deck();
                     self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
                     self.notice("Added to play queue");
@@ -3090,7 +3090,7 @@ impl App {
                 }
                 7 => {
                     self.dismiss_modal();
-                    self.q = self.queue.update(&json!({"op":"remove","id":song_id}));
+                    self.update_queue(&json!({"op":"remove","id":song_id}));
                     self.sync_bg_deck();
                     self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
                     self.save();
@@ -3593,9 +3593,7 @@ impl App {
                     if ids.is_empty() {
                         self.notice("Playlist is empty");
                     } else {
-                        for id in ids.into_iter().rev() {
-                            self.q = self.queue.update(&json!({"op":"playNext","id":id}));
-                        }
+                        self.update_queue(&json!({"op":"playNextMany","ids":ids}));
                         self.sync_bg_deck();
                         self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
                         self.notice(format!("Playing {name} next"));
@@ -3607,9 +3605,7 @@ impl App {
                     if ids.is_empty() {
                         self.notice("Playlist is empty");
                     } else {
-                        for id in ids {
-                            self.q = self.queue.update(&json!({"op":"append","id":id}));
-                        }
+                        self.update_queue(&json!({"op":"appendMany","ids":ids}));
                         self.sync_bg_deck();
                         self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
                         self.notice(format!("Added {name} to queue"));

@@ -207,7 +207,7 @@ fn launch(mut opts: eframe::NativeOptions, assets: PathBuf, folder: PathBuf) {
     opts.depth_buffer = 0;
     opts.stencil_buffer = 0;
     opts.viewport = egui::ViewportBuilder::default()
-        .with_title("Walkman")
+        .with_title("Velra")
         .with_inner_size([1180., 760.])
         .with_min_inner_size([308., 490.])
         .with_icon(icon);
@@ -230,7 +230,7 @@ fn launch(mut opts: eframe::NativeOptions, assets: PathBuf, folder: PathBuf) {
         }
     }
     let result = eframe::run_native(
-        "Walkman",
+        "Velra",
         opts,
         Box::new(move |cc| {
             #[cfg(windows)]

@@ -56,7 +56,7 @@ panic="unwind"
 
 [package.metadata.android]
 package="app.wm.nativeplayer"
-apk_name="Walkman"
+apk_name="Velra"
 assets="assets-android"
 resources="res"
 build_targets=["aarch64-linux-android"]
@@ -64,7 +64,7 @@ build_targets=["aarch64-linux-android"]
 min_sdk_version=26
 target_sdk_version=35
 [package.metadata.android.application]
-label="Walkman"
+label="Velra"
 icon="@mipmap/ic_launcher"
 theme="@android:style/Theme.DeviceDefault.NoActionBar"
 has_code=true

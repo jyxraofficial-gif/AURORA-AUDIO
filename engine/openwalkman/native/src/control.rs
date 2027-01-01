@@ -199,6 +199,9 @@ impl App {
         self.opts.bands = bands;
         self.opts.graphic_bands = bands;
         self.opts.fx.eq_on = preset != crate::dsp::EqPreset::Off;
+        if self.shell.preset_headroom_sync {
+            self.align_preset_headroom();
+        }
         if self.opts.fx.eq_on {
             self.opts.fx.clear_audio_plus = false;
             self.opts.fx.dsd_remastering = false;
@@ -207,10 +210,35 @@ impl App {
             self.apply_dsp();
         }
     }
+    fn align_preset_headroom(&mut self) {
+        let graphic_boost = self
+            .opts
+            .graphic_bands
+            .iter()
+            .copied()
+            .filter(|gain| gain.is_finite())
+            .fold(0.0f32, f32::max);
+        let parametric_boost = self
+            .opts
+            .parametric_bands
+            .iter()
+            .filter(|band| band.enabled && band.gain_db.is_finite())
+            .map(|band| band.gain_db.max(0.0))
+            .sum::<f32>();
+        self.opts.preamp_db = (-(graphic_boost.max(0.0) + parametric_boost)).clamp(-24.0, 0.0);
+    }
+    fn toggle_preset_headroom_sync(&mut self) {
+        self.shell.preset_headroom_sync = !self.shell.preset_headroom_sync;
+        if self.shell.preset_headroom_sync {
+            self.align_preset_headroom();
+        }
+        self.apply_dsp();
+    }
     fn set_eq_band(&mut self, band: usize, db: f32) {
         if band >= 10 {
             return;
         }
+        self.shell.preset_headroom_sync = false;
         let snapped = (db * 2.0).round().clamp(-10.0, 10.0) / 2.0;
         if !self.shell.eq_preset.is_custom() {
             self.shell.eq_custom1 = self.opts.graphic_bands;
@@ -232,6 +260,7 @@ impl App {
         let Some(current) = self.opts.parametric_bands.get_mut(index) else {
             return;
         };
+        self.shell.preset_headroom_sync = false;
         band.frequency_hz = if band.frequency_hz.is_finite() {
             band.frequency_hz.clamp(10.0, 20_000.0)
         } else {
@@ -258,6 +287,7 @@ impl App {
         }
     }
     fn flatten_eq(&mut self) {
+        self.shell.preset_headroom_sync = false;
         self.opts.bands = [0.0; 10];
         self.opts.graphic_bands = [0.0; 10];
         match self.shell.eq_preset {
@@ -268,6 +298,7 @@ impl App {
         self.apply_dsp();
     }
     fn reset_sound_adjustment(&mut self) {
+        self.shell.preset_headroom_sync = false;
         self.opts.bands = [0.0; 10];
         self.opts.graphic_bands = [0.0; 10];
         self.opts.parametric_bands = [crate::dsp::ParametricBand::default(); 5];
@@ -316,6 +347,9 @@ impl App {
         self.opts.graphic_bands = p.graphic_bands;
         self.opts.parametric_bands = p.parametric_bands;
         self.opts.preamp_db = p.preamp_db;
+        if self.shell.preset_headroom_sync {
+            self.align_preset_headroom();
+        }
         if preset == crate::dsp::EqPreset::Custom1 {
             self.shell.eq_custom1 = p.graphic_bands;
         } else if preset == crate::dsp::EqPreset::Custom2 {
@@ -1115,6 +1149,28 @@ impl App {
             self.save();
         }
         y += 44.;
+        if self.choice(
+            b,
+            y,
+            "Vibration feedback (haptics only)",
+            self.shell.vibration_enabled,
+        ) {
+            self.shell.vibration_enabled = !self.shell.vibration_enabled;
+            self.shell.sfx_action_at = Some(self.time);
+            #[cfg(target_os = "android")]
+            crate::android_bt::set_vibration_enabled(self.shell.vibration_enabled);
+            self.save();
+        }
+        y += 44.;
+        if self.choice(
+            b,
+            y,
+            "Green preset headroom sync",
+            self.shell.preset_headroom_sync,
+        ) {
+            self.toggle_preset_headroom_sync();
+        }
+        y += 44.;
 
         // Section 2: Library & Storage
         b.hairline_h(20., y, 320., 26);
@@ -1770,7 +1826,20 @@ impl App {
             rgba(196),
             "Native Rust bit-transparent audio engine",
         );
-        b.text(180., y + 132., 11., DIM, "github.com/ExelecAKL/OpenWalkman");
+        b.text(
+            180.,
+            y + 130.,
+            8.0,
+            DIM,
+            "UI inspired by OpenWalkman · https://github.com/ExelecAKL/OpenWalkman",
+        );
+        b.text(
+            180.,
+            y + 142.,
+            8.0,
+            DIM,
+            "Project · https://github.com/jyxraofficial-gif/AURORA-AUDIO",
+        );
 
         b.hairline_h(36., y + 150., 288., 30);
 

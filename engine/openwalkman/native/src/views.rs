@@ -239,7 +239,18 @@ impl App {
     fn sound_equalizer(&mut self, c: &Canvas, top_y: f32) {
         let bottom = c.h - if self.shell.wide { 10. } else { 75. };
         let h = (bottom - top_y).max(160.);
-        let content_h = if cfg!(windows) { 526. } else { 490. };
+        let locked_msg = if !self.opts.equalize {
+            Some("Direct Source is on  ·  Tap here to unlock Equalizer")
+        } else if self.opts.fx.dsd_remastering {
+            Some("DSD Remastering is on  ·  Tap to switch to Equalizer")
+        } else if self.opts.fx.clear_audio_plus {
+            Some("ClearAudio+ is on  ·  Tap to switch to Equalizer")
+        } else {
+            None
+        };
+        let content_h = 764.
+            + if locked_msg.is_some() { 38. } else { 0. }
+            + if cfg!(windows) { 40. } else { 0. };
         let max_scroll = (content_h - h).max(0.);
         self.shell.scroll_main.offset = self.scroll;
         self.scroll = self.shell.scroll_main.step(
@@ -250,10 +261,13 @@ impl App {
             max_scroll,
             self.time,
         );
-        let mut sc = c.shift(0., top_y - self.scroll);
+        let left_inset = ((c.pane.left() - c.at(12., 0.).x) / c.s).max(0.);
+        let mut sc = c.shift(left_inset, top_y - self.scroll);
+        let clip_left = c.pane.left().max(sc.at(0., 0.).x);
+        let clip_right = c.pane.right().min(sc.at(360., 0.).x);
         sc.p = c.p.with_clip_rect(Rect::from_min_max(
-            pos2(c.pane.left(), c.at(0., top_y).y),
-            pos2(c.pane.right(), c.at(0., bottom).y),
+            pos2(clip_left, c.at(0., top_y).y),
+            pos2(clip_right, c.at(0., bottom).y),
         ));
         sc.clicked &= c.inside(0., top_y, 360., h);
         let b = &sc;
@@ -262,15 +276,6 @@ impl App {
         self.sound_master_bar(b, y);
         y += 46.;
 
-        let locked_msg = if !self.opts.equalize {
-            Some("Direct Source is on  ·  Tap here to unlock Equalizer")
-        } else if self.opts.fx.dsd_remastering {
-            Some("DSD Remastering is on  ·  Tap to switch to Equalizer")
-        } else if self.opts.fx.clear_audio_plus {
-            Some("ClearAudio+ is on  ·  Tap to switch to Equalizer")
-        } else {
-            None
-        };
         if let Some(msg) = locked_msg {
             let lf = b.feel(Id::new("eq-unlock"), 14., y, 332., 30., GOLD);
             b.fill(14., y, 332., 30., 12., Color32::from_rgb(28, 24, 15));

@@ -69,6 +69,7 @@ public final class WmMediaButtonReceiver extends BroadcastReceiver {
             case WmMediaService.ACTION_SHUFFLE: cmd = "shuffle"; break;
             case WmMediaService.ACTION_REPEAT: cmd = "repeat"; break;
             case WmMediaService.ACTION_DISMISS: WmMediaService.dismissPaused(); return;
+            case WmMediaService.ACTION_KILL: WmMediaService.killApp(context); return;
             default: return;
         }
         WmMediaService.dispatch(context, cmd);

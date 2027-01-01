@@ -9,9 +9,14 @@ import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Process;
 import android.os.PowerManager;
 import android.provider.DocumentsContract;
 import android.provider.Settings;
+import android.view.Display;
+import android.view.WindowManager;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -29,6 +34,7 @@ import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.lang.ref.WeakReference;
 
 public class WmActivity extends NativeActivity {
     public static final String PREFS_NAME = "wm_media_state";
@@ -56,6 +62,7 @@ public class WmActivity extends NativeActivity {
     private static volatile int UPDATE_PHASE = 0; // 0=idle, 1=downloading, 2=launched, 3=error
     private static volatile String UPDATE_ERROR = "";
     private static volatile String PENDING_APK_NAME = null;
+    private static volatile WeakReference<WmActivity> ACTIVE_ACTIVITY = new WeakReference<>(null);
     private static WifiManager.MulticastLock MULTICAST_LOCK = null;
     private static final Object MULTICAST_GUARD = new Object();
     private static final Object CRASH_LOG_LOCK = new Object();
@@ -255,15 +262,57 @@ public class WmActivity extends NativeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        ACTIVE_ACTIVITY = new WeakReference<>(this);
         installCrashHandler(getApplicationContext());
         FOREGROUND = false;
         RUNNING = true;
+        applyPreferredRefreshRate();
         handleLaunchIntent(getIntent());
         ensurePersistentService();
     }
 
     private void ensurePersistentService() {
         WmMediaService.onActivityStart(getApplicationContext());
+    }
+
+    private void applyPreferredRefreshRate() {
+        if (Build.VERSION.SDK_INT < 23 || getWindow() == null) {
+            return;
+        }
+        Display display = getWindowManager().getDefaultDisplay();
+        Display.Mode current = display.getMode();
+        Display.Mode preferred = null;
+        for (Display.Mode mode : display.getSupportedModes()) {
+            if (mode.getPhysicalWidth() == current.getPhysicalWidth()
+                    && mode.getPhysicalHeight() == current.getPhysicalHeight()
+                    && mode.getRefreshRate() <= 120f
+                    && (preferred == null || mode.getRefreshRate() > preferred.getRefreshRate())) {
+                preferred = mode;
+            }
+        }
+        if (preferred == null) {
+            return;
+        }
+        WindowManager.LayoutParams params = getWindow().getAttributes();
+        if (params.preferredDisplayModeId != preferred.getModeId()) {
+            params.preferredDisplayModeId = preferred.getModeId();
+            getWindow().setAttributes(params);
+        }
+    }
+
+    static void terminateApp() {
+        Handler main = new Handler(Looper.getMainLooper());
+        main.post(() -> {
+            WmActivity activity = ACTIVE_ACTIVITY.get();
+            if (activity != null) {
+                if (Build.VERSION.SDK_INT >= 21) {
+                    activity.finishAndRemoveTask();
+                } else {
+                    activity.finish();
+                }
+            }
+            main.postDelayed(() -> Process.killProcess(Process.myPid()), 600L);
+        });
     }
 
     public boolean isIgnoringBatteryOptimizations() {
@@ -309,6 +358,8 @@ public class WmActivity extends NativeActivity {
         super.onResume();
         FOREGROUND = true;
         RESUME_GEN++;
+        applyPreferredRefreshRate();
+        ensurePersistentService();
         if (NATIVE_READY) {
             try {
                 nativeOnResume();
@@ -335,6 +386,9 @@ public class WmActivity extends NativeActivity {
 
     @Override
     protected void onDestroy() {
+        if (ACTIVE_ACTIVITY.get() == this) {
+            ACTIVE_ACTIVITY = new WeakReference<>(null);
+        }
         FOREGROUND = false;
         RUNNING = false;
         TAPE_VOLUME_TRANSPORT = false;

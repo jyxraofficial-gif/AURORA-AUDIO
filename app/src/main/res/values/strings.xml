@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">OpenWalkman</string>
+    <string name="app_name">Velra</string>
     <string name="widget_cassette_label">Walkman Cassette</string>
     <string name="widget_standard_label">Walkman Player</string>
     <string name="widget_cassette_desc">Modern architectural Metal Master cassette deck with spinning reels and controls</string>

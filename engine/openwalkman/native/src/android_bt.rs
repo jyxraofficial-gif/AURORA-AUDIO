@@ -25,6 +25,7 @@ static PROCESS_JNI: OnceLock<ProcessJni> = OnceLock::new();
 static NATIVES_REGISTERED: AtomicBool = AtomicBool::new(false);
 static DOP_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 static ACTIVITY_FOREGROUND: AtomicBool = AtomicBool::new(false);
+static UI_VIBRATION_ENABLED: AtomicBool = AtomicBool::new(true);
 
 pub(crate) fn local_ref_from_global<'local>(
     env: &mut JNIEnv<'local>,
@@ -173,6 +174,9 @@ pub fn share_crash_log() -> bool {
     .unwrap_or(false)
 }
 pub fn haptic() {
+    if !UI_VIBRATION_ENABLED.load(Ordering::Relaxed) {
+        return;
+    }
     let _ = java(|e, a| {
         let window = e
             .call_method(a, "getWindow", "()Landroid/view/Window;", &[])?
@@ -183,6 +187,9 @@ pub fn haptic() {
         e.call_method(&view, "performHapticFeedback", "(I)Z", &[JValue::Int(1)])?;
         Ok(())
     });
+}
+pub fn set_vibration_enabled(enabled: bool) {
+    UI_VIBRATION_ENABLED.store(enabled, Ordering::Relaxed);
 }
 fn sdk(e: &mut JNIEnv) -> JNIResult<i32> {
     e.get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?
@@ -1407,6 +1414,9 @@ pub fn resume_generation() -> i32 {
 
 /// Crisp tactile Android haptic click when a TPS-L2 volume-rocker pattern fires.
 pub fn tape_haptic_click() {
+    if !UI_VIBRATION_ENABLED.load(Ordering::Relaxed) {
+        return;
+    }
     let _ = java(|e, a| {
         e.call_method(a, "performTapeHaptic", "()V", &[])?;
         Ok(())

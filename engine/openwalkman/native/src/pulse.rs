@@ -996,7 +996,7 @@ impl App {
             return;
         }
         self.add_wave(pos);
-        if self.shell.sfx.pulse && self.shell.deck_action_at != Some(self.time) {
+        if self.shell.sfx.pulse && self.shell.sfx_action_at != Some(self.time) {
             let screen = ctx.screen_rect();
             let x = 2. * (pos.x - screen.left()) / screen.width().max(1.) - 1.;
             let playing = self.effective_playing() || self.is_playing();

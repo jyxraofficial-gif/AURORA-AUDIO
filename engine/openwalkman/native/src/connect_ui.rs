@@ -611,10 +611,8 @@ impl App {
             self.has_session = true;
             self.prev = self.id;
             self.id = sid;
-            self.lines = self.song().lyrics();
-            self.q = self
-                .queue
-                .update(&json!({"op": "load", "id": sid, "items": local_az}));
+            self.request_lyrics();
+            self.update_queue(&json!({"op": "load", "id": sid, "items": local_az}));
             self.position = resume_pos.clamp(0.0, self.song().duration().max(0.0));
             self.change = self.time;
             self.start();
@@ -630,10 +628,8 @@ impl App {
             self.has_session = true;
             self.prev = self.id;
             self.id = next_sid;
-            self.lines = self.song().lyrics();
-            self.q = self
-                .queue
-                .update(&json!({"op": "load", "id": next_sid, "items": local_az}));
+            self.request_lyrics();
+            self.update_queue(&json!({"op": "load", "id": next_sid, "items": local_az}));
             self.position = 0.0;
             self.change = self.time;
             self.start();
@@ -722,17 +718,17 @@ impl App {
             self.has_session = true;
             self.prev = self.id;
             self.id = sid;
-            self.lines = self.song().lyrics();
-            self.q = self.queue.update(&json!({
+            self.request_lyrics();
+            self.update_queue(&json!({
                 "op": "load",
                 "id": sid,
                 "items": local_az,
             }));
             if st.shuffled && self.q["shuffled"] != true {
-                self.q = self.queue.update(&json!({"op": "shuffle"}));
+                self.update_queue(&json!({"op": "shuffle"}));
             }
             while self.q["repeat"].as_u64().unwrap_or(0) != st.repeat as u64 {
-                self.q = self.queue.update(&json!({"op": "repeat"}));
+                self.update_queue(&json!({"op": "repeat"}));
             }
             self.position = resume_pos.clamp(0.0, self.song().duration().max(0.0));
             self.change = self.time;
@@ -755,8 +751,8 @@ impl App {
             self.has_session = true;
             self.prev = self.id;
             self.id = next_sid;
-            self.lines = self.song().lyrics();
-            self.q = self.queue.update(&json!({
+            self.request_lyrics();
+            self.update_queue(&json!({
                 "op": "load",
                 "id": next_sid,
                 "items": local_az,
@@ -816,7 +812,7 @@ impl App {
                 self.shell.graph = None;
                 self.shell.analysis = None;
                 self.change = self.time;
-                self.lines = self.song().lyrics();
+                self.request_lyrics();
                 self.manual_until = 0.;
             }
             self.position = start_pos_s.clamp(0.0, self.song().duration().max(0.0));
@@ -1749,11 +1745,9 @@ impl App {
             if sid != self.id && sid < self.lib.songs.len() {
                 self.id = sid;
                 self.prev = sid;
-                self.lines = self.song().lyrics();
+                self.request_lyrics();
                 let all: Vec<usize> = (0..self.lib.songs.len()).collect();
-                self.q = self
-                    .queue
-                    .update(&json!({"op": "load", "id": sid, "items": all}));
+                self.update_queue(&json!({"op": "load", "id": sid, "items": all}));
                 self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
             }
         }
@@ -1933,7 +1927,7 @@ impl App {
                         if let Some(matched) = self.match_remote_local_song(&state) {
                             if matched != self.id {
                                 self.id = matched;
-                                self.lines = self.song().lyrics();
+                                self.request_lyrics();
                             }
                         }
                         self.position = state.position_s;
@@ -2095,7 +2089,7 @@ impl App {
                             if let Some(ref mut sq) = self.shell.connect_shared_queue {
                                 sq.toggle_shuffle();
                             } else {
-                                self.q = self.queue.update(&json!({"op": "shuffle"}));
+                                self.update_queue(&json!({"op": "shuffle"}));
                             }
                             self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
                             self.sync_bg_deck();
@@ -2105,7 +2099,7 @@ impl App {
                             if let Some(ref mut sq) = self.shell.connect_shared_queue {
                                 sq.cycle_repeat();
                             } else {
-                                self.q = self.queue.update(&json!({"op": "repeat"}));
+                                self.update_queue(&json!({"op": "repeat"}));
                             }
                             self.sync_bg_deck();
                             self.sync_os_media(true);
@@ -2118,7 +2112,7 @@ impl App {
                         }
                         RemoteCmd::QueueTrack { id } => {
                             if id < self.lib.songs.len() {
-                                self.q = self.queue.update(&json!({"op": "append", "id": id}));
+                                self.update_queue(&json!({"op": "append", "id": id}));
                                 self.sync_bg_deck();
                                 self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
                             }
@@ -2307,9 +2301,9 @@ impl App {
                                     if let Some(matched) = self.match_remote_local_song(&probe) {
                                         self.id = matched;
                                         self.prev = matched;
-                                        self.lines = self.song().lyrics();
+                                        self.request_lyrics();
                                         let all: Vec<usize> = (0..self.lib.songs.len()).collect();
-                                        self.q = self.queue.update(&json!({
+                                        self.update_queue(&json!({
                                             "op": "load",
                                             "id": matched,
                                             "items": all,
@@ -2481,13 +2475,13 @@ impl App {
                         self.id = sid;
                         self.prev = sid;
                         let all: Vec<usize> = (0..self.lib.songs.len()).collect();
-                        self.q = self.queue.update(&json!({
+                        self.update_queue(&json!({
                             "op": "load",
                             "id": sid,
                             "items": all,
                         }));
                         self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
-                        self.lines = self.song().lyrics();
+                        self.request_lyrics();
                         self.position = meta
                             .start_position_s
                             .clamp(0.0, self.song().duration().max(0.0));

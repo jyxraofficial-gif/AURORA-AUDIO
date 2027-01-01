@@ -45,9 +45,11 @@ public class WmMediaService extends Service {
     public static final String ACTION_PREV = PREFIX + "ACTION_PREV";
     public static final String ACTION_SHUFFLE = PREFIX + "ACTION_SHUFFLE";
     public static final String ACTION_REPEAT = PREFIX + "ACTION_REPEAT";
+    public static final String ACTION_KILL = PREFIX + "ACTION_KILL";
     static final String ACTION_DISMISS = PREFIX + "DISMISS";
     private static final String CUSTOM_SHUFFLE = PREFIX + "CUSTOM_SHUFFLE";
     private static final String CUSTOM_REPEAT = PREFIX + "CUSTOM_REPEAT";
+    private static final String CUSTOM_KILL = PREFIX + "CUSTOM_KILL";
     private static final long PAUSE_GRACE_MS = 30_000L;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Executor IMAGES = Executors.newSingleThreadExecutor();
@@ -72,7 +74,7 @@ public class WmMediaService extends Service {
               boolean playing, long position, long duration, boolean shuffled, int repeat,
               boolean isRemote, boolean connectKeepAlive) {
             trackId = id;
-            this.title = title == null || title.isEmpty() ? "Walkman" : title;
+            this.title = title == null || title.isEmpty() ? "Velra" : title;
             this.artist = artist == null || artist.isEmpty() ? "Unknown artist" : artist;
             this.album = album == null ? "" : album;
             this.format = format == null ? "" : format;
@@ -120,7 +122,11 @@ public class WmMediaService extends Service {
             ctx.getSystemService(NotificationManager.class).cancel(NOTIF_ID);
             return;
         }
-        if (instance == null) start(ctx, latest.playing || latest.connectKeepAlive);
+        if (instance == null) {
+            start(ctx, latest.playing || latest.connectKeepAlive);
+        } else {
+            instance.render(latest.playing || latest.connectKeepAlive);
+        }
     }
 
     private static void clearStalePlayback(Context ctx) {
@@ -296,6 +302,45 @@ public class WmMediaService extends Service {
         }
     }
 
+    static void killApp(Context rawContext) {
+        Context ctx = rawContext.getApplicationContext();
+        Runnable kill = () -> {
+            if (WmActivity.isNativeReady()) WmActivity.enqueueMediaCommand("stop");
+            latest = null;
+            cover = null;
+            cachedCover = false;
+            showControls = false;
+            startPending = false;
+            coverVersion++;
+            ctx.getSharedPreferences(WmActivity.PREFS_NAME, MODE_PRIVATE).edit()
+                .remove("title").remove("artist").remove("album").remove("format")
+                .remove("playing").remove("shuffled").remove("repeat")
+                .remove("pos_ms").remove("dur_ms").remove("has_art").apply();
+            NotificationManager manager = ctx.getSystemService(NotificationManager.class);
+            if (manager != null) manager.cancel(NOTIF_ID);
+            updateWidgets(ctx, true);
+            WmMediaService service = instance;
+            if (service != null) {
+                MAIN.removeCallbacks(service.demote);
+                service.releaseFocus();
+                if (service.session != null) {
+                    service.session.setPlaybackState(new PlaybackState.Builder()
+                        .setState(PlaybackState.STATE_STOPPED, 0, 0f).build());
+                    service.session.setActive(false);
+                }
+                service.stopForeground(STOP_FOREGROUND_REMOVE);
+                service.foreground = false;
+                service.posted = false;
+                service.stopSelf();
+            } else {
+                ctx.stopService(new Intent(ctx, WmMediaService.class));
+            }
+            WmActivity.terminateApp();
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) kill.run();
+        else MAIN.post(kill);
+    }
+
     private static PendingIntent open(Context ctx, String command) {
         Intent intent = new Intent(ctx, WmActivity.class)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -307,8 +352,8 @@ public class WmMediaService extends Service {
     private static void offerReopen(Context ctx, String cmd) {
         createChannel(ctx);
         Notification notice = new Notification.Builder(ctx, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notif_walkman).setContentTitle("Walkman")
-            .setContentText("Tap to reopen Walkman and resume controls")
+            .setSmallIcon(R.drawable.ic_notif_walkman).setContentTitle("Velra")
+            .setContentText("Tap to reopen Velra and resume controls")
             .setContentIntent(open(ctx, "toggle".equals(cmd) ? "play" : cmd))
             .setAutoCancel(true).setOnlyAlertOnce(true).build();
         notify(ctx, notice);
@@ -386,6 +431,7 @@ public class WmMediaService extends Service {
             @Override public void onCustomAction(String action, Bundle extras) {
                 if (CUSTOM_SHUFFLE.equals(action)) send("shuffle");
                 if (CUSTOM_REPEAT.equals(action)) send("repeat");
+                if (CUSTOM_KILL.equals(action)) killApp(WmMediaService.this);
             }
         }, MAIN);
         instance = this;
@@ -450,6 +496,8 @@ public class WmMediaService extends Service {
                 CUSTOM_SHUFFLE, shuffleLabel(s), shuffleIcon(s)).build())
             .addCustomAction(new PlaybackState.CustomAction.Builder(
                 CUSTOM_REPEAT, repeatLabel(s), repeatIcon(s)).build())
+            .addCustomAction(new PlaybackState.CustomAction.Builder(
+                CUSTOM_KILL, "Exit Velra", R.drawable.ic_close_24).build())
             .build();
         session.setPlaybackState(playback);
         if (!session.isActive()) session.setActive(true);
@@ -558,7 +606,8 @@ public class WmMediaService extends Service {
             .addAction(action(repeatIcon(s), repeatLabel(s), ACTION_REPEAT, 15))
             // Keep Stop distinct from the notification's swipe-dismiss action:
             // Stop is a transport command and must reach the sole wm_native host.
-            .addAction(action(R.drawable.ic_close_24, "Stop", "stop", 19))
+            .addAction(action(R.drawable.ic_notif_stop, "Stop", "stop", 19))
+            .addAction(action(R.drawable.ic_close_24, "Exit Velra", ACTION_KILL, 20))
             .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken())
                 .setShowActionsInCompactView(1, 2, 3));
         if (Build.VERSION.SDK_INT >= 31) {
@@ -570,9 +619,9 @@ public class WmMediaService extends Service {
     }
 
     private static void createChannel(Context ctx) {
-        NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "Walkman Playback",
+        NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "Velra Playback",
             NotificationManager.IMPORTANCE_LOW);
-        channel.setDescription("Walkman playback controls and now playing status");
+        channel.setDescription("Velra playback controls and now playing status");
         channel.setShowBadge(false);
         channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         ctx.getSystemService(NotificationManager.class).createNotificationChannel(channel);

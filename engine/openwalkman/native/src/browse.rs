@@ -757,9 +757,7 @@ impl App {
                     false,
                 );
                 if q_len > 1 && self.pill(c, w - 82., top + 1., 66., 30., "Clear") {
-                    self.q = self
-                        .queue
-                        .update(&json!({"op":"load","id":self.id,"items":[self.id]}));
+                    self.update_queue(&json!({"op":"load","id":self.id,"items":[self.id]}));
                     self.sync_bg_deck();
                     self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
                     self.save();
@@ -1938,9 +1936,7 @@ impl App {
                     let rest_y = top + qd.target as f32 * height - self.scroll;
                     self.shell.queue_drop_settle = Some((qd.target, qd.drag_y - rest_y));
                     if qd.from != qd.target {
-                        self.q = self
-                            .queue
-                            .update(&json!({"op":"move","from":qd.from,"to":qd.target}));
+                        self.update_queue(&json!({"op":"move","from":qd.from,"to":qd.target}));
                         self.sync_bg_deck();
                         self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
                         self.save();

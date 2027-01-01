@@ -8,6 +8,17 @@ use eframe::egui::*;
 use serde_json::{json, Value};
 use std::{collections::HashMap, path::PathBuf, time::Duration};
 use wm_player::queue::Queue as PlayOrder;
+
+static QUEUE_REVISION_SEQUENCE: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(1);
+
+fn next_queue_revision() -> u64 {
+    u64::from(QUEUE_REVISION_SEQUENCE.fetch_add(
+        1,
+        std::sync::atomic::Ordering::Relaxed,
+    ))
+}
+
 // Small, platform-independent AAudio teardown policy so its transition rules are
 // exercised by the regular native unit-test job as well as Android builds.
 pub(crate) mod aaudio_teardown {
@@ -214,6 +225,8 @@ pub struct App {
     lib: Library,
     queue: PlayOrder,
     q: Value,
+    queue_revision: u64,
+    track_revision: u64,
     id: usize,
     has_session: bool,
     opts: Options,
@@ -607,6 +620,8 @@ impl App {
             "repeat": restored_repeat,
             "shuffled": restored_shuffled,
         }));
+        let queue_revision = next_queue_revision();
+        let track_revision = queue_revision;
         // Sidecar probing and parsing can touch slow external storage. Keep it
         // off the UI thread and only publish the newest generation's result.
         let (lyrics_tx, lyrics_jobs) = std::sync::mpsc::channel::<(u64, Song)>();
@@ -646,6 +661,8 @@ impl App {
             opts,
             allow_session: false,
             q,
+            queue_revision,
+            track_revision,
             id,
             has_session,
             player: player_slot,
@@ -1013,7 +1030,7 @@ impl App {
                         app.id = cur_id;
                         app.has_session = true;
                         app.request_lyrics();
-                        app.q = app.queue.update(&json!({
+                        app.update_queue(&json!({
                             "op": "restore",
                             "items": original,
                             "order": order,
@@ -1112,6 +1129,10 @@ impl App {
         self.shell.save_dirty_at = self.time;
         self.shell.save_dirty = true;
     }
+    fn mark_playback_save_dirty(&mut self) {
+        self.shell.save_dirty_at = self.time;
+        self.shell.save_dirty = true;
+    }
 
     fn save(&mut self) {
         if std::env::var_os("WM_PREVIEW").is_some() {
@@ -1148,6 +1169,7 @@ impl App {
         self.lib.settings["lists"] = json!(self.shell.lists);
         self.lib.settings["crossfade"] = self.shell.fade_secs.into();
         self.lib.settings["ambience"] = self.shell.ambience.enabled.into();
+        self.lib.settings["vibration_enabled"] = self.shell.vibration_enabled.into();
         self.shell.sfx.save(&mut self.lib.settings);
         self.lib.settings["setup"] = self.shell.ready.into();
         self.lib.settings["catalog"] = json!(self.shell.catalog);
@@ -1189,6 +1211,7 @@ impl App {
             "schema_version": SOUND_PRESET_VERSION,
             "eq_on": self.opts.fx.eq_on,
             "eq_preset": self.shell.eq_preset.index(),
+            "preset_headroom_sync": self.shell.preset_headroom_sync,
             "custom1": self.shell.eq_custom1,
             "custom2": self.shell.eq_custom2,
             "graphic_bands": self.opts.graphic_bands,
@@ -1260,6 +1283,34 @@ impl App {
         self.lines.clear();
         if let Some(song) = self.lib.songs.get(self.id) {
             let _ = self.lyrics_tx.send((self.lyrics_generation, song.clone()));
+        }
+    }
+    fn update_queue(&mut self, msg: &Value) {
+        let op = msg["op"].as_str().unwrap_or("");
+        let update = self.queue.update_state(msg);
+        if update.get("order").is_some() {
+            self.queue_revision = next_queue_revision();
+            if matches!(
+                op,
+                "load"
+                    | "restore"
+                    | "remove"
+                    | "playNext"
+                    | "playNextMany"
+                    | "append"
+                    | "appendMany"
+                    | "clear"
+            ) && self.q["items"] != update["items"]
+            {
+                self.track_revision = next_queue_revision();
+            }
+            self.q = update;
+        } else {
+            for key in ["id", "index", "repeat", "shuffled", "stop", "restart"] {
+                if let Some(value) = update.get(key) {
+                    self.q[key] = value.clone();
+                }
+            }
         }
     }
     fn notice(&mut self, text: impl Into<String>) {
@@ -1450,9 +1501,6 @@ impl App {
         self.player.lock().ok().and_then(|mut g| g.take())
     }
     fn sync_bg_deck(&self) {
-        // Build all queue and track metadata before taking the shared deck mutex.
-        // The supervisor and decoder callbacks only contend with the short publish
-        // section below, not with O(queue length) cloning work on WmActivity.
         let idle = self.shell.connect_incoming_stream.is_none() && self.idle_session();
         let live_stream = self
             .shell
@@ -1472,18 +1520,22 @@ impl App {
                 from_id: ls.from_id.clone(),
                 from_name: ls.from_name.clone(),
             });
-        let order: Vec<usize> = self.q["order"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|v| v.as_u64().map(|x| x as usize))
-            .collect();
-        let original: Vec<usize> = self.q["items"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|v| v.as_u64().map(|x| x as usize))
-            .collect();
+        if idle {
+            let Ok(mut deck) = self.shell.bg_deck.lock() else {
+                return;
+            };
+            deck.order.clear();
+            deck.original.clear();
+            deck.tracks.clear();
+            deck.live_stream = None;
+            deck.saved_position = 0.0;
+            deck.live_id = None;
+            deck.live_index = None;
+            deck.queue_dirty = false;
+            deck.queue_revision = self.queue_revision;
+            deck.track_revision = self.track_revision;
+            return;
+        }
         let index = self.q["index"].as_u64().unwrap_or(0) as usize;
         let (repeat, shuffled) = if let Some(ref sq) = self.shell.connect_shared_queue {
             (sq.repeat, sq.shuffled)
@@ -1501,45 +1553,75 @@ impl App {
             .map(|song| crate::dsp::ReplayGainTags::from_metadata(&song.info))
             .unwrap_or_default();
         opts.iem_limited = self.shell.ceiling < 120;
+        let queue_snapshot = self.shell.bg_deck.lock().ok().map(|deck| {
+            (
+                deck.queue_revision != self.queue_revision,
+                deck.track_revision != self.track_revision || deck.tracks.is_empty(),
+            )
+        });
+        let (queue, tracks) = match queue_snapshot {
+            Some((queue_changed, tracks_changed)) if queue_changed || tracks_changed => {
+                let order: Vec<usize> = self.q["order"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| v.as_u64().map(|x| x as usize))
+                    .collect();
+                let original: Vec<usize> = self.q["items"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| v.as_u64().map(|x| x as usize))
+                    .collect();
+                let tracks = tracks_changed.then(|| {
+                    let mut tracks = HashMap::new();
+                    for &tid in order.iter().chain(original.iter()) {
+                        if tracks.contains_key(&tid) {
+                            continue;
+                        }
+                        if let Some(song) = self.lib.songs.get(tid) {
+                            tracks.insert(
+                                tid,
+                                BgTrackInfo {
+                                    id: tid,
+                                    path: song.path.clone(),
+                                    bits: song.bits(),
+                                    title: song.text("title").to_owned(),
+                                    artist: song.text("artist").to_owned(),
+                                    album: song.text("album").to_owned(),
+                                    format: song.label().to_owned(),
+                                    duration: song.duration(),
+                                    cover_path: song.cover.clone(),
+                                    replay_gain_tags: crate::dsp::ReplayGainTags::from_metadata(
+                                        &song.info,
+                                    ),
+                                },
+                            );
+                        }
+                    }
+                    tracks
+                });
+                (Some((order, original)), tracks)
+            }
+            _ => (None, None),
+        };
         let Ok(mut deck) = self.shell.bg_deck.lock() else {
             return;
         };
-        if idle {
-            deck.order.clear();
-            deck.original.clear();
-            deck.tracks.clear();
-            deck.live_stream = None;
-            deck.saved_position = 0.0;
-            deck.live_id = None;
-            deck.live_index = None;
-            deck.queue_dirty = false;
-            return;
+        let publish_queue = queue.is_some();
+        let publish_tracks = tracks.is_some();
+        if let Some((order, original)) = queue {
+            deck.order = order;
+            deck.original = original;
         }
-        if deck.original != original || deck.tracks.is_empty() {
-            let mut tracks = HashMap::new();
-            for &tid in order.iter().chain(original.iter()) {
-                if tracks.contains_key(&tid) {
-                    continue;
-                }
-                if let Some(song) = self.lib.songs.get(tid) {
-                    tracks.insert(
-                        tid,
-                        BgTrackInfo {
-                            id: tid,
-                            path: song.path.clone(),
-                            bits: song.bits(),
-                            title: song.text("title").to_owned(),
-                            artist: song.text("artist").to_owned(),
-                            album: song.text("album").to_owned(),
-                            format: song.label().to_owned(),
-                            duration: song.duration(),
-                            cover_path: song.cover.clone(),
-                            replay_gain_tags: crate::dsp::ReplayGainTags::from_metadata(&song.info),
-                        },
-                    );
-                }
-            }
+        if let Some(tracks) = tracks {
             deck.tracks = tracks;
+        }
+        if publish_queue {
+            deck.queue_revision = self.queue_revision;
+        }
+        if publish_tracks {
+            deck.track_revision = self.track_revision;
         }
         deck.live_stream = live_stream;
         deck.index = index;
@@ -1551,8 +1633,6 @@ impl App {
         deck.live_id = None;
         deck.live_index = None;
         deck.queue_dirty = false;
-        deck.order = order;
-        deck.original = original;
     }
     #[allow(clippy::too_many_arguments, unused_variables)]
     fn push_os_media_info(
@@ -2970,6 +3050,11 @@ impl App {
             return;
         }
         self.has_session = true;
+        #[cfg(target_os = "android")]
+        {
+            self.shell.save_dirty = true;
+            self.shell.save_dirty_at = self.time;
+        }
         if self.lines.is_empty() {
             self.request_lyrics();
         }
@@ -3012,6 +3097,7 @@ impl App {
         self.route.clear();
         self.shell.last_autosave_at = self.time;
         self.shell.last_autosave_pos = self.position;
+        #[cfg(not(target_os = "android"))]
         self.save();
         self.sync_os_media(true);
     }
@@ -3172,8 +3258,8 @@ impl App {
         {
             self.shell.tail = None;
         }
-        self.mark_save_dirty();
-        self.q = self.queue.update(&msg);
+        self.mark_playback_save_dirty();
+        self.update_queue(&msg);
         let id = self.q["id"].as_u64().unwrap_or(0) as usize;
         // A playing selection is retired exactly once by start()/the media
         // supervisor. Only a non-playing selection needs an explicit stop request.
@@ -3196,7 +3282,7 @@ impl App {
             self.start();
         } else {
             self.sync_bg_deck();
-            self.mark_save_dirty();
+            self.mark_playback_save_dirty();
             self.sync_os_media(true);
         }
     }
@@ -3477,7 +3563,7 @@ impl App {
                 let target_id = new_id_opt
                     .filter(|&x| x < self.lib.songs.len())
                     .unwrap_or(self.id);
-                self.q = self.queue.update(&json!({
+                self.update_queue(&json!({
                     "op": "restore",
                     "items": original,
                     "order": order,
@@ -3497,7 +3583,7 @@ impl App {
                     self.prev = self.id;
                     self.id = new_id;
                     if !dirty {
-                        self.q = self.queue.update(&json!({"op": "select", "id": new_id}));
+                        self.update_queue(&json!({"op": "select", "id": new_id}));
                     }
                     self.mark_save_dirty();
                     self.shell.graph = None;
@@ -4452,7 +4538,7 @@ impl App {
                 self.mark_save_dirty();
                 self.sync_connect_queue_snapshot();
             } else {
-                self.q = self.queue.update(&json!({"op":"shuffle"}));
+                self.update_queue(&json!({"op":"shuffle"}));
                 self.mark_save_dirty();
                 self.sync_bg_deck();
                 self.sync_os_media(true);
@@ -4469,7 +4555,7 @@ impl App {
                 self.mark_save_dirty();
                 self.sync_connect_queue_snapshot();
             } else {
-                self.q = self.queue.update(&json!({"op":"repeat"}));
+                self.update_queue(&json!({"op":"repeat"}));
                 self.mark_save_dirty();
                 self.sync_bg_deck();
                 self.sync_os_media(true);
