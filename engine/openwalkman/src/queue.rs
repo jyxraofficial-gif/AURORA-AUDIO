@@ -34,12 +34,20 @@ impl Queue {
         }
     }
     pub fn update(&mut self, msg: &Value) -> Value {
+        self.update_inner(msg, false)
+    }
+    pub fn update_state(&mut self, msg: &Value) -> Value {
+        self.update_inner(msg, true)
+    }
+    fn update_inner(&mut self, msg: &Value, compact: bool) -> Value {
         let id = msg["id"].as_u64().unwrap_or(u32::MAX as u64) as u32;
         let mut stop = false;
         let mut restart = false;
+        let mut full_snapshot = !compact;
         let op = msg["op"].as_str().unwrap_or("");
         match op {
             "load" | "restore" => {
+                full_snapshot = true;
                 let ids = |key: &str| -> Vec<u32> {
                     msg[key]
                         .as_array()
@@ -72,6 +80,7 @@ impl Queue {
             "select" => self.select(id),
             "repeat" => self.repeat = (self.repeat + 1) % 3,
             "shuffle" => {
+                full_snapshot = true;
                 self.shuffled = !self.shuffled;
                 if self.shuffled {
                     self.shuffle();
@@ -86,6 +95,7 @@ impl Queue {
                     stop = op == "end" && self.repeat == 0;
                     if !stop {
                         if self.shuffled && self.order.len() > 2 {
+                            full_snapshot = true;
                             self.shuffle();
                             self.order.rotate_left(1);
                         }
@@ -103,6 +113,7 @@ impl Queue {
                 }
             }
             "remove" | "playNext" | "append" if self.track() != Some(id) => {
+                full_snapshot = true;
                 let track = self.track();
                 self.order.retain(|&x| x != id);
                 self.original.retain(|&x| x != id);
@@ -121,10 +132,46 @@ impl Queue {
                     }
                 }
             }
+            "playNextMany" | "appendMany" => {
+                full_snapshot = true;
+                if let Some(track) = self.track() {
+                    let ids: Vec<u32> = msg["ids"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_u64)
+                        .filter_map(|value| u32::try_from(value).ok())
+                        .collect();
+                    let play_next = op == "playNextMany";
+                    for &new_id in ids.iter().filter(|&&new_id| new_id != track) {
+                        for list in [&mut self.order, &mut self.original] {
+                            list.retain(|&existing| existing != new_id);
+                        }
+                    }
+                    if play_next {
+                        for new_id in ids.into_iter().rev().filter(|&new_id| new_id != track) {
+                            for list in [&mut self.order, &mut self.original] {
+                                let pos = list
+                                    .iter()
+                                    .position(|&existing| existing == track)
+                                    .map_or(0, |index| index + 1);
+                                list.insert(pos, new_id);
+                            }
+                        }
+                    } else {
+                        for new_id in ids.into_iter().filter(|&new_id| new_id != track) {
+                            self.order.push(new_id);
+                            self.original.push(new_id);
+                        }
+                    }
+                    self.select(track);
+                }
+            }
             "move" => {
                 if let (Some(from), Some(to)) = (msg["from"].as_u64(), msg["to"].as_u64()) {
                     let (from, to) = (from as usize, to as usize);
                     if from < self.order.len() && to < self.order.len() && from != to {
+                        full_snapshot = true;
                         let track = self.track();
                         let moved = self.order.remove(from);
                         self.order.insert(to, moved);
@@ -142,14 +189,20 @@ impl Queue {
                 }
             }
             "clear" => {
+                full_snapshot = true;
                 self.order = self.track().into_iter().collect();
                 self.original = self.order.clone();
                 self.current = 0;
             }
             _ => {}
         }
-        json!({"order":self.order,"items":self.original,"id":self.track(),"index":self.current,
-            "repeat":self.repeat,"shuffled":self.shuffled,"stop":stop,"restart":restart})
+        if full_snapshot {
+            json!({"order":self.order,"items":self.original,"id":self.track(),"index":self.current,
+                "repeat":self.repeat,"shuffled":self.shuffled,"stop":stop,"restart":restart})
+        } else {
+            json!({"id":self.track(),"index":self.current,"repeat":self.repeat,
+                "shuffled":self.shuffled,"stop":stop,"restart":restart})
+        }
     }
 }
 
@@ -201,6 +254,35 @@ mod tests {
         assert_eq!(q.track(), Some(8));
         q.update(&json!({"op":"clear"}));
         assert_eq!(q.order, [8]);
+    }
+    #[test]
+    fn state_updates_omit_unchanged_queue_snapshots() {
+        let mut q = queue();
+        let next = q.update_state(&json!({"op":"next"}));
+        assert_eq!(next["id"], 3);
+        assert!(next.get("order").is_none());
+        assert!(next.get("items").is_none());
+
+        let repeat = q.update_state(&json!({"op":"repeat"}));
+        assert_eq!(repeat["repeat"], 1);
+        assert!(repeat.get("order").is_none());
+
+        let shuffle = q.update_state(&json!({"op":"shuffle"}));
+        assert!(shuffle.get("order").is_some());
+        assert!(shuffle.get("items").is_some());
+    }
+    #[test]
+    fn batch_queue_edits_preserve_playlist_order_and_current_track() {
+        let mut q = queue();
+        let play_next = q.update(&json!({"op":"playNextMany","ids":[6,7]}));
+        assert_eq!(q.order, [4, 8, 6, 7, 3, 5]);
+        assert_eq!(q.original, [4, 8, 6, 7, 3, 5]);
+        assert_eq!(play_next["id"], 8);
+
+        let append = q.update(&json!({"op":"appendMany","ids":[9,10]}));
+        assert_eq!(q.order, [4, 8, 6, 7, 3, 5, 9, 10]);
+        assert_eq!(q.original, [4, 8, 6, 7, 3, 5, 9, 10]);
+        assert_eq!(append["id"], 8);
     }
     #[test]
     fn move_reorders_and_preserves_playing_track() {
