@@ -7,11 +7,13 @@ on:
       - feature/media-session-playback
       - work/velora-playback
       - work/velora-walkman-engine-foldman-ui
+      - recover/full-walkman
   pull_request:
     branches:
       - main
       - feature/media-session-playback
       - work/velora-walkman-engine-foldman-ui
+      - recover/full-walkman
 
 permissions:
   contents: read
