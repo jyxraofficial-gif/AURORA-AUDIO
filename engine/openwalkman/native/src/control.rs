@@ -75,8 +75,8 @@ impl App {
                 c.p.ctx()
                     .animate_bool_with_time(Id::new(("mode", group, i)), active, 0.28);
             let d = super::draw::safe_color_factor(d);
-            let glow = super::draw::safe_color_factor(feel.glow)
-                .max(if active { 0.42 } else { 0. });
+            let glow =
+                super::draw::safe_color_factor(feel.glow).max(if active { 0.42 } else { 0. });
             let r = 19. + feel.hover * 1.1 - feel.press * 1.4 + feel.bounce * 1.5;
             if glow > 0.02 {
                 c.glow_fill_circle(x, y + 60., r, GOLD, glow * 0.62);
@@ -132,12 +132,36 @@ impl App {
         self.save();
         if let Ok(guard) = self.player.lock() {
             if let Some(player) = guard.as_ref() {
-                player.update_dsp(crate::dsp::LiveConfig {
-                    direct: !self.opts.equalize || self.opts.exclusive,
-                    bands: self.opts.bands,
-                    fx: self.opts.fx,
-                });
+                player.update_dsp(self.live_dsp_config());
             }
+        }
+    }
+    fn live_dsp_config(&self) -> crate::dsp::LiveConfig {
+        let mut config = self
+            .opts
+            .live_config(!self.opts.equalize || self.opts.exclusive);
+        config.replay_gain.tags = if self.shell.connect_incoming_stream.is_some() {
+            crate::dsp::ReplayGainTags::default()
+        } else {
+            crate::dsp::ReplayGainTags::from_metadata(&self.song().info)
+        };
+        config
+    }
+    fn set_replay_gain_mode(&mut self, mode: crate::dsp::ReplayGainMode) {
+        if self.opts.replay_gain.mode != mode {
+            self.opts.replay_gain.mode = mode;
+            self.apply_dsp();
+        }
+    }
+    fn set_replay_gain_preamp(&mut self, preamp_db: f32) {
+        let preamp_db = if preamp_db.is_finite() {
+            preamp_db.clamp(-24.0, 24.0)
+        } else {
+            0.0
+        };
+        if (self.opts.replay_gain.preamp_db - preamp_db).abs() > 0.001 {
+            self.opts.replay_gain.preamp_db = preamp_db;
+            self.apply_dsp();
         }
     }
     fn use_dsp(&mut self, on: bool) {
@@ -167,11 +191,13 @@ impl App {
     }
     fn select_eq_preset(&mut self, preset: crate::dsp::EqPreset) {
         self.shell.eq_preset = preset;
-        self.opts.bands = match preset {
+        let bands = match preset {
             crate::dsp::EqPreset::Custom1 => self.shell.eq_custom1,
             crate::dsp::EqPreset::Custom2 => self.shell.eq_custom2,
             other => other.factory_bands().unwrap_or([0.0; 10]),
         };
+        self.opts.bands = bands;
+        self.opts.graphic_bands = bands;
         self.opts.fx.eq_on = preset != crate::dsp::EqPreset::Off;
         if self.opts.fx.eq_on {
             self.opts.fx.clear_audio_plus = false;
@@ -185,12 +211,13 @@ impl App {
         if band >= 10 {
             return;
         }
-        let snapped = (db * 2.0).round().clamp(-20.0, 20.0) / 2.0;
+        let snapped = (db * 2.0).round().clamp(-10.0, 10.0) / 2.0;
         if !self.shell.eq_preset.is_custom() {
-            self.shell.eq_custom1 = self.opts.bands;
+            self.shell.eq_custom1 = self.opts.graphic_bands;
             self.shell.eq_preset = crate::dsp::EqPreset::Custom1;
         }
         self.opts.bands[band] = snapped;
+        self.opts.graphic_bands[band] = snapped;
         match self.shell.eq_preset {
             crate::dsp::EqPreset::Custom1 => self.shell.eq_custom1[band] = snapped,
             crate::dsp::EqPreset::Custom2 => self.shell.eq_custom2[band] = snapped,
@@ -201,8 +228,38 @@ impl App {
         self.opts.fx.dsd_remastering = false;
         self.use_dsp(true);
     }
+    fn set_parametric_eq_band(&mut self, index: usize, mut band: crate::dsp::ParametricBand) {
+        let Some(current) = self.opts.parametric_bands.get_mut(index) else {
+            return;
+        };
+        band.frequency_hz = if band.frequency_hz.is_finite() {
+            band.frequency_hz.clamp(10.0, 20_000.0)
+        } else {
+            1000.0
+        };
+        band.q = if band.q.is_finite() {
+            band.q.clamp(0.1, 18.0)
+        } else {
+            1.0
+        };
+        band.gain_db = if band.gain_db.is_finite() {
+            band.gain_db.clamp(-24.0, 24.0)
+        } else {
+            0.0
+        };
+        *current = band;
+        if band.enabled {
+            self.opts.fx.eq_on = true;
+            self.opts.fx.clear_audio_plus = false;
+            self.opts.fx.dsd_remastering = false;
+            self.use_dsp(true);
+        } else {
+            self.apply_dsp();
+        }
+    }
     fn flatten_eq(&mut self) {
         self.opts.bands = [0.0; 10];
+        self.opts.graphic_bands = [0.0; 10];
         match self.shell.eq_preset {
             crate::dsp::EqPreset::Custom1 => self.shell.eq_custom1 = [0.0; 10],
             crate::dsp::EqPreset::Custom2 => self.shell.eq_custom2 = [0.0; 10],
@@ -212,7 +269,13 @@ impl App {
     }
     fn reset_sound_adjustment(&mut self) {
         self.opts.bands = [0.0; 10];
+        self.opts.graphic_bands = [0.0; 10];
+        self.opts.parametric_bands = [crate::dsp::ParametricBand::default(); 5];
+        self.opts.preamp_db = 0.0;
+        self.opts.replay_gain = crate::dsp::ReplayGain::default();
         self.shell.eq_preset = crate::dsp::EqPreset::Off;
+        self.shell.eq_custom1 = [0.0; 10];
+        self.shell.eq_custom2 = [0.0; 10];
         self.opts.fx = crate::dsp::Effects::default();
         self.use_dsp(false);
         self.notice("Sound adjustment has been reset.");
@@ -229,7 +292,10 @@ impl App {
             name: name.clone(),
             eq_on: self.opts.fx.eq_on,
             eq_preset: self.shell.eq_preset.index(),
-            bands: self.opts.bands,
+            bands: self.opts.graphic_bands,
+            graphic_bands: self.opts.graphic_bands,
+            parametric_bands: self.opts.parametric_bands,
+            preamp_db: self.opts.preamp_db,
             dsee_ultimate: self.opts.fx.dsee_ultimate,
             dc_phase_on: self.opts.fx.dc_phase_on,
             dc_phase_type: self.opts.fx.dc_phase_type.index(),
@@ -246,11 +312,14 @@ impl App {
         };
         let preset = crate::dsp::EqPreset::from_index(p.eq_preset);
         self.shell.eq_preset = preset;
-        self.opts.bands = p.bands;
+        self.opts.bands = p.graphic_bands;
+        self.opts.graphic_bands = p.graphic_bands;
+        self.opts.parametric_bands = p.parametric_bands;
+        self.opts.preamp_db = p.preamp_db;
         if preset == crate::dsp::EqPreset::Custom1 {
-            self.shell.eq_custom1 = p.bands;
+            self.shell.eq_custom1 = p.graphic_bands;
         } else if preset == crate::dsp::EqPreset::Custom2 {
-            self.shell.eq_custom2 = p.bands;
+            self.shell.eq_custom2 = p.graphic_bands;
         }
         self.opts.fx.eq_on = p.eq_on;
         self.opts.fx.dsee_ultimate = p.dsee_ultimate;
@@ -261,12 +330,17 @@ impl App {
         self.opts.fx.vinyl_mode = crate::dsp::VinylMode::from_index(p.vinyl_mode);
         self.opts.fx.clear_audio_plus = false;
         self.opts.fx.dsd_remastering = false;
-        let any_on = self.opts.fx.any_dsp_enabled(self.opts.bands);
+        let any_on = self.opts.live_config(false).has_effects();
         self.use_dsp(any_on);
         self.notice(format!("Loaded  ·  {}", p.name));
     }
     fn delete_user_preset(&mut self, slot: usize) {
-        if let Some(old) = self.shell.saved_presets.get_mut(slot).and_then(|x| x.take()) {
+        if let Some(old) = self
+            .shell
+            .saved_presets
+            .get_mut(slot)
+            .and_then(|x| x.take())
+        {
             if self.shell.preset_detail == Some(slot) {
                 self.shell.preset_detail = None;
             }
@@ -342,23 +416,13 @@ impl App {
             card_h += 26.;
         }
 
-        let head_feel = b.feel(
-            Id::new("headset-header"),
-            12.,
-            card_top,
-            336.,
-            card_h,
-            GOLD,
-        );
+        let head_feel = b.feel(Id::new("headset-header"), 12., card_top, 336., card_h, GOLD);
         // Elevated obsidian showcase stage with soft radial studio spotlight behind the product
         b.fill(12., card_top, 336., card_h, 20., rgba(12));
         b.p.rect_stroke(
             b.rect(12., card_top, 336., card_h),
             20. * b.s,
-            Stroke::new(
-                0.8 * b.s,
-                mix(rgba(28), GOLD, head_feel.glow * 0.35),
-            ),
+            Stroke::new(0.8 * b.s, mix(rgba(28), GOLD, head_feel.glow * 0.35)),
             StrokeKind::Inside,
         );
         let hero_cy = card_top + 14. + stage_h * 0.5;
@@ -569,7 +633,14 @@ impl App {
             let btn_y = y + (card_h - 32.) * 0.5;
             let btn_w = 82.;
             let btn_h = 32.;
-            let btn_feel = b.feel(Id::new("nc-opt-start-btn"), btn_x, btn_y, btn_w, btn_h, GOLD);
+            let btn_feel = b.feel(
+                Id::new("nc-opt-start-btn"),
+                btn_x,
+                btn_y,
+                btn_w,
+                btn_h,
+                GOLD,
+            );
             let btn_fill = if opt.enabled {
                 mix(GOLD, WHITE, btn_feel.hover * 0.14)
             } else {
@@ -661,7 +732,7 @@ impl App {
         ) {
             if i != mode {
                 self.opts.fx.listening = i;
-                let any = i != 0 || self.opts.fx.any_dsp_enabled(self.opts.bands);
+                let any = i != 0 || self.opts.live_config(false).has_effects();
                 self.use_dsp(any);
             }
         }
@@ -886,7 +957,15 @@ impl App {
             let glow = feel.glow.max(if on { 0.42 } else { 0. });
             let shift = feel.hover * 0.6 - feel.press * 1.2 + feel.bounce * 1.3;
             if glow > 0.02 {
-                b.glow_fill_pill(x - shift, y - shift * 0.5, 76. + shift * 2., 36. + shift, 18., GOLD, glow * 0.48);
+                b.glow_fill_pill(
+                    x - shift,
+                    y - shift * 0.5,
+                    76. + shift * 2.,
+                    36. + shift,
+                    18.,
+                    GOLD,
+                    glow * 0.48,
+                );
             }
             let col = mix(Color32::from_rgb(39, 40, 44), GOLD, f);
             b.fill(
@@ -964,7 +1043,15 @@ impl App {
             let glow = feel.glow.max(if on { 0.42 } else { 0. });
             let shift = feel.hover * 0.6 - feel.press * 1.2 + feel.bounce * 1.3;
             if glow > 0.02 {
-                b.glow_fill_pill(x - shift, y - shift * 0.5, 76. + shift * 2., 36. + shift, 18., GOLD, glow * 0.48);
+                b.glow_fill_pill(
+                    x - shift,
+                    y - shift * 0.5,
+                    76. + shift * 2.,
+                    36. + shift,
+                    18.,
+                    GOLD,
+                    glow * 0.48,
+                );
             }
             let col = mix(Color32::from_rgb(39, 40, 44), GOLD, f);
             b.fill(
@@ -1006,7 +1093,12 @@ impl App {
             self.inear();
         }
         y += 44.;
-        if self.choice(b, y, "Ambient background music", self.shell.ambience.enabled) {
+        if self.choice(
+            b,
+            y,
+            "Ambient background music",
+            self.shell.ambience.enabled,
+        ) {
             self.shell.ambience.toggle();
             self.save();
         }
@@ -1096,7 +1188,15 @@ impl App {
                 title,
                 false,
             );
-            b.label(208., y + 23., 106., 11.8, mix(DIM, GOLD, feel.glow * 0.7), &hint, false);
+            b.label(
+                208.,
+                y + 23.,
+                106.,
+                11.8,
+                mix(DIM, GOLD, feel.glow * 0.7),
+                &hint,
+                false,
+            );
             b.glow_text(
                 326. + feel.hover * 1.5,
                 y + 23.,
@@ -1165,8 +1265,18 @@ impl App {
         };
         for (i, (ico, title, hint, action)) in [
             ("a_sca_eq_preset_off", "Sound & Equalizer", sound_badge, 0u8),
-            ("a_mdr_navi_icon_main_inactive", "Connected device", dev_badge, 1u8),
-            ("a_mdr_paired_device_icon", "Audio output", self.codec.clone(), 2u8),
+            (
+                "a_mdr_navi_icon_main_inactive",
+                "Connected device",
+                dev_badge,
+                1u8,
+            ),
+            (
+                "a_mdr_paired_device_icon",
+                "Audio output",
+                self.codec.clone(),
+                2u8,
+            ),
         ]
         .into_iter()
         .enumerate()
@@ -1261,8 +1371,16 @@ impl App {
                 y + 24.,
                 88.,
                 11.8,
-                if unrestricted { GOLD } else { mix(DIM, GOLD, feel.glow) },
-                if unrestricted { "Unrestricted" } else { "Allow ›" },
+                if unrestricted {
+                    GOLD
+                } else {
+                    mix(DIM, GOLD, feel.glow)
+                },
+                if unrestricted {
+                    "Unrestricted"
+                } else {
+                    "Allow ›"
+                },
                 true,
             );
             if feel.clicked && !unrestricted {
@@ -1349,8 +1467,15 @@ impl App {
                 let mut remove_id: Option<String> = None;
                 for (ti, tp) in trusted_list.iter().enumerate() {
                     b.hairline_h(22., y, 316., 18);
-                    b.weight("SST Medium")
-                        .label(24., y + 20., 224., 13.5, rgba(218), &tp.name, false);
+                    b.weight("SST Medium").label(
+                        24.,
+                        y + 20.,
+                        224.,
+                        13.5,
+                        rgba(218),
+                        &tp.name,
+                        false,
+                    );
                     let rf = b.feel(Id::new(("set-trust-rm", ti)), 260., y + 4., 76., 32., GOLD);
                     b.weight("SST Medium").glow_label(
                         260.,
@@ -1446,19 +1571,22 @@ impl App {
                 self.shell.gamepad_lightbar_sync,
             ) {
                 self.shell.gamepad_lightbar_sync = !self.shell.gamepad_lightbar_sync;
-                self.shell.gamepad.set_preferences(
-                    self.shell.gamepad_lightbar_sync,
-                    self.shell.gamepad_haptics,
-                );
+                self.shell
+                    .gamepad
+                    .set_preferences(self.shell.gamepad_lightbar_sync, self.shell.gamepad_haptics);
                 self.save();
             }
             y += 42.;
-            if self.choice(b, y + 18., "Controller micro-haptics", self.shell.gamepad_haptics) {
+            if self.choice(
+                b,
+                y + 18.,
+                "Controller micro-haptics",
+                self.shell.gamepad_haptics,
+            ) {
                 self.shell.gamepad_haptics = !self.shell.gamepad_haptics;
-                self.shell.gamepad.set_preferences(
-                    self.shell.gamepad_lightbar_sync,
-                    self.shell.gamepad_haptics,
-                );
+                self.shell
+                    .gamepad
+                    .set_preferences(self.shell.gamepad_lightbar_sync, self.shell.gamepad_haptics);
                 if self.shell.gamepad_haptics {
                     self.shell.gamepad.trigger_haptic_tick(44);
                 }
@@ -1502,11 +1630,9 @@ impl App {
                 "View ›".to_owned(),
                 true,
             ),
-            crate::updater::UpdateState::Installing => (
-                "Installer ready".to_owned(),
-                "View ›".to_owned(),
-                true,
-            ),
+            crate::updater::UpdateState::Installing => {
+                ("Installer ready".to_owned(), "View ›".to_owned(), true)
+            }
             crate::updater::UpdateState::Failed(_) => (
                 "Could not reach GitHub Releases".to_owned(),
                 "Retry ›".to_owned(),
@@ -1565,13 +1691,33 @@ impl App {
         // Local crash diagnostics; no network service or third-party SDK.
         let crash_feel = b.feel(Id::new("share-crash-log"), 16., y, 328., 48., GOLD);
         b.surface_glow(16., y + 24., 328., 46., crash_feel, false, GOLD);
-        b.weight("SST Medium").glow_label(24. + crash_feel.hover * 1.5, y + 18., 230., 14.0,
-            mix(WHITE, GOLD, crash_feel.glow * 0.82), GOLD, crash_feel.glow, "Share Crash Log", false);
-        b.weight("SST Bold").label(250., y + 24., 76., 11.5, mix(DIM, GOLD, crash_feel.glow), "SHARE ›", true);
+        b.weight("SST Medium").glow_label(
+            24. + crash_feel.hover * 1.5,
+            y + 18.,
+            230.,
+            14.0,
+            mix(WHITE, GOLD, crash_feel.glow * 0.82),
+            GOLD,
+            crash_feel.glow,
+            "Share Crash Log",
+            false,
+        );
+        b.weight("SST Bold").label(
+            250.,
+            y + 24.,
+            76.,
+            11.5,
+            mix(DIM, GOLD, crash_feel.glow),
+            "SHARE ›",
+            true,
+        );
         if crash_feel.clicked {
             #[cfg(target_os = "android")]
-            if crate::android_bt::share_crash_log() { self.notice("Opening crash log share sheet"); }
-            else { self.notice("No crash logs recorded"); }
+            if crate::android_bt::share_crash_log() {
+                self.notice("Opening crash log share sheet");
+            } else {
+                self.notice("No crash logs recorded");
+            }
             #[cfg(not(target_os = "android"))]
             self.notice("Crash log sharing is available on Android");
         }
@@ -1624,13 +1770,7 @@ impl App {
             rgba(196),
             "Native Rust bit-transparent audio engine",
         );
-        b.text(
-            180.,
-            y + 132.,
-            11.,
-            DIM,
-            "github.com/ExelecAKL/OpenWalkman",
-        );
+        b.text(180., y + 132., 11., DIM, "github.com/ExelecAKL/OpenWalkman");
 
         b.hairline_h(36., y + 150., 288., 30);
 

@@ -77,7 +77,10 @@ impl App {
         // Unified Sound Hub: fluid animated segmented sub-tabs (Equalizer | Adjustment | Device).
         let tab_y = 60.;
         let tab_w = 332. / 3.;
-        for (i, label) in ["Equalizer", "Adjustment", "Device"].into_iter().enumerate() {
+        for (i, label) in ["Equalizer", "Adjustment", "Device"]
+            .into_iter()
+            .enumerate()
+        {
             let x = 14. + tab_w * i as f32;
             let on = self.shell.sound_tab == i;
             let feel = c.feel(Id::new(("sound-tab", i)), x, tab_y, tab_w, 32., GOLD);
@@ -288,9 +291,8 @@ impl App {
         }
 
         // Authentic Sony Walkman 8-preset selector grid (Off/Flat, Bright, Excited, Mellow, Relaxed, Vocal, Custom 1, Custom 2)
-        let active_eq = self.opts.equalize
-            && !self.opts.fx.clear_audio_plus
-            && !self.opts.fx.dsd_remastering;
+        let active_eq =
+            self.opts.equalize && !self.opts.fx.clear_audio_plus && !self.opts.fx.dsd_remastering;
         for (i, preset) in crate::dsp::EqPreset::ALL.into_iter().enumerate() {
             let col = i % 4;
             let row = i / 4;
@@ -298,29 +300,13 @@ impl App {
             let py = y + row as f32 * 36.;
             let selected = active_eq && self.shell.eq_preset == preset;
             let feel = b.feel(Id::new(("eq-preset-grid", i)), px, py, 78.5, 30., GOLD);
-            let a = b
-                .p
-                .ctx()
-                .animate_bool_with_time(Id::new(("eq-preset-on", i)), selected, 0.18);
+            let a =
+                b.p.ctx()
+                    .animate_bool_with_time(Id::new(("eq-preset-on", i)), selected, 0.18);
             if selected || feel.glow > 0.02 {
-                b.glow_fill_pill(
-                    px,
-                    py,
-                    78.5,
-                    30.,
-                    15.,
-                    GOLD,
-                    0.52 * feel.glow.max(a * 0.62),
-                );
+                b.glow_fill_pill(px, py, 78.5, 30., 15., GOLD, 0.52 * feel.glow.max(a * 0.62));
             }
-            b.fill(
-                px,
-                py,
-                78.5,
-                30.,
-                15.,
-                mix(rgba(22), GOLD, a),
-            );
+            b.fill(px, py, 78.5, 30., 15., mix(rgba(22), GOLD, a));
             b.weight("SST Medium").glow_text(
                 px + 39.2,
                 py + 15.,
@@ -381,7 +367,7 @@ impl App {
         let mut pts = Vec::with_capacity(10);
         for i in 0..10 {
             let x = 30. + 33.3 * i as f32;
-            let val = self.opts.bands[i];
+            let val = self.opts.graphic_bands[i];
             let ky = stage_top + (10. - val) * stage_h / 20.;
             pts.push(b.at(x, ky));
         }
@@ -396,7 +382,7 @@ impl App {
 
         for (i, &hz) in HZ.iter().enumerate() {
             let x = 30. + 33.3 * i as f32;
-            let val = self.opts.bands[i];
+            let val = self.opts.graphic_bands[i];
             let is_sel = i == sel_band;
             let color = if active_eq && self.opts.fx.eq_on {
                 GOLD
@@ -421,7 +407,14 @@ impl App {
             if active_eq && self.opts.fx.eq_on && val.abs() > 0.05 {
                 let top_bar = y_knob.min(y_zero);
                 let h_bar = (y_knob - y_zero).abs();
-                b.fill(x - 1.4, top_bar, 2.8, h_bar, 1.4, GOLD.safe_gamma_multiply(0.75));
+                b.fill(
+                    x - 1.4,
+                    top_bar,
+                    2.8,
+                    h_bar,
+                    1.4,
+                    GOLD.safe_gamma_multiply(0.75),
+                );
             }
             let band_feel = b.feel(
                 Id::new(("eq-band", i)),
@@ -439,7 +432,9 @@ impl App {
                     5.6,
                     2.8,
                     GOLD,
-                    0.62 * band_feel.glow.max(if is_sel && active_eq { 0.55 } else { 0. }),
+                    0.62 * band_feel
+                        .glow
+                        .max(if is_sel && active_eq { 0.55 } else { 0. }),
                 );
             }
             b.fill(
@@ -448,7 +443,11 @@ impl App {
                 19.,
                 5.6,
                 2.8,
-                mix(color, WHITE, if is_sel { 0.35 } else { band_feel.glow * 0.3 }),
+                mix(
+                    color,
+                    WHITE,
+                    if is_sel { 0.35 } else { band_feel.glow * 0.3 },
+                ),
             );
             b.glow_text(
                 x,
@@ -474,7 +473,7 @@ impl App {
                 self.shell.eq_selected_band = i;
                 let new_db = ((10. - (b.pointer.y - stage_top) * 20. / stage_h) * 2.)
                     .round()
-                    .clamp(-20., 20.)
+                    .clamp(-10., 10.)
                     / 2.;
                 if (val - new_db).abs() > 0.01 {
                     self.set_eq_band(i, new_db);
@@ -489,7 +488,7 @@ impl App {
         // Walkman Precision Fine Tuner Bar (-0.5 dB / Band Readout / +0.5 dB / Flat)
         let tuner_y = stage_top + stage_h + 29.;
         let cur_hz = HZ[sel_band];
-        let cur_db = self.opts.bands[sel_band];
+        let cur_db = self.opts.graphic_bands[sel_band];
         let hz_txt = if cur_hz >= 1000 {
             format!("{} kHz", cur_hz / 1000)
         } else {
@@ -522,6 +521,134 @@ impl App {
         }
         y += card_h + 14.;
 
+        // Five editable parametric filters use the same live processing chain.
+        let parametric_card_h = 188.;
+        b.fill(12., y, 336., parametric_card_h, 16., rgba(12));
+        b.p.rect_stroke(
+            b.rect(12., y, 336., parametric_card_h),
+            16. * b.s,
+            Stroke::new(0.8 * b.s, rgba(28)),
+            StrokeKind::Inside,
+        );
+        b.weight("SST Bold")
+            .text(24., y + 16., 11.2, GOLD, "5-band Parametric EQ");
+        let selected_parametric = self.shell.parametric_eq_selected_band.min(4);
+        for index in 0..5 {
+            let x = 20. + index as f32 * 62.0;
+            if self.pill(b, x, y + 26., 52., 24., &format!("Band {}", index + 1)) {
+                self.shell.parametric_eq_selected_band = index;
+            }
+        }
+        let mut band = self.opts.parametric_bands[selected_parametric];
+        let enabled_label = if band.enabled { "Enabled" } else { "Disabled" };
+        if self.pill(b, 20., y + 58., 82., 24., enabled_label) {
+            band.enabled = !band.enabled;
+            self.set_parametric_eq_band(selected_parametric, band);
+        }
+        if self.pill(b, 112., y + 58., 210., 24., band.filter.label()) {
+            let current = crate::dsp::EqFilterType::ALL
+                .iter()
+                .position(|filter| *filter == band.filter)
+                .unwrap_or(0);
+            band.filter =
+                crate::dsp::EqFilterType::ALL[(current + 1) % crate::dsp::EqFilterType::ALL.len()];
+            self.set_parametric_eq_band(selected_parametric, band);
+        }
+        let freq_down = self.pill(b, 20., y + 90., 36., 22., "−");
+        b.weight("SST Medium").text(
+            171.,
+            y + 101.,
+            9.4,
+            WHITE,
+            &format!("Frequency  {:.0} Hz", band.frequency_hz),
+        );
+        let freq_up = self.pill(b, 286., y + 90., 36., 22., "+");
+        if freq_down || freq_up {
+            let multiplier = if freq_down { 0.9 } else { 1.1 };
+            band.frequency_hz = (band.frequency_hz * multiplier).clamp(10.0, 20_000.0);
+            band.enabled = true;
+            self.set_parametric_eq_band(selected_parametric, band);
+        }
+        let q_down = self.pill(b, 20., y + 118., 36., 22., "−");
+        b.weight("SST Medium")
+            .text(171., y + 129., 9.4, WHITE, &format!("Q  {:.2}", band.q));
+        let q_up = self.pill(b, 286., y + 118., 36., 22., "+");
+        if q_down || q_up {
+            let delta = if q_down { -0.1 } else { 0.1 };
+            band.q = (band.q + delta).clamp(0.1, 18.0);
+            band.enabled = true;
+            self.set_parametric_eq_band(selected_parametric, band);
+        }
+        let gain_down = self.pill(b, 20., y + 146., 36., 22., "−");
+        b.weight("SST Medium").text(
+            171.,
+            y + 157.,
+            9.4,
+            WHITE,
+            &format!("Gain  {:+.1} dB", band.gain_db),
+        );
+        let gain_up = self.pill(b, 286., y + 146., 36., 22., "+");
+        if gain_down || gain_up {
+            let delta = if gain_down { -0.5 } else { 0.5 };
+            band.gain_db = (band.gain_db + delta).clamp(-24.0, 24.0);
+            band.enabled = true;
+            self.set_parametric_eq_band(selected_parametric, band);
+        }
+        y += parametric_card_h + 12.;
+
+        b.weight("SST Medium")
+            .text(18., y + 10., 11.2, DIM, "ReplayGain");
+        for (index, mode) in [
+            crate::dsp::ReplayGainMode::Track,
+            crate::dsp::ReplayGainMode::Album,
+            crate::dsp::ReplayGainMode::Off,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let x = 18. + index as f32 * 106.;
+            let label = match mode {
+                crate::dsp::ReplayGainMode::Track => "Track",
+                crate::dsp::ReplayGainMode::Album => "Album",
+                crate::dsp::ReplayGainMode::Off => "Off",
+            };
+            if self.pill(b, x, y + 20., 94., 26., label) && self.opts.replay_gain.mode != mode {
+                self.set_replay_gain_mode(mode);
+            }
+            if self.opts.replay_gain.mode == mode {
+                b.p.rect_stroke(
+                    b.rect(x, y + 20., 94., 26.),
+                    13. * b.s,
+                    Stroke::new(1.0 * b.s, GOLD.safe_gamma_multiply(0.9)),
+                    StrokeKind::Inside,
+                );
+            }
+        }
+        let rg_preamp = self.opts.replay_gain.preamp_db;
+        if self.pill(b, 18., y + 52., 42., 25., "−") {
+            self.set_replay_gain_preamp(rg_preamp - 0.5);
+        }
+        b.weight("SST Medium").text(
+            145.,
+            y + 64.,
+            10.8,
+            WHITE,
+            &format!("ReplayGain preamp  {rg_preamp:+.1} dB"),
+        );
+        if self.pill(b, 232., y + 52., 42., 25., "+") {
+            self.set_replay_gain_preamp(rg_preamp + 0.5);
+        }
+        if self.choice(
+            b,
+            y + 102.,
+            "ReplayGain prevent clipping",
+            self.opts.replay_gain.prevent_clipping,
+        ) {
+            self.opts.replay_gain.prevent_clipping = !self.opts.replay_gain.prevent_clipping;
+            self.apply_dsp();
+        }
+        y += 142.;
+
         // Precision Output Toggles & Route Link
         if self.choice(b, y + 18., "Strict rate matching", self.opts.strict) {
             self.allow_session = false;
@@ -541,9 +668,7 @@ impl App {
         if cfg!(windows) {
             if self.choice(b, y + 18., "WASAPI exclusive", self.opts.exclusive) {
                 if !self.opts.exclusive && !self.can_exclusive() {
-                    self.notice(
-                        "Exclusive mode requires volume 120 and no IEM limit.",
-                    );
+                    self.notice("Exclusive mode requires volume 120 and no IEM limit.");
                 } else {
                     self.allow_session = false;
                     self.opts.exclusive = !self.opts.exclusive;
@@ -606,11 +731,7 @@ impl App {
             .map(|(_, v)| v.clone())
             .unwrap_or(Value::Null);
         let (t_info, t_path, t_label, t_bits, dur, t_title, t_artist, t_album, cover_path) = {
-            let t = self
-                .lib
-                .songs
-                .get(target_id)
-                .unwrap_or_else(|| self.song());
+            let t = self.lib.songs.get(target_id).unwrap_or_else(|| self.song());
             (
                 t.info.clone(),
                 t.path.clone(),
@@ -646,8 +767,8 @@ impl App {
         let artist = format_artists(&artist_raw);
         let album = pick_str("album").unwrap_or(t_album);
         let hires = t_info["hires"] == true || t_bits == 1;
-        let file_size = pick_u64("file_size")
-            .or_else(|| std::fs::metadata(&t_path).ok().map(|m| m.len()));
+        let file_size =
+            pick_u64("file_size").or_else(|| std::fs::metadata(&t_path).ok().map(|m| m.len()));
         let bitrate_kbps = pick_u64("bitrate").filter(|&b| b > 0).or_else(|| {
             let sz = file_size?;
             (dur > 0.5).then(|| ((sz as f64 * 8.0) / (dur * 1000.0)).round() as u64)
@@ -1025,12 +1146,16 @@ impl App {
         } else {
             // Smooth frame-interpolated lyric clock: eliminates audio-buffer & network jitter
             // so .elrc word-by-word gold sweep glides at locked 60/120 FPS on mobile!
-            let raw_pos = remote.as_ref().map(|(_, _, _, p)| *p).unwrap_or(self.position);
+            let raw_pos = remote
+                .as_ref()
+                .map(|(_, _, _, p)| *p)
+                .unwrap_or(self.position);
             let playing_now = self.effective_playing();
             let dt = c.p.ctx().input(|i| i.stable_dt.clamp(0.001, 0.05)) as f64;
             let smooth_pos = if playing_now && std::env::var_os("WM_PREVIEW").is_none() {
                 let elapsed_ui = (self.time - self.shell.lyric_smooth_at).clamp(0.0, 0.1);
-                let pred = self.shell.lyric_smooth_pos + if elapsed_ui > 0.0 { elapsed_ui } else { dt };
+                let pred =
+                    self.shell.lyric_smooth_pos + if elapsed_ui > 0.0 { elapsed_ui } else { dt };
                 let err = raw_pos - pred;
                 let next = if err.abs() > 0.30 || self.shell.lyric_smooth_at <= 0.0 {
                     raw_pos
@@ -1201,18 +1326,9 @@ impl App {
                     }
                     continue;
                 }
-                let line_feel = c.feel(
-                    Id::new(("lyric-line", i)),
-                    15.,
-                    y,
-                    330.,
-                    height + 10.,
-                    GOLD,
-                );
-                let snapped_pos = pos2(
-                    (pos.x * ppp).round() / ppp,
-                    (pos.y * ppp).round() / ppp,
-                );
+                let line_feel =
+                    c.feel(Id::new(("lyric-line", i)), 15., y, 330., height + 10., GOLD);
+                let snapped_pos = pos2((pos.x * ppp).round() / ppp, (pos.y * ppp).round() / ppp);
                 if !current {
                     let base_a = (79. + 92. * line_feel.glow) * fade;
                     // Mobile fast-path: skip hover blur on touch devices; desktop uses cached Smart-Object blur.
@@ -1280,12 +1396,7 @@ impl App {
                         area.galley_with_override_text_color(
                             pos,
                             g,
-                            Color32::from_rgba_unmultiplied(
-                                255,
-                                215,
-                                134,
-                                safe_alpha_u8(eff_fade),
-                            ),
+                            Color32::from_rgba_unmultiplied(255, 215, 134, safe_alpha_u8(eff_fade)),
                         );
                     } else {
                         // Word-synced .elrc (2 GPU draw calls total — locked 60 FPS on mobile):
@@ -1314,7 +1425,11 @@ impl App {
                             (last_r, lc.rows[last_r].x_max + blur_span * 0.85)
                         } else {
                             let c_int = count.floor() as usize;
-                            let c_frac = if count.is_finite() { count.fract() as f32 } else { 0.0 };
+                            let c_frac = if count.is_finite() {
+                                count.fract() as f32
+                            } else {
+                                0.0
+                            };
                             let mut found = (0usize, lc.rows[0].x_min);
                             for (ri, rspan) in lc.rows.iter().enumerate() {
                                 if c_int < rspan.char_end || ri + 1 == lc.rows.len() {
@@ -1334,10 +1449,8 @@ impl App {
 
                         // Pass 1: Smart-Object Photoshop Gaussian blur duplicate behind sung glyphs
                         if let Some(ref entry) = blur_entry {
-                            let full_rect = Rect::from_min_size(
-                                snapped_pos + entry.offset_min,
-                                entry.size_pts,
-                            );
+                            let full_rect =
+                                Rect::from_min_size(snapped_pos + entry.offset_min, entry.size_pts);
                             if fully_sung {
                                 let glow_col = add_glow(
                                     Color32::from_rgb(255, 218, 138),
@@ -1361,14 +1474,12 @@ impl App {
                                     let band_y0 = if ri == 0 {
                                         full_rect.top()
                                     } else {
-                                        snapped_pos.y
-                                            + (lc.rows[ri - 1].y_max + rspan.y_min) * 0.5
+                                        snapped_pos.y + (lc.rows[ri - 1].y_max + rspan.y_min) * 0.5
                                     };
                                     let band_y1 = if ri + 1 == n_rows {
                                         full_rect.bottom()
                                     } else {
-                                        snapped_pos.y
-                                            + (rspan.y_max + lc.rows[ri + 1].y_min) * 0.5
+                                        snapped_pos.y + (rspan.y_max + lc.rows[ri + 1].y_min) * 0.5
                                     };
                                     let v0 = ((band_y0 - full_rect.top()) / full_rect.height())
                                         .clamp(0.0, 1.0);
@@ -1422,10 +1533,7 @@ impl App {
                                             let px = full_rect.left() + full_rect.width() * u;
                                             let lx = px - snapped_pos.x;
                                             let col = elrc_blur_underlay_color(
-                                                lx,
-                                                sweep_x,
-                                                blur_span,
-                                                eff_fade,
+                                                lx, sweep_x, blur_span, eff_fade,
                                             );
                                             blur_mesh.vertices.push(epaint::Vertex {
                                                 pos: pos2(px, band_y0),
@@ -1534,7 +1642,12 @@ pub(super) fn lyric_line_is_current(lines: &[Line], i: usize, index: usize, at: 
 
 /// Computes the additive Photoshop Smart-Object blur underlay tint along an `.elrc` row sweep,
 /// smoothly fading from soft gold (`0.38`) behind sung glyphs to `0` past the sweeping word.
-pub(super) fn elrc_blur_underlay_color(vx: f32, sweep_x: f32, blur_span: f32, fade: f32) -> Color32 {
+pub(super) fn elrc_blur_underlay_color(
+    vx: f32,
+    sweep_x: f32,
+    blur_span: f32,
+    fade: f32,
+) -> Color32 {
     let span = blur_span.max(1.0);
     let fade = fade.clamp(0.0, 1.0);
     let u = ((vx - (sweep_x - span * 0.62)) / span).clamp(0.0, 1.0);
@@ -1543,7 +1656,11 @@ pub(super) fn elrc_blur_underlay_color(vx: f32, sweep_x: f32, blur_span: f32, fa
         return Color32::TRANSPARENT;
     }
     let crest = (std::f32::consts::PI * u).sin().powi(2) * 0.25;
-    let col = mix(Color32::from_rgb(255, 216, 136), Color32::from_rgb(255, 240, 198), crest);
+    let col = mix(
+        Color32::from_rgb(255, 216, 136),
+        Color32::from_rgb(255, 240, 198),
+        crest,
+    );
     add_glow(col, (0.38 * keep).min(0.42))
 }
 
@@ -1587,7 +1704,9 @@ impl eframe::App for App {
             || self.shell.tail.is_some()
             || self.shell.tape_scrub_dir != 0;
         let intro = self.shell.intro.is_some_and(|i| i.reveal_elapsed.is_none());
-        self.shell.ambience.update(ctx, self.time, visible, busy, intro, &self.opts);
+        self.shell
+            .ambience
+            .update(ctx, self.time, visible, busy, intro, &self.opts);
         // PC-only close interception: prompt "Quit Walkman?" on OS X / Alt+F4 instead of abrupt exit.
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         if std::env::var_os("WM_PREVIEW").is_none()
@@ -1752,7 +1871,9 @@ impl eframe::App for App {
                 tc.p.rect_filled(
                     pill_rect.expand(2.5 * tc.s).translate(vec2(0., 3. * tc.s)),
                     (rad + 2.5) * tc.s,
-                    Color32::from_black_alpha(safe_alpha_u8((118.0 / 255.0) * safe_color_factor(alpha))),
+                    Color32::from_black_alpha(safe_alpha_u8(
+                        (118.0 / 255.0) * safe_color_factor(alpha),
+                    )),
                 );
                 tc.fill(
                     px,
@@ -1767,7 +1888,12 @@ impl eframe::App for App {
                     rad * tc.s,
                     Stroke::new(
                         1.0 * tc.s,
-                        Color32::from_rgba_unmultiplied(245, 206, 121, safe_alpha_u8((148.0 / 255.0) * safe_color_factor(alpha))),
+                        Color32::from_rgba_unmultiplied(
+                            245,
+                            206,
+                            121,
+                            safe_alpha_u8((148.0 / 255.0) * safe_color_factor(alpha)),
+                        ),
                     ),
                     StrokeKind::Inside,
                 );
@@ -1845,10 +1971,10 @@ impl eframe::App for App {
                             self.capturing = true;
                             return true;
                         }
-                        let path = format!(
-                            "test-results/native-{}.png",
-                            std::env::var("WM_PREVIEW").unwrap()
-                        );
+                        let preview_name = std::env::var_os("WM_PREVIEW")
+                            .map(|value| value.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        let path = format!("test-results/native-{preview_name}.png");
                         let _ = image::save_buffer(
                             path,
                             &pixels,

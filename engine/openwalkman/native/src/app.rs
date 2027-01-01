@@ -14,23 +14,51 @@ pub(crate) mod aaudio_teardown {
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
     #[allow(dead_code)]
     pub(crate) enum State {
-        Uninitialized, Unknown, Open, Starting, Started, Pausing, Paused,
-        Flushing, Flushed, Stopping, Stopped, Closing, Closed, Disconnected,
+        Uninitialized,
+        Unknown,
+        Open,
+        Starting,
+        Started,
+        Pausing,
+        Paused,
+        Flushing,
+        Flushed,
+        Stopping,
+        Stopped,
+        Closing,
+        Closed,
+        Disconnected,
     }
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
     #[allow(dead_code)]
-    pub(crate) enum Action { RequestStop, Wait, Close }
+    pub(crate) enum Action {
+        RequestStop,
+        Wait,
+        Close,
+    }
 
     #[allow(dead_code)]
     pub(crate) fn next_action(state: State, stop_requested: bool, timed_out: bool) -> Action {
-        if timed_out { return Action::Close; }
+        if timed_out {
+            return Action::Close;
+        }
         match state {
             State::Starting | State::Started if !stop_requested => Action::RequestStop,
-            State::Starting | State::Started | State::Pausing | State::Flushing
-            | State::Stopping | State::Unknown => Action::Wait,
-            State::Uninitialized | State::Open | State::Paused | State::Flushed
-            | State::Stopped | State::Closing | State::Closed | State::Disconnected => Action::Close,
+            State::Starting
+            | State::Started
+            | State::Pausing
+            | State::Flushing
+            | State::Stopping
+            | State::Unknown => Action::Wait,
+            State::Uninitialized
+            | State::Open
+            | State::Paused
+            | State::Flushed
+            | State::Stopped
+            | State::Closing
+            | State::Closed
+            | State::Disconnected => Action::Close,
         }
     }
 
@@ -40,7 +68,10 @@ pub(crate) mod aaudio_teardown {
 
         #[test]
         fn started_stopping_stopped_requests_stop_once_then_closes() {
-            assert_eq!(next_action(State::Started, false, false), Action::RequestStop);
+            assert_eq!(
+                next_action(State::Started, false, false),
+                Action::RequestStop
+            );
             assert_eq!(next_action(State::Stopping, true, false), Action::Wait);
             assert_eq!(next_action(State::Stopped, true, false), Action::Close);
             assert_eq!(next_action(State::Stopping, true, false), Action::Wait);
@@ -123,7 +154,7 @@ use Page::*;
 struct AndroidAudioHost {
     player: std::sync::Arc<std::sync::Mutex<Option<Player>>>,
     bg_deck: std::sync::Arc<std::sync::Mutex<BackgroundDeck>>,
-    media_wake: std::sync::Arc<(std::sync::Mutex<u64>, std::sync::Condvar)>,
+    media_wake: std::sync::Arc<crate::media_wake::MediaWake>,
     ui_ctx: std::sync::Arc<std::sync::Mutex<Option<Context>>>,
     connect: std::sync::Mutex<Option<std::sync::Arc<crate::connect::ConnectHost>>>,
     tape_active: std::sync::atomic::AtomicBool,
@@ -131,17 +162,13 @@ struct AndroidAudioHost {
     // UI writes are latest-wins; the media supervisor consumes them off the UI thread.
     pending_player_state: std::sync::atomic::AtomicU8,
     retired_players: std::sync::Mutex<Vec<Player>>,
-    supervisor_started: std::sync::Once,
 }
 
 #[cfg(target_os = "android")]
 fn android_audio_host() -> &'static AndroidAudioHost {
     static HOST: std::sync::OnceLock<AndroidAudioHost> = std::sync::OnceLock::new();
     HOST.get_or_init(|| {
-        let wake = std::sync::Arc::new((
-            std::sync::Mutex::new(0u64),
-            std::sync::Condvar::new(),
-        ));
+        let wake = std::sync::Arc::new(crate::media_wake::MediaWake::default());
         crate::android_bt::register_media_wake(wake.clone());
         AndroidAudioHost {
             player: std::sync::Arc::new(std::sync::Mutex::new(None)),
@@ -152,7 +179,6 @@ fn android_audio_host() -> &'static AndroidAudioHost {
             tape_active: std::sync::atomic::AtomicBool::new(false),
             pending_player_state: std::sync::atomic::AtomicU8::new(0),
             retired_players: std::sync::Mutex::new(Vec::new()),
-            supervisor_started: std::sync::Once::new(),
         }
     })
 }
@@ -160,14 +186,11 @@ fn android_audio_host() -> &'static AndroidAudioHost {
 #[cfg(target_os = "android")]
 fn retire_android_player(player: Player) {
     let host = android_audio_host();
-    let _ = &host.retired_players;
-    if let Ok(mut retired) = host.retired_players.lock() {
-        retired.push(player);
-    }
-    if let Ok(mut seq) = host.media_wake.0.lock() {
-        *seq = seq.wrapping_add(1);
-        host.media_wake.1.notify_one();
-    }
+    host.retired_players
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .push(player);
+    host.media_wake.notify_one();
 }
 
 #[cfg(target_os = "android")]
@@ -177,10 +200,7 @@ fn request_android_player_state(playing: bool) {
         if playing { 1 } else { 2 },
         std::sync::atomic::Ordering::Release,
     );
-    if let Ok(mut seq) = host.media_wake.0.lock() {
-        *seq = seq.wrapping_add(1);
-        host.media_wake.1.notify_one();
-    }
+    host.media_wake.notify_one();
 }
 
 #[cfg(target_os = "android")]
@@ -234,12 +254,8 @@ pub struct App {
 /// Zero-panic SFNT / TrueType Collection (TTC/OTC) header check so probing OS fonts
 /// can never panic inside `epaint`/`ab_glyph` on exotic Android OEM ROMs.
 fn valid_sfnt_face(bytes: &[u8], index: u32) -> bool {
-    let valid_tag = |tag: &[u8]| {
-        matches!(
-            tag,
-            [0x00, 0x01, 0x00, 0x00] | b"OTTO" | b"true" | b"typ1"
-        )
-    };
+    let valid_tag =
+        |tag: &[u8]| matches!(tag, [0x00, 0x01, 0x00, 0x00] | b"OTTO" | b"true" | b"typ1");
     if bytes.len() < 12 {
         return false;
     }
@@ -288,8 +304,16 @@ fn build_fonts(include_system_fallbacks: bool) -> FontDefinitions {
                 ("Thai", "/system/fonts/NotoSansThai-Regular.ttf", 0),
                 ("Deva", "/system/fonts/NotoSansDevanagari-Regular.ttf", 0),
                 ("Hebrew", "/system/fonts/NotoSansHebrew-Regular.ttf", 0),
-                ("Sym1", "/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf", 0),
-                ("Sym2", "/system/fonts/NotoSansSymbols-Regular-Subsetted2.ttf", 0),
+                (
+                    "Sym1",
+                    "/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf",
+                    0,
+                ),
+                (
+                    "Sym2",
+                    "/system/fonts/NotoSansSymbols-Regular-Subsetted2.ttf",
+                    0,
+                ),
             ]
         } else if cfg!(windows) {
             &[
@@ -301,20 +325,42 @@ fn build_fonts(include_system_fallbacks: bool) -> FontDefinitions {
             ]
         } else if cfg!(any(target_os = "macos", target_os = "ios")) {
             &[
-                ("CJK-JP", "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc", 0),
+                (
+                    "CJK-JP",
+                    "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc",
+                    0,
+                ),
                 ("CJK-JP-2", "/System/Library/Fonts/Hiragino Sans GB.ttc", 0),
             ]
         } else {
             &[
-                ("CJK-JP", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 0),
-                ("CJK-JP-2", "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", 0),
-                ("CJK-JP-3", "/usr/share/fonts/opentype/noto/NotoSansJP-Regular.otf", 0),
-                ("Sym", "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf", 0),
+                (
+                    "CJK-JP",
+                    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+                    0,
+                ),
+                (
+                    "CJK-JP-2",
+                    "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+                    0,
+                ),
+                (
+                    "CJK-JP-3",
+                    "/usr/share/fonts/opentype/noto/NotoSansJP-Regular.otf",
+                    0,
+                ),
+                (
+                    "Sym",
+                    "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf",
+                    0,
+                ),
             ]
         };
 
         let mut loaded_cjk_ttc = false;
-        let Some(prop) = fonts.families.get_mut(&FontFamily::Proportional) else { return fonts; };
+        let Some(prop) = fonts.families.get_mut(&FontFamily::Proportional) else {
+            return fonts;
+        };
         for &(key, path, idx) in candidates {
             if loaded_cjk_ttc && key.starts_with("CJK-") {
                 continue;
@@ -336,10 +382,22 @@ fn build_fonts(include_system_fallbacks: bool) -> FontDefinitions {
     // Embed Sony SST weights statically so Android/iOS/desktop never miss primary typography;
     // every weight inherits the full Proportional + CJK/Nihongo/Unicode fallback chain.
     for (name, bytes) in [
-        ("SST", include_bytes!("../assets/fonts/SSTRg.TTF").as_slice()),
-        ("SST Light", include_bytes!("../assets/fonts/SSTLight.TTF").as_slice()),
-        ("SST Medium", include_bytes!("../assets/fonts/SSTMedium.TTF").as_slice()),
-        ("SST Bold", include_bytes!("../assets/fonts/SSTBold.TTF").as_slice()),
+        (
+            "SST",
+            include_bytes!("../assets/fonts/SSTRg.TTF").as_slice(),
+        ),
+        (
+            "SST Light",
+            include_bytes!("../assets/fonts/SSTLight.TTF").as_slice(),
+        ),
+        (
+            "SST Medium",
+            include_bytes!("../assets/fonts/SSTMedium.TTF").as_slice(),
+        ),
+        (
+            "SST Bold",
+            include_bytes!("../assets/fonts/SSTBold.TTF").as_slice(),
+        ),
     ] {
         let mut family = fonts.families[&FontFamily::Proportional].clone();
         fonts
@@ -369,18 +427,10 @@ fn parse_last_played(settings: &Value, songs: &[Song]) -> Option<(usize, f64, bo
     let saved_id = lp.get("id").and_then(|v| v.as_u64()).map(|v| v as usize);
     let idx = if !path_str.is_empty() {
         let target = std::path::Path::new(path_str);
-        songs
-            .iter()
-            .position(|s| s.path == target)
-            .or_else(|| {
-                let fname = target.file_name()?;
-                saved_id.filter(|&i| {
-                    songs
-                        .get(i)
-                        .and_then(|s| s.path.file_name())
-                        == Some(fname)
-                })
-            })?
+        songs.iter().position(|s| s.path == target).or_else(|| {
+            let fname = target.file_name()?;
+            saved_id.filter(|&i| songs.get(i).and_then(|s| s.path.file_name()) == Some(fname))
+        })?
     } else {
         saved_id.filter(|&i| i < songs.len())?
     };
@@ -395,7 +445,10 @@ fn parse_last_played(settings: &Value, songs: &[Song]) -> Option<(usize, f64, bo
     } else {
         raw_pos
     };
-    let shuffled = lp.get("shuffled").and_then(|v| v.as_bool()).unwrap_or(false);
+    let shuffled = lp
+        .get("shuffled")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
     let repeat = lp
         .get("repeat")
         .and_then(|v| v.as_u64())
@@ -440,31 +493,42 @@ fn encode_last_played(
 }
 
 static MEDIA_SUPERVISOR_HANDLE: std::sync::Mutex<
-    Option<(std::sync::Arc<std::sync::atomic::AtomicBool>, std::thread::JoinHandle<()>)>,
+    Option<(
+        std::sync::Arc<std::sync::atomic::AtomicBool>,
+        std::thread::JoinHandle<()>,
+    )>,
 > = std::sync::Mutex::new(None);
 
-fn stop_media_supervisor(wake: &std::sync::Arc<(std::sync::Mutex<u64>, std::sync::Condvar)>) {
-    let entry = match MEDIA_SUPERVISOR_HANDLE.lock() {
-        Ok(mut g) => g.take(),
-        Err(e) => e.into_inner().take(),
-    };
-    if let Some((stop, _)) = entry.as_ref() {
+fn stop_media_supervisor(wake: &std::sync::Arc<crate::media_wake::MediaWake>) {
+    let previous = MEDIA_SUPERVISOR_HANDLE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .take();
+    if let Some((stop, handle)) = previous {
         stop.store(true, std::sync::atomic::Ordering::Release);
-    }
-    if let Ok(mut seq) = wake.0.lock() {
-        *seq = seq.wrapping_add(1);
-        wake.1.notify_all();
-    } else {
-        wake.1.notify_all();
-    }
-    if let Some((_, h)) = entry {
-        let _ = h.join();
+        wake.notify_all();
+        #[cfg(target_os = "android")]
+        if let Err(error) = std::thread::Builder::new()
+            .name("wm-media-supervisor-join".into())
+            .spawn(move || {
+                if handle.join().is_err() {
+                    eprintln!("Media supervisor panicked during shutdown");
+                }
+            })
+        {
+            eprintln!("Unable to start media supervisor joiner: {error}");
+        }
+        #[cfg(not(target_os = "android"))]
+        if handle.join().is_err() {
+            eprintln!("Media supervisor panicked during shutdown");
+        }
     }
 }
 
 impl Drop for App {
     fn drop(&mut self) {
-        stop_media_supervisor(&self.shell.media_wake);
+        #[cfg(target_os = "android")]
+        clear_android_ui_ctx();
         // The crossfade tail owns a Player too; retire it rather than letting
         // App destruction join the decoder on Android's UI thread.
         #[cfg(target_os = "android")]
@@ -473,6 +537,7 @@ impl Drop for App {
         }
         #[cfg(not(target_os = "android"))]
         let _ = self.shell.tail.take();
+        stop_media_supervisor(&self.shell.media_wake);
     }
 }
 
@@ -504,11 +569,11 @@ impl App {
             equalize: lib.settings["eq"] == true,
             ..Default::default()
         };
-        if let Some(v) = lib.settings["bands"].as_array() {
-            for (n, level) in opts.bands.iter_mut().zip(v) {
-                *n = level.as_f64().unwrap_or_default() as f32;
-            }
+        match sound_bands(lib.settings.get("bands"), "bands") {
+            Ok(bands) => opts.bands = bands,
+            Err(error) => eprintln!("Ignoring invalid saved EQ bands: {error}"),
         }
+        opts.graphic_bands = opts.bands;
         let seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
@@ -546,16 +611,20 @@ impl App {
         // off the UI thread and only publish the newest generation's result.
         let (lyrics_tx, lyrics_jobs) = std::sync::mpsc::channel::<(u64, Song)>();
         let (lyrics_done_tx, lyrics_rx) = std::sync::mpsc::channel::<(u64, Vec<Line>)>();
-        let _ = std::thread::Builder::new().name("wm-lyrics-loader".into()).spawn(move || {
-            while let Ok((mut generation, mut song)) = lyrics_jobs.recv() {
-                while let Ok((next_generation, next_song)) = lyrics_jobs.try_recv() {
-                    generation = next_generation;
-                    song = next_song;
+        let _ = std::thread::Builder::new()
+            .name("wm-lyrics-loader".into())
+            .spawn(move || {
+                while let Ok((mut generation, mut song)) = lyrics_jobs.recv() {
+                    while let Ok((next_generation, next_song)) = lyrics_jobs.try_recv() {
+                        generation = next_generation;
+                        song = next_song;
+                    }
+                    let lines = song.lyrics();
+                    if lyrics_done_tx.send((generation, lines)).is_err() {
+                        break;
+                    }
                 }
-                let lines = song.lyrics();
-                if lyrics_done_tx.send((generation, lines)).is_err() { break; }
-            }
-        });
+            });
         let lines = Vec::new();
         let mut shell = Shell::new(ctx, &lib, &mut opts);
         shell.font_rx = font_rx;
@@ -630,7 +699,9 @@ impl App {
                     app.opts.strict = false;
                     app.opts.fx.eq_on = true;
                     app.shell.eq_preset = crate::dsp::EqPreset::Bright;
-                    app.opts.bands = crate::dsp::EqPreset::Bright.factory_bands().unwrap_or_default();
+                    app.opts.bands = crate::dsp::EqPreset::Bright
+                        .factory_bands()
+                        .unwrap_or_default();
                     app.shell.eq_selected_band = 6;
                 }
                 "fx" | "fx-bottom" => {
@@ -659,7 +730,9 @@ impl App {
                         name: "Late Night Warmth".into(),
                         eq_on: true,
                         eq_preset: crate::dsp::EqPreset::Relaxed.index(),
-                        bands: crate::dsp::EqPreset::Relaxed.factory_bands().unwrap_or_default(),
+                        bands: crate::dsp::EqPreset::Relaxed
+                            .factory_bands()
+                            .unwrap_or_default(),
                         dsee_ultimate: true,
                         dc_phase_on: true,
                         dc_phase_type: crate::dsp::DcPhaseType::ALow.index(),
@@ -671,7 +744,9 @@ impl App {
                         name: "IEM Studio Reference".into(),
                         eq_on: true,
                         eq_preset: crate::dsp::EqPreset::Vocal.index(),
-                        bands: crate::dsp::EqPreset::Vocal.factory_bands().unwrap_or_default(),
+                        bands: crate::dsp::EqPreset::Vocal
+                            .factory_bands()
+                            .unwrap_or_default(),
                         dsee_ultimate: true,
                         dc_phase_on: true,
                         dc_phase_type: crate::dsp::DcPhaseType::BStandard.index(),
@@ -761,8 +836,7 @@ impl App {
                     app.shell.nc_opt_modal = true;
                     app.shell.nc_opt_running = true;
                     app.shell.nc_opt_done = false;
-                    app.shell.nc_opt_phase =
-                        Some(crate::xm::OptimizerStatus::InProgressBarometric);
+                    app.shell.nc_opt_phase = Some(crate::xm::OptimizerStatus::InProgressBarometric);
                     app.shell.modal_t = 1.0;
                 }
                 "details" => {
@@ -870,7 +944,8 @@ impl App {
                 "sound" => Sound,
                 "queue" => Queue,
                 "tape" | "tape-open" | "wide-tape" => Tape,
-                "home" | "wide-home" | "tablet" | "update-modal" | "update-pulse" | "quit-modal" | "quit-outro" => Home,
+                "home" | "wide-home" | "tablet" | "update-modal" | "update-pulse"
+                | "quit-modal" | "quit-outro" => Home,
                 "welcome" | "wide-welcome" | "wide-startup" => Welcome,
                 "wide-library" | "library" | "song-menu" | "sort-modal" => Library,
                 "wide-lyrics" => Lyrics,
@@ -993,10 +1068,7 @@ impl App {
                     app.from_page = Home;
                     app.shell.connect.fetch_peer_library(peer);
                 }
-                let host = android_audio_host();
-                host.supervisor_started.call_once(|| {
-                    app.spawn_media_supervisor(ctx.clone());
-                });
+                app.spawn_media_supervisor(ctx.clone());
                 crate::android_bt::set_native_ready(true);
             }
             #[cfg(not(target_os = "android"))]
@@ -1104,10 +1176,17 @@ impl App {
             })
             .collect();
         self.lib.settings["sound_adjustment"] = json!({
+            "schema_version": SOUND_PRESET_VERSION,
             "eq_on": self.opts.fx.eq_on,
             "eq_preset": self.shell.eq_preset.index(),
             "custom1": self.shell.eq_custom1,
             "custom2": self.shell.eq_custom2,
+            "graphic_bands": self.opts.graphic_bands,
+            "parametric_bands": self.opts.parametric_bands.iter().map(|band| band.to_json()).collect::<Vec<_>>(),
+            "preamp_db": self.opts.preamp_db,
+            "replay_gain_mode": self.opts.replay_gain.mode.key(),
+            "replay_gain_preamp_db": self.opts.replay_gain.preamp_db,
+            "replay_gain_prevent_clipping": self.opts.replay_gain.prevent_clipping,
             "dsee_ultimate": self.opts.fx.dsee_ultimate,
             "dc_phase_on": self.opts.fx.dc_phase_on,
             "dc_phase_type": self.opts.fx.dc_phase_type.index(),
@@ -1240,10 +1319,7 @@ impl App {
         let im = self.load_icon_rgba(name);
         let tex = ctx.load_texture(
             name,
-            ColorImage::from_rgba_unmultiplied(
-                [im.width() as usize, im.height() as usize],
-                &im,
-            ),
+            ColorImage::from_rgba_unmultiplied([im.width() as usize, im.height() as usize], &im),
             Default::default(),
         );
         self.icons.insert(name.into(), tex.clone());
@@ -1311,7 +1387,10 @@ impl App {
     }
     fn is_playing(&self) -> bool {
         #[cfg(target_os = "android")]
-        match android_audio_host().pending_player_state.load(std::sync::atomic::Ordering::Acquire) {
+        match android_audio_host()
+            .pending_player_state
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
             1 => return true,
             2 => return false,
             _ => {}
@@ -1324,7 +1403,10 @@ impl App {
     }
     fn has_player(&self) -> bool {
         #[cfg(target_os = "android")]
-        match android_audio_host().pending_player_state.load(std::sync::atomic::Ordering::Acquire) {
+        match android_audio_host()
+            .pending_player_state
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
             1 => return true,
             2 => return false,
             _ => {}
@@ -1362,33 +1444,56 @@ impl App {
         // The supervisor and decoder callbacks only contend with the short publish
         // section below, not with O(queue length) cloning work on WmActivity.
         let idle = self.shell.connect_incoming_stream.is_none() && self.idle_session();
-        let live_stream = self.shell.connect_incoming_stream.as_ref().map(|ls| BgLiveStream {
-            track_id: usize::MAX - 1,
-            title: ls.title.clone(),
-            artist: ls.artist.clone(),
-            album: ls.album.clone(),
-            format: ls.format.clone(),
-            duration: ls.duration_s,
-            cover_bytes: ls.cover_bytes.clone(),
-            cover_hash: ls.cover_hash.clone(),
-            file_name: ls.file_name.clone(),
-            file_size: ls.file_size,
-            from_id: ls.from_id.clone(),
-            from_name: ls.from_name.clone(),
-        });
-        let order: Vec<usize> = self.q["order"].as_array().into_iter().flatten()
-            .filter_map(|v| v.as_u64().map(|x| x as usize)).collect();
-        let original: Vec<usize> = self.q["items"].as_array().into_iter().flatten()
-            .filter_map(|v| v.as_u64().map(|x| x as usize)).collect();
+        let live_stream = self
+            .shell
+            .connect_incoming_stream
+            .as_ref()
+            .map(|ls| BgLiveStream {
+                track_id: usize::MAX - 1,
+                title: ls.title.clone(),
+                artist: ls.artist.clone(),
+                album: ls.album.clone(),
+                format: ls.format.clone(),
+                duration: ls.duration_s,
+                cover_bytes: ls.cover_bytes.clone(),
+                cover_hash: ls.cover_hash.clone(),
+                file_name: ls.file_name.clone(),
+                file_size: ls.file_size,
+                from_id: ls.from_id.clone(),
+                from_name: ls.from_name.clone(),
+            });
+        let order: Vec<usize> = self.q["order"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_u64().map(|x| x as usize))
+            .collect();
+        let original: Vec<usize> = self.q["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_u64().map(|x| x as usize))
+            .collect();
         let index = self.q["index"].as_u64().unwrap_or(0) as usize;
         let (repeat, shuffled) = if let Some(ref sq) = self.shell.connect_shared_queue {
             (sq.repeat, sq.shuffled)
         } else {
-            (self.q["repeat"].as_u64().unwrap_or(0) as u8, self.q["shuffled"] == true)
+            (
+                self.q["repeat"].as_u64().unwrap_or(0) as u8,
+                self.q["shuffled"] == true,
+            )
         };
         let mut opts = self.opts.clone();
+        opts.replay_gain.tags = self
+            .lib
+            .songs
+            .get(self.id)
+            .map(|song| crate::dsp::ReplayGainTags::from_metadata(&song.info))
+            .unwrap_or_default();
         opts.iem_limited = self.shell.ceiling < 120;
-        let Ok(mut deck) = self.shell.bg_deck.lock() else { return };
+        let Ok(mut deck) = self.shell.bg_deck.lock() else {
+            return;
+        };
         if idle {
             deck.order.clear();
             deck.original.clear();
@@ -1402,20 +1507,26 @@ impl App {
         }
         if deck.original != original || deck.tracks.is_empty() {
             let mut tracks = HashMap::new();
-                for &tid in order.iter().chain(original.iter()) {
-                if tracks.contains_key(&tid) { continue; }
+            for &tid in order.iter().chain(original.iter()) {
+                if tracks.contains_key(&tid) {
+                    continue;
+                }
                 if let Some(song) = self.lib.songs.get(tid) {
-                    tracks.insert(tid, BgTrackInfo {
-                        id: tid,
-                        path: song.path.clone(),
-                        bits: song.bits(),
-                        title: song.text("title").to_owned(),
-                        artist: song.text("artist").to_owned(),
-                        album: song.text("album").to_owned(),
-                        format: song.label().to_owned(),
-                        duration: song.duration(),
-                        cover_path: song.cover.clone(),
-                    });
+                    tracks.insert(
+                        tid,
+                        BgTrackInfo {
+                            id: tid,
+                            path: song.path.clone(),
+                            bits: song.bits(),
+                            title: song.text("title").to_owned(),
+                            artist: song.text("artist").to_owned(),
+                            album: song.text("album").to_owned(),
+                            format: song.label().to_owned(),
+                            duration: song.duration(),
+                            cover_path: song.cover.clone(),
+                            replay_gain_tags: crate::dsp::ReplayGainTags::from_metadata(&song.info),
+                        },
+                    );
                 }
             }
             deck.tracks = tracks;
@@ -1464,9 +1575,10 @@ impl App {
         {
             // A missing cover on a new song clears the cache. A position-only update
             // leaves it alone and never copies a bitmap across JNI.
-            let disk_art = (new_cover && art_override.is_none() && !info.cover_path.as_os_str().is_empty())
-                .then(|| std::fs::read(&info.cover_path).ok())
-                .flatten();
+            let disk_art =
+                (new_cover && art_override.is_none() && !info.cover_path.as_os_str().is_empty())
+                    .then(|| std::fs::read(&info.cover_path).ok())
+                    .flatten();
             let final_art = if new_cover {
                 art_override.or(disk_art.as_deref())
             } else {
@@ -1490,7 +1602,15 @@ impl App {
             );
         }
         #[cfg(not(any(windows, target_os = "android")))]
-        let _ = (info, playing, pos_s, shuffled, repeat, is_remote, connect_keep_alive);
+        let _ = (
+            info,
+            playing,
+            pos_s,
+            shuffled,
+            repeat,
+            is_remote,
+            connect_keep_alive,
+        );
     }
 
     fn build_player_from_deck(
@@ -1506,7 +1626,12 @@ impl App {
         play_opts.auto_advance = Some(std::sync::Arc::new(move || {
             let mut d = deck_adv.lock().ok()?;
             let next = d.preload_next_for_gen(my_gen)?;
-            Some(crate::playback::NextTrack::file(next.id, next.path, next.bits))
+            Some(crate::playback::NextTrack::file_with_replay_gain(
+                next.id,
+                next.path,
+                next.bits,
+                next.replay_gain_tags,
+            ))
         }));
         // The supervisor is the sole OS publisher. Decoder callbacks only commit
         // their generation's state and wake it, never do artwork I/O or call JNI.
@@ -1518,16 +1643,15 @@ impl App {
             #[cfg(target_os = "android")]
             {
                 let wake = &android_audio_host().media_wake;
-                if let Ok(mut seq) = wake.0.lock() {
-                    *seq = seq.wrapping_add(1);
-                    wake.1.notify_one();
-                }
+                wake.notify_one();
             }
         };
         let deck_live = deck.clone();
         let live_notify = notify.clone();
         play_opts.on_track_live = Some(std::sync::Arc::new(move |new_id| {
-            let committed = deck_live.lock().ok()
+            let committed = deck_live
+                .lock()
+                .ok()
                 .and_then(|mut d| d.commit_track_live_for_gen(my_gen, new_id));
             if committed.is_some() {
                 live_notify();
@@ -1551,13 +1675,59 @@ impl App {
 // burst in order, then touch the output device only once for its final target.
 mod media_transport {
     use super::BackgroundDeck;
+    use std::collections::VecDeque;
 
     #[derive(Clone, Copy, Debug)]
     #[allow(dead_code)]
     pub(super) enum BgCmd {
-        Play, Pause, Toggle, Next, Prev, SeekMs(i64),
-        StartCurrent, StopCurrent,
-        ToggleShuffle, SetShuffle(bool), CycleRepeat, SetRepeat(u8),
+        Play,
+        Pause,
+        Stop,
+        Toggle,
+        Next,
+        Prev,
+        SeekMs(i64),
+        StartCurrent,
+        StopCurrent,
+        ToggleShuffle,
+        SetShuffle(bool),
+        CycleRepeat,
+        SetRepeat(u8),
+    }
+
+    #[derive(Default)]
+    pub(super) struct CommandMailbox {
+        next_sequence: u64,
+        pending: VecDeque<(u64, BgCmd)>,
+    }
+
+    impl CommandMailbox {
+        pub(super) fn push(&mut self, command: BgCmd) {
+            let sequence = self.next_sequence;
+            self.next_sequence = self.next_sequence.wrapping_add(1);
+            self.pending.push_back((sequence, command));
+        }
+
+        pub(super) fn into_commands(self) -> Vec<BgCmd> {
+            let mut expected = self.pending.front().map(|(sequence, _)| *sequence);
+            self.pending
+                .into_iter()
+                .map(|(sequence, command)| {
+                    if let Some(next) = expected {
+                        debug_assert_eq!(sequence, next);
+                        expected = Some(next.wrapping_add(1));
+                    }
+                    command
+                })
+                .collect()
+        }
+    }
+
+    pub(super) fn accepts_sequence(previous: Option<u64>, sequence: u64) -> bool {
+        previous.is_none_or(|previous| {
+            let distance = sequence.wrapping_sub(previous);
+            distance != 0 && distance < (1u64 << 63)
+        })
     }
 
     #[allow(dead_code)]
@@ -1583,11 +1753,21 @@ mod media_transport {
         commands: &[BgCmd],
     ) -> Target {
         use BgCmd::*;
-        let mut target = Target { playing, seconds, reposition: false };
+        let mut target = Target {
+            playing,
+            seconds,
+            reposition: false,
+        };
         for &cmd in commands {
             match cmd {
                 Play => target.playing = true,
                 Pause => target.playing = false,
+                Stop => {
+                    target.playing = false;
+                    target.seconds = 0.0;
+                    target.reposition = true;
+                    d.queue_dirty = true;
+                }
                 Toggle => target.playing = !target.playing,
                 Next | Prev => {
                     let changed = match cmd {
@@ -1636,11 +1816,21 @@ mod media_transport {
             deck.order = vec![0, 1, 2];
             deck.original = deck.order.clone();
             for id in 0..3 {
-                deck.tracks.insert(id, BgTrackInfo {
-                    id, path: format!("{id}.flac").into(), bits: 24,
-                    title: id.to_string(), artist: String::new(), album: String::new(),
-                    format: "FLAC".into(), duration: 120.0, cover_path: Default::default(),
-                });
+                deck.tracks.insert(
+                    id,
+                    BgTrackInfo {
+                        id,
+                        path: format!("{id}.flac").into(),
+                        bits: 24,
+                        title: id.to_string(),
+                        artist: String::new(),
+                        album: String::new(),
+                        format: "FLAC".into(),
+                        duration: 120.0,
+                        cover_path: Default::default(),
+                        replay_gain_tags: Default::default(),
+                    },
+                );
             }
             deck
         }
@@ -1655,7 +1845,35 @@ mod media_transport {
             assert!(resume.playing && !resume.reposition);
             assert_eq!(resume.seconds, 90.0);
             assert_eq!(resolve(&mut d, false, 0.0, &[SeekMs(-1)]).seconds, 0.0);
-            assert_eq!(resolve(&mut d, false, 0.0, &[SeekMs(i64::MAX)]).seconds, 120.0);
+            assert_eq!(
+                resolve(&mut d, false, 0.0, &[SeekMs(i64::MAX)]).seconds,
+                120.0
+            );
+        }
+
+        #[test]
+        fn stop_rewinds_while_pause_preserves_position() {
+            let mut d = deck();
+            let paused = resolve(&mut d, true, 42.0, &[Pause]);
+            assert!(!paused.playing);
+            assert!(!paused.reposition);
+            assert_eq!(paused.seconds, 42.0);
+
+            let stopped = resolve(&mut d, true, 42.0, &[Stop]);
+            assert!(!stopped.playing);
+            assert!(stopped.reposition);
+            assert_eq!(stopped.seconds, 0.0);
+            assert_eq!(d.saved_position, 0.0);
+            assert!(d.queue_dirty);
+        }
+
+        #[test]
+        fn media_command_sequence_rejects_duplicates_and_stale_items() {
+            assert!(super::accepts_sequence(None, 10));
+            assert!(super::accepts_sequence(Some(10), 11));
+            assert!(!super::accepts_sequence(Some(10), 10));
+            assert!(!super::accepts_sequence(Some(11), 10));
+            assert!(super::accepts_sequence(Some(u64::MAX), 0));
         }
 
         #[test]
@@ -1677,11 +1895,17 @@ mod media_transport {
             pending.store(1, Ordering::Release);
             pending.store(2, Ordering::Release);
             pending.store(1, Ordering::Release);
-            assert!(matches!(super::take_player_request(&pending), Some(super::BgCmd::StartCurrent)));
+            assert!(matches!(
+                super::take_player_request(&pending),
+                Some(super::BgCmd::StartCurrent)
+            ));
             assert_eq!(pending.load(Ordering::Acquire), 0);
             assert!(super::take_player_request(&pending).is_none());
             pending.store(2, Ordering::Release);
-            assert!(matches!(super::take_player_request(&pending), Some(super::BgCmd::StopCurrent)));
+            assert!(matches!(
+                super::take_player_request(&pending),
+                Some(super::BgCmd::StopCurrent)
+            ));
         }
 
         #[test]
@@ -1694,7 +1918,12 @@ mod media_transport {
             let stopped = resolve(&mut d, true, 88.0, &[StopCurrent]);
             assert!(!stopped.playing && stopped.reposition);
             assert_eq!(stopped.seconds, 17.25);
-            let latest = resolve(&mut d, false, 88.0, &[StartCurrent, StopCurrent, StartCurrent]);
+            let latest = resolve(
+                &mut d,
+                false,
+                88.0,
+                &[StartCurrent, StopCurrent, StartCurrent],
+            );
             assert!(latest.playing && latest.reposition);
             assert_eq!(latest.seconds, 17.25);
         }
@@ -1703,10 +1932,24 @@ mod media_transport {
         fn rapid_commands_use_the_preceding_target_and_preserve_modes() {
             let mut d = deck();
             let old_gen = d.bump_generation();
-            let t = resolve(&mut d, true, 50.0, &[
-                Pause, Next, Next, Prev, SeekMs(12500), ToggleShuffle, CycleRepeat,
-                Toggle, Toggle, SetRepeat(2), Pause,
-            ]);
+            let t = resolve(
+                &mut d,
+                true,
+                50.0,
+                &[
+                    Pause,
+                    Next,
+                    Next,
+                    Prev,
+                    SeekMs(12500),
+                    ToggleShuffle,
+                    CycleRepeat,
+                    Toggle,
+                    Toggle,
+                    SetRepeat(2),
+                    Pause,
+                ],
+            );
             assert_eq!((d.current_id(), d.shuffled, d.repeat), (Some(1), true, 2));
             assert_eq!(t.seconds, 12.5);
             assert!(!t.playing && t.reposition);
@@ -1715,6 +1958,18 @@ mod media_transport {
             assert_eq!(d.saved_position, 12.5);
             let warm = resolve(&mut d, true, 7.0, &[Pause, Play, Toggle, Toggle]);
             assert!(warm.playing && !warm.reposition);
+        }
+
+        #[test]
+        fn sequenced_mailbox_preserves_skip_and_seek_order() {
+            let mut mailbox = super::CommandMailbox::default();
+            mailbox.push(Next);
+            mailbox.push(SeekMs(12_500));
+            mailbox.push(Prev);
+            assert!(matches!(
+                mailbox.into_commands().as_slice(),
+                [Next, SeekMs(12_500), Prev]
+            ));
         }
     }
 }
@@ -1738,41 +1993,57 @@ impl App {
 
         let supervisor_stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let thread_stop = supervisor_stop.clone();
+        let replacement_wake = wake.clone();
+        let mut supervisor_slot = MEDIA_SUPERVISOR_HANDLE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((previous_stop, previous_handle)) = supervisor_slot.take() {
+            previous_stop.store(true, std::sync::atomic::Ordering::Release);
+            replacement_wake.notify_all();
+            if previous_handle.join().is_err() {
+                eprintln!("Media supervisor panicked during restart");
+            }
+        }
         let spawn_res = std::thread::Builder::new()
             .name("wm-media-supervisor".into())
             .spawn(move || {
                 let mut seen_seq = None;
-                let mut last: Option<(BgTrackInfo, bool, f64, bool, u8, bool, bool, String, Instant)> =
-                    None;
+                let mut last_android_command_sequence = None;
+                let mut last: Option<(
+                    BgTrackInfo,
+                    bool,
+                    f64,
+                    bool,
+                    u8,
+                    bool,
+                    bool,
+                    String,
+                    Instant,
+                )> = None;
                 let mut last_bg_connect_push = Instant::now() - Duration::from_secs(1);
                 loop {
                     if thread_stop.load(std::sync::atomic::Ordering::Acquire) {
                         break;
                     }
-                    let signaled = {
-                        let Ok(guard) = wake.0.lock() else { break };
-                        let (g, _) = wake.1.wait_timeout_while(
-                            guard, Duration::from_millis(250), |seq| Some(*seq) == seen_seq,
-                        ).unwrap_or_else(|e| e.into_inner());
-                        let changed = seen_seq != Some(*g);
-                        seen_seq = Some(*g);
-                        changed
-                    };
+                    let previous = seen_seq.unwrap_or_else(|| wake.generation().wrapping_sub(1));
+                    let generation = wake.wait_for_change(previous, Duration::from_millis(250));
+                    let signaled = seen_seq != Some(generation);
+                    seen_seq = Some(generation);
                     #[cfg(target_os = "android")]
                     let ui_bg = crate::android_bt::ui_is_backgrounded();
                     #[cfg(not(target_os = "android"))]
                     let ui_bg = false;
                     connect.set_ui_backgrounded(ui_bg);
 
-                    let mut batch: Vec<BgCmd> = Vec::new();
+                    let mut mailbox = media_transport::CommandMailbox::default();
                     #[cfg(windows)]
                     if let Some(rx_arc) = &win_rx {
                         if let Ok(rx) = rx_arc.lock() {
                             while let Ok(c) = rx.try_recv() {
-                                batch.push(match c {
+                                mailbox.push(match c {
                                     crate::win_media::MediaCommand::Play => BgCmd::Play,
-                                    crate::win_media::MediaCommand::Pause
-                                    | crate::win_media::MediaCommand::Stop => BgCmd::Pause,
+                                    crate::win_media::MediaCommand::Pause => BgCmd::Pause,
+                                    crate::win_media::MediaCommand::Stop => BgCmd::Stop,
                                     crate::win_media::MediaCommand::Toggle => BgCmd::Toggle,
                                     crate::win_media::MediaCommand::Next => BgCmd::Next,
                                     crate::win_media::MediaCommand::Prev => BgCmd::Prev,
@@ -1782,28 +2053,39 @@ impl App {
                                     crate::win_media::MediaCommand::SetRepeat(m) => {
                                         BgCmd::SetRepeat(m)
                                     }
-                                    crate::win_media::MediaCommand::SeekMs(ms) => {
-                                        BgCmd::SeekMs(ms)
-                                    }
+                                    crate::win_media::MediaCommand::SeekMs(ms) => BgCmd::SeekMs(ms),
                                 });
                             }
                         }
                     }
                     #[cfg(target_os = "android")]
-                    while let Some(raw) = crate::android_bt::poll_media_command() {
+                    while let Some(command) = crate::android_bt::poll_media_command() {
+                        if !media_transport::accepts_sequence(
+                            last_android_command_sequence,
+                            command.sequence,
+                        ) {
+                            eprintln!(
+                                "Ignoring stale Android media command sequence {}",
+                                command.sequence
+                            );
+                            continue;
+                        }
+                        last_android_command_sequence = Some(command.sequence);
+                        let raw = command.command;
                         crate::set_last_command(raw.clone());
                         match raw.as_str() {
-                            "play" => batch.push(BgCmd::Play),
-                            "pause" | "stop" => batch.push(BgCmd::Pause),
-                            "toggle" => batch.push(BgCmd::Toggle),
-                            "next" => batch.push(BgCmd::Next),
-                            "prev" => batch.push(BgCmd::Prev),
-                            "shuffle" => batch.push(BgCmd::ToggleShuffle),
-                            "repeat" => batch.push(BgCmd::CycleRepeat),
+                            "play" => mailbox.push(BgCmd::Play),
+                            "pause" => mailbox.push(BgCmd::Pause),
+                            "stop" => mailbox.push(BgCmd::Stop),
+                            "toggle" => mailbox.push(BgCmd::Toggle),
+                            "next" => mailbox.push(BgCmd::Next),
+                            "prev" => mailbox.push(BgCmd::Prev),
+                            "shuffle" => mailbox.push(BgCmd::ToggleShuffle),
+                            "repeat" => mailbox.push(BgCmd::CycleRepeat),
                             other => {
                                 if let Some(ms_str) = other.strip_prefix("seek:") {
                                     if let Ok(ms) = ms_str.parse::<i64>() {
-                                        batch.push(BgCmd::SeekMs(ms));
+                                        mailbox.push(BgCmd::SeekMs(ms));
                                     }
                                 }
                             }
@@ -1812,49 +2094,56 @@ impl App {
                     #[cfg(target_os = "android")]
                     {
                         let host = android_audio_host();
-                        let retired = host.retired_players.lock()
-                            .map(|mut q| std::mem::take(&mut *q))
-                            .unwrap_or_default();
-                        if !retired.is_empty() {
-                            let _ = std::thread::Builder::new()
-                                .name("wm-player-drop".into())
-                                .spawn(move || {
-                                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                        drop(retired);
-                                    }));
-                                });
-                        }
-                        if host.pending_player_state.load(std::sync::atomic::Ordering::Acquire) != 0 {
+                        let retired = host
+                            .retired_players
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                            .drain(..)
+                            .collect::<Vec<_>>();
+                        drop(retired);
+                        if host
+                            .pending_player_state
+                            .load(std::sync::atomic::Ordering::Acquire)
+                            != 0
+                        {
                             // Consume UI player transitions immediately. The mailbox still
                             // coalesces only requests that arrive before this supervisor
                             // wake; there is no extra 60 ms debounce suppressing distinct taps.
-                            if let Some(request) = media_transport::take_player_request(&host.pending_player_state) {
-                                batch.push(request);
+                            if let Some(request) =
+                                media_transport::take_player_request(&host.pending_player_state)
+                            {
+                                mailbox.push(request);
                             }
                         }
                     }
 
                     // 1) Drain incoming background Connect commands when UI is withdrawn/locked!
                     let mut bg_jump_track: Option<BgTrackInfo> = None;
-                    let mut bg_handoff_to: Option<(crate::connect::DiscoveredPeer, crate::connect::RemotePlaybackState)> = None;
+                    let mut bg_handoff_to: Option<(
+                        crate::connect::DiscoveredPeer,
+                        crate::connect::RemotePlaybackState,
+                    )> = None;
                     let mut bg_stop_local = false;
                     let bg_cmds = connect.drain_bg_remote_cmds();
                     for incoming in bg_cmds {
                         use crate::connect::RemoteCmd;
                         match incoming.cmd {
-                            RemoteCmd::Play => batch.push(BgCmd::Play),
-                            RemoteCmd::Pause => batch.push(BgCmd::Pause),
-                            RemoteCmd::Toggle => batch.push(BgCmd::Toggle),
-                            RemoteCmd::Next => batch.push(BgCmd::Next),
-                            RemoteCmd::Prev => batch.push(BgCmd::Prev),
+                            RemoteCmd::Play => mailbox.push(BgCmd::Play),
+                            RemoteCmd::Pause => mailbox.push(BgCmd::Pause),
+                            RemoteCmd::Toggle => mailbox.push(BgCmd::Toggle),
+                            RemoteCmd::Next => mailbox.push(BgCmd::Next),
+                            RemoteCmd::Prev => mailbox.push(BgCmd::Prev),
                             RemoteCmd::Seek { position_s } => {
-                                batch.push(BgCmd::SeekMs((position_s.max(0.0) * 1000.0).round() as i64));
+                                mailbox.push(BgCmd::SeekMs(
+                                    (position_s.max(0.0) * 1000.0).round() as i64
+                                ));
                             }
-                            RemoteCmd::ToggleShuffle => batch.push(BgCmd::ToggleShuffle),
-                            RemoteCmd::CycleRepeat => batch.push(BgCmd::CycleRepeat),
+                            RemoteCmd::ToggleShuffle => mailbox.push(BgCmd::ToggleShuffle),
+                            RemoteCmd::CycleRepeat => mailbox.push(BgCmd::CycleRepeat),
                             RemoteCmd::SetVolume { volume } => {
                                 if let Ok(mut d) = deck.lock() {
-                                    let cap = d.saved_opts.volume.as_ref().map(|_| 120u8).unwrap_or(120);
+                                    let cap =
+                                        d.saved_opts.volume.as_ref().map(|_| 120u8).unwrap_or(120);
                                     let clamped = volume.min(cap);
                                     if let Some(ref vol) = d.saved_opts.volume {
                                         vol.store(clamped, Ordering::Relaxed);
@@ -1898,10 +2187,13 @@ impl App {
                             _ => {}
                         }
                     }
+                    let batch = mailbox.into_commands();
 
                     if bg_stop_local {
                         let retired = {
-                            let Ok(mut slot) = player_slot.lock() else { break };
+                            let Ok(mut slot) = player_slot.lock() else {
+                                break;
+                            };
                             if let Ok(mut d) = deck.lock() {
                                 d.bump_generation();
                             }
@@ -1914,7 +2206,9 @@ impl App {
                         }
                     } else if let Some(jump_info) = bg_jump_track {
                         let (retired, opts, generation) = {
-                            let Ok(mut slot) = player_slot.lock() else { break };
+                            let Ok(mut slot) = player_slot.lock() else {
+                                break;
+                            };
                             let Ok(mut d) = deck.lock() else { break };
                             let gen = d.bump_generation();
                             let mut opts = d.saved_opts.clone();
@@ -1922,11 +2216,16 @@ impl App {
                             (slot.take(), opts, gen)
                         };
                         drop(retired);
-                        let Ok(mut slot) = player_slot.lock() else { break };
+                        let Ok(mut slot) = player_slot.lock() else {
+                            break;
+                        };
                         let still_cur = deck.lock().is_ok_and(|d| d.active_gen == generation);
                         if slot.is_none() && still_cur {
                             *slot = Some(Self::build_player_from_deck(
-                                &jump_info, 0.0, opts, deck.clone(),
+                                &jump_info,
+                                0.0,
+                                opts,
+                                deck.clone(),
                                 #[cfg(windows)]
                                 win_tx.clone(),
                             ));
@@ -1948,18 +2247,31 @@ impl App {
                                 match *cmd {
                                     BgCmd::Play => {
                                         cur_playing = true;
-                                        connect.apply_optimistic_remote_mirror(|s| s.playing = true);
+                                        connect
+                                            .apply_optimistic_remote_mirror(|s| s.playing = true);
                                         connect.send_session_cmd(RemoteCmd::Play);
                                     }
                                     BgCmd::Pause => {
                                         cur_playing = false;
-                                        connect.apply_optimistic_remote_mirror(|s| s.playing = false);
+                                        connect
+                                            .apply_optimistic_remote_mirror(|s| s.playing = false);
                                         connect.send_session_cmd(RemoteCmd::Pause);
+                                    }
+                                    BgCmd::Stop => {
+                                        cur_playing = false;
+                                        connect.apply_optimistic_remote_mirror(|s| {
+                                            s.playing = false;
+                                            s.position_s = 0.0;
+                                        });
+                                        connect.send_session_cmd(RemoteCmd::Pause);
+                                        connect
+                                            .send_session_cmd(RemoteCmd::Seek { position_s: 0.0 });
                                     }
                                     BgCmd::Toggle => {
                                         cur_playing = !cur_playing;
                                         let next = cur_playing;
-                                        connect.apply_optimistic_remote_mirror(|s| s.playing = next);
+                                        connect
+                                            .apply_optimistic_remote_mirror(|s| s.playing = next);
                                         connect.send_session_cmd(RemoteCmd::Toggle);
                                     }
                                     BgCmd::Next => {
@@ -1970,8 +2282,12 @@ impl App {
                                     }
                                     BgCmd::SeekMs(ms) => {
                                         let pos_s = (ms.max(0) as f64 / 1000.0).clamp(0.0, dur);
-                                        connect.apply_optimistic_remote_mirror(|s| s.position_s = pos_s);
-                                        connect.send_session_cmd(RemoteCmd::Seek { position_s: pos_s });
+                                        connect.apply_optimistic_remote_mirror(|s| {
+                                            s.position_s = pos_s
+                                        });
+                                        connect.send_session_cmd(RemoteCmd::Seek {
+                                            position_s: pos_s,
+                                        });
                                     }
                                     BgCmd::StartCurrent | BgCmd::StopCurrent => {}
                                     BgCmd::ToggleShuffle => {
@@ -1983,7 +2299,9 @@ impl App {
                                     BgCmd::SetShuffle(want) => {
                                         if cur_shuf != want {
                                             cur_shuf = want;
-                                            connect.apply_optimistic_remote_mirror(|s| s.shuffled = want);
+                                            connect.apply_optimistic_remote_mirror(|s| {
+                                                s.shuffled = want
+                                            });
                                             connect.send_session_cmd(RemoteCmd::ToggleShuffle);
                                         }
                                     }
@@ -2027,8 +2345,11 @@ impl App {
                             };
                             let remote_info = BgTrackInfo {
                                 id: 0x7FFF_0000usize.wrapping_add(
-                                    st.title.bytes().fold(0usize, |a, b| a.wrapping_mul(31).wrapping_add(b as usize))
-                                        ^ st.artist.bytes().fold(0usize, |a, b| a.wrapping_mul(17).wrapping_add(b as usize)),
+                                    st.title.bytes().fold(0usize, |a, b| {
+                                        a.wrapping_mul(31).wrapping_add(b as usize)
+                                    }) ^ st.artist.bytes().fold(0usize, |a, b| {
+                                        a.wrapping_mul(17).wrapping_add(b as usize)
+                                    }),
                                 ),
                                 path: PathBuf::new(),
                                 bits: 24,
@@ -2041,36 +2362,46 @@ impl App {
                                 album: st.album.clone(),
                                 format: fmt,
                                 duration: st.duration_s,
-                                cover_path: if m.cover_cache_path.is_file() && !m.cover_hash.is_empty() {
+                                cover_path: if m.cover_cache_path.is_file()
+                                    && !m.cover_hash.is_empty()
+                                {
                                     m.cover_cache_path.clone()
                                 } else {
                                     PathBuf::new()
                                 },
+                                replay_gain_tags: Default::default(),
                             };
                             let now = Instant::now();
-                            let new_cover = last.as_ref().is_none_or(|(old, _, _, _, _, was_rem, _, old_hash, _)| {
-                                !*was_rem || old.id != remote_info.id || *old_hash != m.cover_hash
-                            });
-                            let changed = new_cover
-                                || last.as_ref().is_none_or(|(old, was, _, shuf, rep, was_rem, was_ka, _, _)| {
+                            let new_cover = last.as_ref().is_none_or(
+                                |(old, _, _, _, _, was_rem, _, old_hash, _)| {
                                     !*was_rem
-                                        || !*was_ka
-                                        || *was != st.playing
-                                        || *shuf != st.shuffled
-                                        || *rep != st.repeat
-                                        || old.title != remote_info.title
-                                        || old.artist != remote_info.artist
-                                        || old.format != remote_info.format
-                                        || (old.duration - remote_info.duration).abs() > 0.5
+                                        || old.id != remote_info.id
+                                        || *old_hash != m.cover_hash
+                                },
+                            );
+                            let changed = new_cover
+                                || last.as_ref().is_none_or(
+                                    |(old, was, _, shuf, rep, was_rem, was_ka, _, _)| {
+                                        !*was_rem
+                                            || !*was_ka
+                                            || *was != st.playing
+                                            || *shuf != st.shuffled
+                                            || *rep != st.repeat
+                                            || old.title != remote_info.title
+                                            || old.artist != remote_info.artist
+                                            || old.format != remote_info.format
+                                            || (old.duration - remote_info.duration).abs() > 0.5
+                                    },
+                                );
+                            let refresh =
+                                last.as_ref().is_some_and(|(_, _, sec, _, _, _, _, _, at)| {
+                                    let age = now.duration_since(*at).as_secs_f64();
+                                    if st.playing {
+                                        age >= 5.0 || (pos - sec - age).abs() > 0.6
+                                    } else {
+                                        (pos - sec).abs() >= 0.05
+                                    }
                                 });
-                            let refresh = last.as_ref().is_some_and(|(_, _, sec, _, _, _, _, _, at)| {
-                                let age = now.duration_since(*at).as_secs_f64();
-                                if st.playing {
-                                    age >= 5.0 || (pos - sec - age).abs() > 0.6
-                                } else {
-                                    (pos - sec).abs() >= 0.05
-                                }
-                            });
                             if signaled || !batch.is_empty() || changed || refresh {
                                 Self::push_os_media_info(
                                     &remote_info,
@@ -2119,18 +2450,49 @@ impl App {
                     if let Some(ls) = live_stream_snap {
                         if !batch.is_empty() {
                             if let Ok(slot) = player_slot.lock() {
-                                if let Some(p) = slot.as_ref() {
-                                    for cmd in &batch {
-                                        match *cmd {
-                                            BgCmd::Play => p.set_paused(false),
-                                            BgCmd::Pause => p.set_paused(true),
-                                            BgCmd::Toggle => p.set_paused(!p.is_paused()),
-                                            BgCmd::SeekMs(ms) => {
-                                                let s = (ms.max(0) as f64 / 1000.0)
-                                                    .clamp(0.0, ls.duration.max(0.0));
-                                                p.seek_in_place(s);
+                                let mut position_override = None;
+                                for cmd in &batch {
+                                    match *cmd {
+                                        BgCmd::Play => {
+                                            if let Some(p) = slot.as_ref() {
+                                                p.set_paused(false);
                                             }
-                                            _ => {}
+                                        }
+                                        BgCmd::Pause => {
+                                            if let Some(p) = slot.as_ref() {
+                                                p.set_paused(true);
+                                            }
+                                        }
+                                        BgCmd::Stop => {
+                                            if let Some(p) = slot.as_ref() {
+                                                p.set_paused(true);
+                                                p.seek_in_place(0.0);
+                                            }
+                                            position_override = Some(0.0);
+                                        }
+                                        BgCmd::Toggle => {
+                                            if let Some(p) = slot.as_ref() {
+                                                p.set_paused(!p.is_paused());
+                                            }
+                                        }
+                                        BgCmd::SeekMs(ms) => {
+                                            let position = (ms.max(0) as f64 / 1000.0)
+                                                .clamp(0.0, ls.duration.max(0.0));
+                                            if let Some(p) = slot.as_ref() {
+                                                p.seek_in_place(position);
+                                            }
+                                            position_override = Some(position);
+                                        }
+                                        _ => {}
+                                    }
+                                }
+                                if let Some(position) = position_override {
+                                    if let Ok(mut d) = deck.lock() {
+                                        if d.live_stream
+                                            .as_ref()
+                                            .is_some_and(|current| current.track_id == ls.track_id)
+                                        {
+                                            d.saved_position = position;
                                         }
                                     }
                                 }
@@ -2199,7 +2561,9 @@ impl App {
                         let win_art_path = {
                             if let Some(ref bytes) = ls.cover_bytes {
                                 if !mirror.cover_cache_path.as_os_str().is_empty()
-                                    && last.as_ref().is_none_or(|(_, _, _, _, _, _, _, h, _)| *h != ls.cover_hash)
+                                    && last.as_ref().is_none_or(|(_, _, _, _, _, _, _, h, _)| {
+                                        *h != ls.cover_hash
+                                    })
                                 {
                                     if let Some(parent) = mirror.cover_cache_path.parent() {
                                         let _ = std::fs::create_dir_all(parent);
@@ -2224,30 +2588,39 @@ impl App {
                             format: ls.format.clone(),
                             duration: ls.duration,
                             cover_path: win_art_path,
+                            replay_gain_tags: Default::default(),
                         };
-                        let new_cover = last.as_ref().is_none_or(|(old, _, _, _, _, was_rem, _, old_hash, _)| {
-                            *was_rem || old.id != stream_info.id || old.title != stream_info.title || *old_hash != ls.cover_hash
-                        });
-                        let changed = new_cover
-                            || last.as_ref().is_none_or(|(old, was, _, shuf, rep, was_rem, was_ka, _, _)| {
+                        let new_cover = last.as_ref().is_none_or(
+                            |(old, _, _, _, _, was_rem, _, old_hash, _)| {
                                 *was_rem
-                                    || *was_ka != keep_alive
-                                    || *was != playing
-                                    || *shuf != shuffled
-                                    || *rep != repeat
+                                    || old.id != stream_info.id
                                     || old.title != stream_info.title
-                                    || old.artist != stream_info.artist
-                                    || old.format != stream_info.format
-                                    || (old.duration - stream_info.duration).abs() > 0.5
+                                    || *old_hash != ls.cover_hash
+                            },
+                        );
+                        let changed = new_cover
+                            || last.as_ref().is_none_or(
+                                |(old, was, _, shuf, rep, was_rem, was_ka, _, _)| {
+                                    *was_rem
+                                        || *was_ka != keep_alive
+                                        || *was != playing
+                                        || *shuf != shuffled
+                                        || *rep != repeat
+                                        || old.title != stream_info.title
+                                        || old.artist != stream_info.artist
+                                        || old.format != stream_info.format
+                                        || (old.duration - stream_info.duration).abs() > 0.5
+                                },
+                            );
+                        let refresh =
+                            last.as_ref().is_some_and(|(_, _, sec, _, _, _, _, _, at)| {
+                                let age = now.duration_since(*at).as_secs_f64();
+                                if playing {
+                                    age >= 5.0 || (pos - sec - age).abs() > 0.4
+                                } else {
+                                    (pos - sec).abs() >= 0.001
+                                }
                             });
-                        let refresh = last.as_ref().is_some_and(|(_, _, sec, _, _, _, _, _, at)| {
-                            let age = now.duration_since(*at).as_secs_f64();
-                            if playing {
-                                age >= 5.0 || (pos - sec - age).abs() > 0.4
-                            } else {
-                                (pos - sec).abs() >= 0.001
-                            }
-                        });
                         if signaled || !batch.is_empty() || changed || refresh {
                             Self::push_os_media_info(
                                 &stream_info,
@@ -2292,12 +2665,15 @@ impl App {
                     // 4) Local file playback path (foreground or backgrounded/locked)
                     if !batch.is_empty() {
                         let (retired, restart) = {
-                            let Ok(mut slot) = player_slot.lock() else { break };
+                            let Ok(mut slot) = player_slot.lock() else {
+                                break;
+                            };
                             let Ok(mut d) = deck.lock() else { break };
                             if d.current_id().is_none() {
                                 continue;
                             }
-                            let (playing, pos, finished) = slot.as_ref()
+                            let (playing, pos, finished) = slot
+                                .as_ref()
                                 .and_then(|p| p.meter.lock().ok())
                                 .map(|m| {
                                     let done = m.ended || m.error.is_some();
@@ -2333,13 +2709,18 @@ impl App {
                         // Drop joins a worker which may itself be waiting for the deck.
                         drop(retired);
                         if let Some((info, pos, opts, generation)) = restart {
-                            let Ok(mut slot) = player_slot.lock() else { break };
+                            let Ok(mut slot) = player_slot.lock() else {
+                                break;
+                            };
                             let still_current = deck.lock().is_ok_and(|d| {
                                 d.active_gen == generation && d.current_id() == Some(info.id)
                             });
                             if slot.is_none() && still_current {
                                 *slot = Some(Self::build_player_from_deck(
-                                    &info, pos.clamp(0.0, info.duration.max(0.0)), opts, deck.clone(),
+                                    &info,
+                                    pos.clamp(0.0, info.duration.max(0.0)),
+                                    opts,
+                                    deck.clone(),
                                     #[cfg(windows)]
                                     win_tx.clone(),
                                 ));
@@ -2353,12 +2734,19 @@ impl App {
                     let (info, playing, pos, shuffled, repeat, terminal, vol_now) = {
                         let Ok(slot) = player_slot.lock() else { break };
                         let Ok(d) = deck.lock() else { break };
-                        let Some(info) = d.current_info() else { continue };
-                        let (playing, pos, terminal) = slot.as_ref()
+                        let Some(info) = d.current_info() else {
+                            continue;
+                        };
+                        let (playing, pos, terminal) = slot
+                            .as_ref()
                             .and_then(|p| p.meter.lock().ok())
                             .map(|m| {
                                 let done = m.ended || m.error.is_some();
-                                let sec = if m.track_id == Some(info.id) { m.seconds } else { d.saved_position };
+                                let sec = if m.track_id == Some(info.id) {
+                                    m.seconds
+                                } else {
+                                    d.saved_position
+                                };
                                 (!done && !m.paused, sec, done)
                             })
                             .unwrap_or((false, d.saved_position, false));
@@ -2376,7 +2764,10 @@ impl App {
 
                     // While Android UI is backgrounded/locked, keep ConnectHost's local playback
                     // snapshot fresh (~250 ms) so PC stays 100% live-synced even with screen off!
-                    if ui_bg && (last_bg_connect_push.elapsed() >= Duration::from_millis(240) || !batch.is_empty()) {
+                    if ui_bg
+                        && (last_bg_connect_push.elapsed() >= Duration::from_millis(240)
+                            || !batch.is_empty())
+                    {
                         last_bg_connect_push = now;
                         let fname = info
                             .path
@@ -2387,7 +2778,10 @@ impl App {
                             format!(
                                 "{}-{}",
                                 info.id,
-                                info.cover_path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()
+                                info.cover_path
+                                    .file_name()
+                                    .map(|n| n.to_string_lossy())
+                                    .unwrap_or_default()
                             )
                         } else {
                             String::new()
@@ -2407,7 +2801,9 @@ impl App {
                             repeat,
                             cover_hash: chash,
                             track_file_name: fname,
-                            track_file_size: std::fs::metadata(&info.path).map(|m| m.len()).unwrap_or(0),
+                            track_file_size: std::fs::metadata(&info.path)
+                                .map(|m| m.len())
+                                .unwrap_or(0),
                             queue_rev: connect.local_queue_rev(),
                             library_rev: connect.local_library_rev(),
                             ..Default::default()
@@ -2416,13 +2812,26 @@ impl App {
                     }
 
                     let new_cover = last.as_ref().is_none_or(|(old, _, _, _, _, was_rem, ..)| {
-                        *was_rem || old.id != info.id || old.path != info.path || old.cover_path != info.cover_path
+                        *was_rem
+                            || old.id != info.id
+                            || old.path != info.path
+                            || old.cover_path != info.cover_path
                     });
-                    let changed = new_cover || last.as_ref().is_none_or(|(old, was, _, shuf, rep, was_rem, was_ka, ..)| {
-                        *was_rem || *was_ka != keep_alive || *was != playing || *shuf != shuffled || *rep != repeat ||
-                        old.title != info.title || old.artist != info.artist ||
-                        old.album != info.album || old.duration != info.duration || old.format != info.format
-                    });
+                    let changed = new_cover
+                        || last.as_ref().is_none_or(
+                            |(old, was, _, shuf, rep, was_rem, was_ka, ..)| {
+                                *was_rem
+                                    || *was_ka != keep_alive
+                                    || *was != playing
+                                    || *shuf != shuffled
+                                    || *rep != repeat
+                                    || old.title != info.title
+                                    || old.artist != info.artist
+                                    || old.album != info.album
+                                    || old.duration != info.duration
+                                    || old.format != info.format
+                            },
+                        );
                     let refresh = last.as_ref().is_some_and(|(_, _, sec, _, _, _, _, _, at)| {
                         let age = now.duration_since(*at).as_secs_f64();
                         if playing {
@@ -2435,7 +2844,11 @@ impl App {
                     // must reset the OS clock immediately.
                     if signaled || !batch.is_empty() || changed || refresh {
                         Self::push_os_media_info(
-                            &info, playing, pos, shuffled, repeat,
+                            &info,
+                            playing,
+                            pos,
+                            shuffled,
+                            repeat,
                             false,
                             keep_alive,
                             #[cfg(target_os = "android")]
@@ -2445,7 +2858,17 @@ impl App {
                             #[cfg(windows)]
                             win_tx.as_ref(),
                         );
-                        last = Some((info, playing, pos, shuffled, repeat, false, keep_alive, String::new(), now));
+                        last = Some((
+                            info,
+                            playing,
+                            pos,
+                            shuffled,
+                            repeat,
+                            false,
+                            keep_alive,
+                            String::new(),
+                            now,
+                        ));
                     }
                     if !batch.is_empty() || changed || (terminal && refresh) {
                         #[cfg(target_os = "android")]
@@ -2458,33 +2881,23 @@ impl App {
                         ctx.request_repaint();
                     }
                 }
+                #[cfg(target_os = "android")]
+                {
+                    let retired = android_audio_host()
+                        .retired_players
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .drain(..)
+                        .collect::<Vec<_>>();
+                    drop(retired);
+                }
             });
-    
-        if let Ok(handle) = spawn_res {
-            let prev = match MEDIA_SUPERVISOR_HANDLE.lock() {
-                Ok(mut slot) => slot.replace((supervisor_stop, handle)),
-                Err(_e) => {
-                    let _ = handle.join();
-                    None
-                }
-            };
-            if let Some((prev_stop, prev_handle)) = prev {
-                prev_stop.store(true, std::sync::atomic::Ordering::Release);
-                let prev_wake = self.shell.media_wake.clone();
-                if let Ok(mut seq) = prev_wake.0.lock() {
-                    *seq = seq.wrapping_add(1);
-                    prev_wake.1.notify_all();
-                } else {
-                    prev_wake.1.notify_all();
-                }
-                let _ = std::thread::Builder::new()
-                    .name("wm-supervisor-join".into())
-                    .spawn(move || {
-                        let _ = prev_handle.join();
-                    });
-            }
+
+        match spawn_res {
+            Ok(handle) => *supervisor_slot = Some((supervisor_stop, handle)),
+            Err(error) => eprintln!("Unable to start media supervisor: {error}"),
         }
-}
+    }
 
     fn sync_os_media(&mut self, force: bool) {
         if std::env::var_os("WM_PREVIEW").is_some()
@@ -2522,10 +2935,7 @@ impl App {
             }
         }
         let wake = &self.shell.media_wake;
-        if let Ok(mut seq) = wake.0.lock() {
-            *seq = seq.wrapping_add(1);
-            wake.1.notify_one();
-        }
+        wake.notify_one();
     }
     fn start(&mut self) {
         #[cfg(target_os = "android")]
@@ -2536,7 +2946,9 @@ impl App {
             self.shell.tail = None;
         }
         #[cfg(not(target_os = "android"))]
-        { self.shell.tail = None; }
+        {
+            self.shell.tail = None;
+        }
         #[cfg(not(target_os = "android"))]
         self.stop_player();
         if self.lib.songs.is_empty() {
@@ -2562,6 +2974,7 @@ impl App {
             let mut play_opts = self.opts.clone();
             play_opts.iem_limited = self.shell.ceiling < 120;
             let s = self.song();
+            play_opts.replay_gain.tags = crate::dsp::ReplayGainTags::from_metadata(&s.info);
             let info = BgTrackInfo {
                 id: self.id,
                 path: s.path.clone(),
@@ -2572,6 +2985,7 @@ impl App {
                 format: s.label().to_owned(),
                 duration: s.duration(),
                 cover_path: s.cover.clone(),
+                replay_gain_tags: play_opts.replay_gain.tags,
             };
             #[cfg(windows)]
             let win_tx = self.shell.win_media.as_ref().map(|b| b.clone_sender());
@@ -2604,7 +3018,11 @@ impl App {
     }
     fn toggle_local(&mut self) {
         #[cfg(target_os = "android")]
-        if android_audio_host().pending_player_state.load(std::sync::atomic::Ordering::Acquire) == 1 {
+        if android_audio_host()
+            .pending_player_state
+            .load(std::sync::atomic::Ordering::Acquire)
+            == 1
+        {
             // A pause arriving during the coalescing window supersedes the pending start;
             // do not send set_paused() to the previous Player that is being retired.
             request_android_player_state(false);
@@ -2619,7 +3037,9 @@ impl App {
             self.shell.tail = None;
         }
         #[cfg(not(target_os = "android"))]
-        { self.shell.tail = None; }
+        {
+            self.shell.tail = None;
+        }
         self.pulse = self.time;
         if self.shell.connect_incoming_stream.is_some() {
             if self.is_playing() {
@@ -2739,7 +3159,9 @@ impl App {
             self.shell.tail = None;
         }
         #[cfg(not(target_os = "android"))]
-        { self.shell.tail = None; }
+        {
+            self.shell.tail = None;
+        }
         self.mark_save_dirty();
         self.q = self.queue.update(&msg);
         let id = self.q["id"].as_u64().unwrap_or(0) as usize;
@@ -2808,9 +3230,7 @@ impl App {
                 };
                 self.shell.connect.send_remote_cmd(
                     peer,
-                    crate::connect::RemoteCmd::StreamStep {
-                        next: op != "prev",
-                    },
+                    crate::connect::RemoteCmd::StreamStep { next: op != "prev" },
                 );
             }
             return;
@@ -3087,11 +3507,7 @@ impl App {
             if let Some(player) = guard.as_ref() {
                 // Apply Walkman Sound Adjustment changes to the active stream without
                 // restarting playback. LiveDsp publishes only changed snapshots.
-                player.update_dsp(crate::dsp::LiveConfig {
-                    direct: !self.opts.equalize || self.opts.exclusive,
-                    bands: self.opts.bands,
-                    fx: self.opts.fx,
-                });
+                player.update_dsp(self.live_dsp_config());
                 // A panic on the audio worker can poison the meter mutex. The UI
                 // must not turn that secondary failure into an app-wide panic.
                 // Skip this frame's telemetry and let the playback error/recovery path
@@ -3137,7 +3553,9 @@ impl App {
                 self.shell.tail = None;
             }
             #[cfg(not(target_os = "android"))]
-            { self.shell.tail = None; }
+            {
+                self.shell.tail = None;
+            }
         }
         if ended {
             if self.shell.connect_shared_queue.is_some() {
@@ -3163,9 +3581,7 @@ impl App {
             self.shell.last_autosave_at = self.time;
             self.shell.last_autosave_pos = self.position;
             self.save();
-        } else if self.shell.save_dirty
-            && self.time - self.shell.save_dirty_at >= 1.5
-        {
+        } else if self.shell.save_dirty && self.time - self.shell.save_dirty_at >= 1.5 {
             self.shell.last_autosave_at = self.time;
             self.shell.last_autosave_pos = self.position;
             let flush_rev = self.shell.pending_save_rev;
@@ -3187,7 +3603,9 @@ impl App {
                 self.shell.tail = None;
             }
             #[cfg(not(target_os = "android"))]
-            { self.shell.tail = None; }
+            {
+                self.shell.tail = None;
+            }
         }
         if let Some((old, duration)) = &self.shell.tail {
             let _ = (old, duration);
@@ -3325,7 +3743,12 @@ impl App {
             )
         });
         let over_cover = c.inside(0., top - 12., 360., cover + 24.);
-        if !idle && !self.lib.songs.is_empty() && self.seek.is_none() && !self.moving_cover() && !self.has_modal() {
+        if !idle
+            && !self.lib.songs.is_empty()
+            && self.seek.is_none()
+            && !self.moving_cover()
+            && !self.has_modal()
+        {
             if p_pressed && over_cover {
                 self.shell.album_drag_start = Some(c.pointer);
                 self.shell.album_swipe_lock = false;
@@ -3367,10 +3790,7 @@ impl App {
                         self.shell.album_drag_x = dx + stride;
                         self.shell.album_drag_vel = vx.clamp(-1400., 400.);
                     } else if (dx >= 46. || vx >= 300.) && self.queue_neighbor(-1).is_some() {
-                        self.command(
-                            json!({"op": "prev", "seconds": 0.0}),
-                            self.is_playing(),
-                        );
+                        self.command(json!({"op": "prev", "seconds": 0.0}), self.is_playing());
                         self.change = -2.;
                         self.shell.album_drag_x = dx - stride;
                         self.shell.album_drag_vel = vx.clamp(-400., 1400.);
@@ -3520,7 +3940,12 @@ impl App {
                             s.favorite,
                         )
                     } else {
-                        ("Nothing playing".to_owned(), pname.clone(), String::new(), false)
+                        (
+                            "Nothing playing".to_owned(),
+                            pname.clone(),
+                            String::new(),
+                            false,
+                        )
                     }
                 } else {
                     (
@@ -3531,12 +3956,7 @@ impl App {
                     )
                 }
             } else if let Some(ref ls) = live_stream {
-                (
-                    ls.title.clone(),
-                    ls.artist.clone(),
-                    ls.album.clone(),
-                    false,
-                )
+                (ls.title.clone(), ls.artist.clone(), ls.album.clone(), false)
             } else {
                 let s = self.song();
                 (
@@ -3549,8 +3969,22 @@ impl App {
         let ticks = self.time - self.change - 2.;
         // Symmetric [53..307] around canvas center x=180 (matching the 53 pt right star gutter)
         // so short titles dead-center directly above Artist and Album.
-        let title_feel = c.feel(Id::new(("now-title", c.start.x as i32)), 53., meta + 7., 254., 34., GOLD);
-        let album_feel = c.feel(Id::new(("now-album", c.start.x as i32)), 25., meta + 65., 310., 22., GOLD);
+        let title_feel = c.feel(
+            Id::new(("now-title", c.start.x as i32)),
+            53.,
+            meta + 7.,
+            254.,
+            34.,
+            GOLD,
+        );
+        let album_feel = c.feel(
+            Id::new(("now-album", c.start.x as i32)),
+            25.,
+            meta + 65.,
+            310.,
+            22.,
+            GOLD,
+        );
         a.face = FontFamily::Name("SST Bold".into());
         a.glow_marquee(
             53.,
@@ -3574,26 +4008,24 @@ impl App {
         let mut artist_pick_all = false;
         if artist_parts.len() > 1 {
             let font = FontId::new(15. * a.s, FontFamily::Name("SST Medium".into()));
-            let full_w = a
-                .p
-                .layout_no_wrap(artist_formatted.clone(), font.clone(), WHITE)
-                .size()
-                .x
-                / a.s;
-            if full_w <= 314. {
-                let sep = " · ";
-                let sep_w = a
-                    .p
-                    .layout_no_wrap(sep.to_owned(), font.clone(), DIM)
+            let full_w =
+                a.p.layout_no_wrap(artist_formatted.clone(), font.clone(), WHITE)
                     .size()
                     .x
                     / a.s;
+            if full_w <= 314. {
+                let sep = " · ";
+                let sep_w =
+                    a.p.layout_no_wrap(sep.to_owned(), font.clone(), DIM)
+                        .size()
+                        .x
+                        / a.s;
                 let part_ws: Vec<f32> = artist_parts
                     .iter()
                     .map(|p| a.p.layout_no_wrap(p.clone(), font.clone(), WHITE).size().x / a.s)
                     .collect();
-                let total_w: f32 =
-                    part_ws.iter().sum::<f32>() + sep_w * (artist_parts.len().saturating_sub(1) as f32);
+                let total_w: f32 = part_ws.iter().sum::<f32>()
+                    + sep_w * (artist_parts.len().saturating_sub(1) as f32);
                 let mut cur_x = 180. - total_w * 0.5;
                 for (i, (part, pw)) in artist_parts.iter().zip(part_ws.iter()).enumerate() {
                     let pf = c.feel(
@@ -3625,8 +4057,14 @@ impl App {
                     }
                 }
             } else {
-                let artist_feel =
-                    c.feel(Id::new(("now-artist", c.start.x as i32)), 21., meta + 41., 318., 23., GOLD);
+                let artist_feel = c.feel(
+                    Id::new(("now-artist", c.start.x as i32)),
+                    21.,
+                    meta + 41.,
+                    318.,
+                    23.,
+                    GOLD,
+                );
                 a.glow_marquee(
                     21.,
                     meta + 53.,
@@ -3643,8 +4081,14 @@ impl App {
                 }
             }
         } else {
-            let artist_feel =
-                c.feel(Id::new(("now-artist", c.start.x as i32)), 25., meta + 41., 310., 23., GOLD);
+            let artist_feel = c.feel(
+                Id::new(("now-artist", c.start.x as i32)),
+                25.,
+                meta + 41.,
+                310.,
+                23.,
+                GOLD,
+            );
             a.glow_marquee(
                 21.,
                 meta + 53.,
@@ -3657,12 +4101,7 @@ impl App {
                 ticks - 0.4,
             );
             if artist_feel.clicked {
-                artist_clicked = Some(
-                    artist_parts
-                        .first()
-                        .cloned()
-                        .unwrap_or(artist_raw),
-                );
+                artist_clicked = Some(artist_parts.first().cloned().unwrap_or(artist_raw));
             }
         }
         c.glow_marquee(
@@ -3687,13 +4126,18 @@ impl App {
         if album_feel.clicked && !disp_album.is_empty() {
             self.collection("album", disp_album);
         }
-        let fav_feel = c.feel(Id::new(("now-fav", c.start.x as i32)), 307., meta + 3., 48., 48., GOLD);
+        let fav_feel = c.feel(
+            Id::new(("now-fav", c.start.x as i32)),
+            307.,
+            meta + 3.,
+            48.,
+            48.,
+            GOLD,
+        );
         let pop =
             c.p.ctx()
                 .animate_bool_with_time(Id::new("favorite"), star, 0.33);
-        let r = 50.
-            + 9. * (std::f32::consts::PI * pop).sin()
-            + fav_feel.hover * 3.
+        let r = 50. + 9. * (std::f32::consts::PI * pop).sin() + fav_feel.hover * 3.
             - fav_feel.press * 3.5
             + fav_feel.bounce * 4.;
         let fav_glow = fav_feel.glow.max(if star { 0.32 } else { 0. });
@@ -3765,7 +4209,14 @@ impl App {
         } else {
             self.song().duration()
         };
-        let seek_feel = c.feel(Id::new(("seek-bar", c.start.x as i32)), 10., bar - 11., 340., 24., GOLD);
+        let seek_feel = c.feel(
+            Id::new(("seek-bar", c.start.x as i32)),
+            10.,
+            bar - 11.,
+            340.,
+            24.,
+            GOLD,
+        );
         if !idle && c.held && (self.seek.is_some() || c.inside(10., bar - 11., 340., 24.)) {
             self.seek = Some(((c.pointer.x - 21.) / 318.).clamp(0., 1.) as f64 * duration);
         } else if let Some(t) = self.seek.take() {
@@ -3787,7 +4238,14 @@ impl App {
         };
         c.text(39., bar - 20., 12., WHITE, &clock(current));
         c.text(320., bar - 20., 12., WHITE, &clock(duration));
-        let q_feel = c.feel(Id::new(("queue-count", c.start.x as i32)), 132., bar - 32., 96., 20., GOLD);
+        let q_feel = c.feel(
+            Id::new(("queue-count", c.start.x as i32)),
+            132.,
+            bar - 32.,
+            96.,
+            20.,
+            GOLD,
+        );
         let q_label = if let Some((ref pid, _, _, _)) = remote {
             let (ref qpid, ref qitems, qidx) = self.shell.connect_remote_queue;
             if qpid == pid && !qitems.is_empty() {
@@ -3830,7 +4288,15 @@ impl App {
         c.fill(21., bar - track, 318., 2. * track, track, rgba(48));
         let gold = Color32::from_rgb(255, 214, 134);
         if amount > 0. {
-            c.glow_fill_pill(21., bar - track, 318. * amount, 2. * track, track, GOLD, 0.34);
+            c.glow_fill_pill(
+                21.,
+                bar - track,
+                318. * amount,
+                2. * track,
+                track,
+                GOLD,
+                0.34,
+            );
             c.fill(21., bar - track, 318. * amount, 2. * track, track, gold);
         }
         let thumb = 21. + 318. * amount;
@@ -3860,8 +4326,22 @@ impl App {
         } else {
             self.q["repeat"].as_u64().unwrap_or(0)
         };
-        let shuf_feel = c.feel(Id::new(("shuffle", c.start.x as i32)), 12., y - 24., 48., 48., GOLD);
-        let rep_feel = c.feel(Id::new(("repeat", c.start.x as i32)), 300., y - 24., 48., 48., GOLD);
+        let shuf_feel = c.feel(
+            Id::new(("shuffle", c.start.x as i32)),
+            12.,
+            y - 24.,
+            48.,
+            48.,
+            GOLD,
+        );
+        let rep_feel = c.feel(
+            Id::new(("repeat", c.start.x as i32)),
+            300.,
+            y - 24.,
+            48.,
+            48.,
+            GOLD,
+        );
         let shuf_sz = 48. + shuf_feel.hover * 2.5 - shuf_feel.press * 3. + shuf_feel.bounce * 3.5;
         let rep_sz = 48. + rep_feel.hover * 2.5 - rep_feel.press * 3. + rep_feel.bounce * 3.5;
         self.glow_icon(
@@ -4102,15 +4582,7 @@ impl App {
     fn pill(&self, c: &Canvas, x: f32, y: f32, w: f32, h: f32, text: &str) -> bool {
         let feel = c.lens(x + w / 2., y + h / 2., w, h / 2., false);
         let col = mix(WHITE, GOLD, feel.glow * 0.58);
-        c.glow_text(
-            x + w / 2.,
-            y + h / 2.,
-            14.,
-            col,
-            GOLD,
-            feel.glow,
-            text,
-        );
+        c.glow_text(x + w / 2., y + h / 2., 14., col, GOLD, feel.glow, text);
         feel.clicked
     }
 }
@@ -4118,10 +4590,94 @@ impl App {
 #[cfg(test)]
 mod polish_tests {
     use super::*;
+
+    #[test]
+    fn legacy_sound_presets_keep_10_band_settings_and_migrate_defaults() {
+        let preset = SavedSoundSetting::import_json(
+            r#"{"name":"Legacy","eq_on":true,"bands":[1,2,3,4,5,6,7,8,9,10]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            preset.bands,
+            [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
+        );
+        assert_eq!(preset.graphic_bands, preset.bands);
+        assert_eq!(preset.eq_preset, crate::dsp::EqPreset::Custom1.index());
+        assert_eq!(
+            preset.parametric_bands,
+            [crate::dsp::ParametricBand::default(); 5]
+        );
+    }
+
+    #[test]
+    fn advanced_sound_presets_round_trip_for_export_and_import() {
+        let preset = SavedSoundSetting::from_json(&serde_json::json!({
+            "name": "Studio",
+            "graphic_bands": [0.0, 2.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            "parametric_bands": [{
+                "enabled": true,
+                "filter": "low_shelf",
+                "frequency_hz": 120.0,
+                "q": 0.8,
+                "gain_db": 3.0
+            }],
+            "preamp_db": -2.0
+        }))
+        .unwrap();
+
+        let restored = SavedSoundSetting::import_json(&preset.export_json()).unwrap();
+        assert_eq!(restored.graphic_bands[1], 2.5);
+        assert_eq!(
+            restored.parametric_bands[0].filter,
+            crate::dsp::EqFilterType::LowShelf
+        );
+        assert_eq!(restored.preamp_db, -2.0);
+        assert_eq!(restored.to_json()["version"], SOUND_PRESET_VERSION);
+    }
+
+    #[test]
+    fn legacy_31_band_sound_presets_map_and_merge_into_ten_bands() {
+        let mut legacy_graphic = vec![0.0; 31];
+        legacy_graphic[2] = 3.0;
+        legacy_graphic[17] = 4.0;
+        let preset = SavedSoundSetting::from_json(&serde_json::json!({
+            "name": "Legacy wide EQ",
+            "bands": [1.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0],
+            "graphic_bands": legacy_graphic
+        }))
+        .unwrap();
+
+        assert_eq!(preset.graphic_bands[0], 4.0);
+        assert_eq!(preset.graphic_bands[5], 6.0);
+        assert_eq!(preset.eq_preset, crate::dsp::EqPreset::Custom1.index());
+    }
+
+    #[test]
+    fn sound_preset_import_rejects_unrecognized_graphic_widths_and_versions() {
+        assert!(SavedSoundSetting::import_json(
+            r#"{"name":"Bad width","graphic_bands":[0,1,2,3,4,5,6,7,8,9,10]}"#
+        )
+        .is_err());
+        assert!(SavedSoundSetting::import_json(
+            r#"{"name":"Bad legacy width","bands":[0,1,2,3,4,5,6,7,8,9,10]}"#
+        )
+        .is_err());
+        assert!(SavedSoundSetting::import_json(
+            r#"{"version":3,"name":"Future preset","graphic_bands":[0,0,0,0,0,0,0,0,0,0]}"#
+        )
+        .is_err());
+    }
+
     #[test]
     fn sfnt_validator_accepts_embedded_sst_and_rejects_junk() {
-        assert!(valid_sfnt_face(include_bytes!("../assets/fonts/SSTRg.TTF"), 0));
-        assert!(!valid_sfnt_face(include_bytes!("../assets/fonts/SSTRg.TTF"), 1));
+        assert!(valid_sfnt_face(
+            include_bytes!("../assets/fonts/SSTRg.TTF"),
+            0
+        ));
+        assert!(!valid_sfnt_face(
+            include_bytes!("../assets/fonts/SSTRg.TTF"),
+            1
+        ));
         assert!(!valid_sfnt_face(b"not a font", 0));
         // Synthetic valid TTC header with 2 OTTO faces
         let mut ttc = Vec::new();
@@ -4168,7 +4724,9 @@ mod polish_tests {
             name: "Walkman Warmth".into(),
             eq_on: true,
             eq_preset: crate::dsp::EqPreset::Relaxed.index(),
-            bands: crate::dsp::EqPreset::Relaxed.factory_bands().unwrap_or_default(),
+            bands: crate::dsp::EqPreset::Relaxed
+                .factory_bands()
+                .unwrap_or_default(),
             dsee_ultimate: true,
             dc_phase_on: true,
             dc_phase_type: crate::dsp::DcPhaseType::BHigh.index(),
@@ -4204,6 +4762,7 @@ mod polish_tests {
                     format: "FLAC".into(),
                     duration: 180.0,
                     cover_path: PathBuf::new(),
+                    replay_gain_tags: Default::default(),
                 },
             );
         }
@@ -4249,6 +4808,7 @@ mod polish_tests {
                     format: "FLAC".into(),
                     duration: 200.0,
                     cover_path: PathBuf::new(),
+                    replay_gain_tags: Default::default(),
                 },
             );
         }
@@ -4304,7 +4864,10 @@ mod polish_tests {
         // 1) Fresh launch (no last_played / null) returns None -> nothing playing!
         assert!(parse_last_played(&json!({}), &songs).is_none());
         assert!(parse_last_played(&json!({"last_played": null}), &songs).is_none());
-        assert_eq!(encode_last_played(false, &songs, 1, 42.5, false, 0), Value::Null);
+        assert_eq!(
+            encode_last_played(false, &songs, 1, 42.5, false, 0),
+            Value::Null
+        );
 
         // 2) Active session encodes exact path, id, position, shuffled, repeat and restores paused
         let encoded = encode_last_played(true, &songs, 1, 94.376, true, 2);
@@ -4327,7 +4890,8 @@ mod polish_tests {
 
         // 4) Position within 0.5s of track end clamps cleanly to 0.0 so reopening starts fresh
         let near_end = encode_last_played(true, &songs, 1, 184.7, false, 0);
-        let (_, pos_end, _, _) = parse_last_played(&json!({"last_played": near_end}), &songs).unwrap();
+        let (_, pos_end, _, _) =
+            parse_last_played(&json!({"last_played": near_end}), &songs).unwrap();
         assert_eq!(pos_end, 0.0);
     }
     #[test]
@@ -4339,7 +4903,10 @@ mod polish_tests {
         for page in [Library, Albums, Artists, Genres, Favorites, HiRes] {
             assert_eq!(SortMode::for_page(page, "")[0], SortMode::Title);
         }
-        assert_eq!(SortMode::for_page(Collection, "album")[0], SortMode::TrackNo);
+        assert_eq!(
+            SortMode::for_page(Collection, "album")[0],
+            SortMode::TrackNo
+        );
         assert_eq!(SortMode::for_page(Transfers, "")[0], SortMode::Added);
     }
     #[test]
@@ -4388,13 +4955,20 @@ mod polish_tests {
         for step in 0..=64 {
             let vx = (sweep_x - blur_span) + (blur_span * 2.0) * (step as f32 / 64.0);
             let col = views::elrc_sweep_vertex_color(vx, sweep_x, blur_span, 1.0);
-            assert!(col.a() <= prev_a, "alpha must not spike at step {step}: {} > {prev_a}", col.a());
+            assert!(
+                col.a() <= prev_a,
+                "alpha must not spike at step {step}: {} > {prev_a}",
+                col.a()
+            );
             prev_a = col.a();
         }
         // Soft creamy luminance crest near mid-sweep (brighter green/blue than solid GOLD)
         assert!(mid.g() > sung.g() || mid.b() > sung.b());
         // Opacity fade scales cleanly to zero at viewport edges
-        assert_eq!(views::elrc_sweep_vertex_color(40.0, sweep_x, blur_span, 0.0).a(), 0);
+        assert_eq!(
+            views::elrc_sweep_vertex_color(40.0, sweep_x, blur_span, 0.0).a(),
+            0
+        );
         // Smart-Object blur underlay fades smoothly from glowing gold behind sung glyphs to transparent ahead
         let blur_sung = views::elrc_blur_underlay_color(40.0, sweep_x, blur_span, 1.0);
         let blur_unsung = views::elrc_blur_underlay_color(220.0, sweep_x, blur_span, 1.0);
@@ -4445,11 +5019,7 @@ mod polish_tests {
             owner_device_id: owner.into(),
         };
         let mut q = SharedPlayQueue::from_items(
-            vec![
-                make(0, 0, "pc"),
-                make(1, 1, "phone"),
-                make(2, 2, "pc"),
-            ],
+            vec![make(0, 0, "pc"), make(1, 1, "phone"), make(2, 2, "pc")],
             0,
             false,
             0,
@@ -4500,6 +5070,7 @@ mod polish_tests {
                 format: "FLAC  96 kHz / 24 bit".into(),
                 duration: 256.0,
                 cover_path: PathBuf::new(),
+                replay_gain_tags: Default::default(),
             },
         );
         // Active zero-storage LAN stream must live independently of stale local song 29!

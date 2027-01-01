@@ -23,10 +23,7 @@ pub fn current_activity() -> Option<winit::platform::android::activity::AndroidA
 }
 #[cfg(target_os = "android")]
 pub fn open(package: &str) -> Result<(), String> {
-    use jni::{
-        objects::{JObject, JValue},
-        JavaVM,
-    };
+    use jni::{objects::JValue, JavaVM};
     let activity = current_activity().ok_or("Android activity unavailable")?;
     if activity.activity_as_ptr().is_null() {
         return Err("Android activity unavailable".into());
@@ -34,8 +31,8 @@ pub fn open(package: &str) -> Result<(), String> {
     // NativeActivity owns the VM and the global activity reference for this event loop.
     let vm = unsafe { JavaVM::from_raw(activity.vm_as_ptr().cast()) }.map_err(|e| e.to_string())?;
     let mut env = vm.attach_current_thread().map_err(|e| e.to_string())?;
-    let owner = unsafe { JObject::from_raw(activity.activity_as_ptr().cast()) };
     let result = env.with_local_frame::<_, _, jni::errors::Error>(12, |e| {
+        let owner = crate::android_bt::local_ref_from_global(e, activity.activity_as_ptr().cast())?;
         let intent = e.new_object("android/content/Intent", "()V", &[])?;
         let target = match package {
             "connect" => Some((

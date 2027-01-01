@@ -1,4 +1,3 @@
-
 /// Shared boundary guard for animation clocks, phases, and opacity multipliers.
 /// Non-finite/negative values become zero; finite values are capped at the caller's bound.
 #[allow(dead_code)]
@@ -26,7 +25,14 @@ fn acoustic_ring_fade(elapsed: f32, ring: usize) -> f32 {
 
 impl App {
     fn choice(&self, c: &Canvas, y: f32, label: &str, on: bool) -> bool {
-        let feel = c.feel(Id::new(("choice-row", label)), 15., y - 20., 330., 40., GOLD);
+        let feel = c.feel(
+            Id::new(("choice-row", label)),
+            15.,
+            y - 20.,
+            330.,
+            40.,
+            GOLD,
+        );
         c.surface_glow(15., y, 330., 40., feel, false, GOLD);
         c.glow_label(
             22. + feel.hover * 1.5,
@@ -188,7 +194,13 @@ impl App {
         let d = c.pointer - pos2(180., y);
         let hovered = d.length() <= radius + 23.;
         if hovered {
-            c.attract(180. - radius - 20., y - radius - 20., (radius + 20.) * 2., (radius + 20.) * 2., GOLD);
+            c.attract(
+                180. - radius - 20.,
+                y - radius - 20.,
+                (radius + 20.) * 2.,
+                (radius + 20.) * 2.,
+                GOLD,
+            );
         }
         let dial_hot = ease(c.p.ctx().animate_bool_with_time(
             Id::new("dial-hot"),
@@ -196,7 +208,13 @@ impl App {
             0.22,
         ));
         if dial_hot > 0.015 {
-            c.glow_stroke_circle(c.at(180., y), radius * c.s, 2.2 * c.s, GOLD, 0.72 * dial_hot);
+            c.glow_stroke_circle(
+                c.at(180., y),
+                radius * c.s,
+                2.2 * c.s,
+                GOLD,
+                0.72 * dial_hot,
+            );
         }
         let wheel = c.p.ctx().input(|i| i.raw_scroll_delta.y);
         if hovered && wheel != 0. {
@@ -317,8 +335,15 @@ impl App {
         let mut y = 72.;
         if origin == Lyrics {
             c.fill(16., y, 328., 80., 14., rgba(14));
-            c.weight("SST Medium")
-                .label(28., y + 18., 220., 13.5, GOLD, "LYRIC TIMING OFFSET", false);
+            c.weight("SST Medium").label(
+                28.,
+                y + 18.,
+                220.,
+                13.5,
+                GOLD,
+                "LYRIC TIMING OFFSET",
+                false,
+            );
             c.weight("SST Bold").label(
                 248.,
                 y + 18.,
@@ -367,49 +392,173 @@ impl App {
         // (icon, label, optional right hint, target Page, special: 0=nav, 1=pick, 2=rescan, 3=sound)
         let mut entries: Vec<(&str, &str, String, Page, u8)> = match origin {
             Lyrics => vec![
-                ("btn_music_library_filter_all_songs_normal", "Load lyrics", String::new(), Menu, 1),
-                ("btn_audio_action_item_transition_to_library_normal", "Hide lyrics", String::new(), Now, 0),
-                ("btn_music_library_filter_hi_res_normal", "Song information", String::new(), Info, 0),
-                ("a_sca_eq_preset_off", "Source analysis", String::new(), Spectrum, 0),
-                ("a_mdr_navi_icon_main_inactive", "Sound & device", mode_hint, Sound, 3),
+                (
+                    "btn_music_library_filter_all_songs_normal",
+                    "Load lyrics",
+                    String::new(),
+                    Menu,
+                    1,
+                ),
+                (
+                    "btn_audio_action_item_transition_to_library_normal",
+                    "Hide lyrics",
+                    String::new(),
+                    Now,
+                    0,
+                ),
+                (
+                    "btn_music_library_filter_hi_res_normal",
+                    "Song information",
+                    String::new(),
+                    Info,
+                    0,
+                ),
+                (
+                    "a_sca_eq_preset_off",
+                    "Source analysis",
+                    String::new(),
+                    Spectrum,
+                    0,
+                ),
+                (
+                    "a_mdr_navi_icon_main_inactive",
+                    "Sound & device",
+                    mode_hint,
+                    Sound,
+                    3,
+                ),
                 ("__settings__", "Settings", String::new(), Settings, 0),
             ],
             Home | Library | Albums | Artists | Queue | Favorites | HiRes | Collection | Genres
             | Transfers | Playlists | Directories => {
                 let mut v = vec![
-                    ("btn_music_library_filter_folders_normal", "Music folders", folder_hint, Folder, 0),
-                    ("btn_audio_action_item_transition_to_library_normal", "Rescan library", if self.shell.scan.is_some() { "Scanning…".into() } else { String::new() }, Folder, 2),
-                    ("btn_listsort_handle_normal", "Play queue", format!("{} tracks", self.lib.songs.len()), Queue, 0),
+                    (
+                        "btn_music_library_filter_folders_normal",
+                        "Music folders",
+                        folder_hint,
+                        Folder,
+                        0,
+                    ),
+                    (
+                        "btn_audio_action_item_transition_to_library_normal",
+                        "Rescan library",
+                        if self.shell.scan.is_some() {
+                            "Scanning…".into()
+                        } else {
+                            String::new()
+                        },
+                        Folder,
+                        2,
+                    ),
+                    (
+                        "btn_listsort_handle_normal",
+                        "Play queue",
+                        format!("{} tracks", self.lib.songs.len()),
+                        Queue,
+                        0,
+                    ),
                     ("a_sca_eq_preset_off", "Sound & device", mode_hint, Sound, 3),
                     ("__settings__", "Settings", String::new(), Settings, 0),
                 ];
                 if !cfg!(target_os = "android") {
                     v.insert(
                         1,
-                        ("btn_music_library_filter_all_songs_normal", "Add files or lyrics", String::new(), Menu, 1),
+                        (
+                            "btn_music_library_filter_all_songs_normal",
+                            "Add files or lyrics",
+                            String::new(),
+                            Menu,
+                            1,
+                        ),
                     );
                 }
                 v
             }
             Sound | Effects | Devices | Volume => vec![
-                ("a_mdr_paired_device_icon", "Audio output", self.codec.clone(), Devices, 0),
+                (
+                    "a_mdr_paired_device_icon",
+                    "Audio output",
+                    self.codec.clone(),
+                    Devices,
+                    0,
+                ),
                 ("a_sca_eq_preset_off", "Sound & device", mode_hint, Sound, 3),
-                ("a_mdr_navi_icon_main_inactive", "Volume dial", format!("{}/120", self.volume()), Volume, 0),
-                ("btn_music_library_filter_hi_res_normal", "Source analysis", String::new(), Spectrum, 0),
+                (
+                    "a_mdr_navi_icon_main_inactive",
+                    "Volume dial",
+                    format!("{}/120", self.volume()),
+                    Volume,
+                    0,
+                ),
+                (
+                    "btn_music_library_filter_hi_res_normal",
+                    "Source analysis",
+                    String::new(),
+                    Spectrum,
+                    0,
+                ),
                 ("__settings__", "Settings", String::new(), Settings, 0),
             ],
             Info | Spectrum => vec![
-                ("a_sca_eq_preset_off", "Source analysis", String::new(), Spectrum, 0),
-                ("btn_music_library_filter_hi_res_normal", "Song information", String::new(), Info, 0),
-                ("a_mdr_navi_icon_main_inactive", "Sound & device", mode_hint, Sound, 3),
+                (
+                    "a_sca_eq_preset_off",
+                    "Source analysis",
+                    String::new(),
+                    Spectrum,
+                    0,
+                ),
+                (
+                    "btn_music_library_filter_hi_res_normal",
+                    "Song information",
+                    String::new(),
+                    Info,
+                    0,
+                ),
+                (
+                    "a_mdr_navi_icon_main_inactive",
+                    "Sound & device",
+                    mode_hint,
+                    Sound,
+                    3,
+                ),
                 ("__settings__", "Settings", String::new(), Settings, 0),
             ],
             _ => vec![
-                ("btn_music_library_filter_all_songs_normal", "Lyrics", String::new(), Lyrics, 0),
-                ("btn_listsort_handle_normal", "Play queue", String::new(), Queue, 0),
-                ("btn_music_library_filter_hi_res_normal", "Song information", String::new(), Info, 0),
-                ("a_sca_eq_preset_off", "Source analysis", String::new(), Spectrum, 0),
-                ("a_mdr_navi_icon_main_inactive", "Sound & device", mode_hint, Sound, 3),
+                (
+                    "btn_music_library_filter_all_songs_normal",
+                    "Lyrics",
+                    String::new(),
+                    Lyrics,
+                    0,
+                ),
+                (
+                    "btn_listsort_handle_normal",
+                    "Play queue",
+                    String::new(),
+                    Queue,
+                    0,
+                ),
+                (
+                    "btn_music_library_filter_hi_res_normal",
+                    "Song information",
+                    String::new(),
+                    Info,
+                    0,
+                ),
+                (
+                    "a_sca_eq_preset_off",
+                    "Source analysis",
+                    String::new(),
+                    Spectrum,
+                    0,
+                ),
+                (
+                    "a_mdr_navi_icon_main_inactive",
+                    "Sound & device",
+                    mode_hint,
+                    Sound,
+                    3,
+                ),
                 ("__settings__", "Settings", String::new(), Settings, 0),
             ],
         };
@@ -428,13 +577,31 @@ impl App {
             entries.insert(0, ("__connect__", "Connect", conn_hint, Connect, 0));
         }
         if PC && matches!(origin, Home | Library | Now) {
-            entries.push(("btn_music_library_filter_albums_normal", "Discman (Audio CD)", String::new(), Disc, 0));
+            entries.push((
+                "btn_music_library_filter_albums_normal",
+                "Discman (Audio CD)",
+                String::new(),
+                Disc,
+                0,
+            ));
         }
         if MOBILE && matches!(origin, Now | Home | Library) {
-            entries.push(("btn_music_library_filter_albums_normal", "Cassette deck", String::new(), Tape, 0));
+            entries.push((
+                "btn_music_library_filter_albums_normal",
+                "Cassette deck",
+                String::new(),
+                Tape,
+                0,
+            ));
         }
         if origin != Home {
-            entries.push(("a_asc_location_type_icon_home", "Home", String::new(), Home, 0));
+            entries.push((
+                "a_asc_location_type_icon_home",
+                "Home",
+                String::new(),
+                Home,
+                0,
+            ));
         }
         let row = ((c.h - y - 20.) / entries.len().max(1) as f32).clamp(44., 54.);
         for (i, (ico, label, hint, page, special)) in entries.into_iter().enumerate() {
@@ -713,10 +880,7 @@ impl App {
     }
     fn sa_switch(&self, c: &Canvas, id: Id, x: f32, y: f32, on: bool) -> bool {
         let feel = c.feel(id, x - 6., y - 16., 54., 32., GOLD);
-        let t = c
-            .p
-            .ctx()
-            .animate_bool_with_time(id.with("anim"), on, 0.22);
+        let t = c.p.ctx().animate_bool_with_time(id.with("anim"), on, 0.22);
         if feel.glow > 0.02 || on {
             c.glow_fill_pill(
                 x,
@@ -873,9 +1037,9 @@ impl App {
                 } else {
                     DIM
                 },
-                exclusive_override.filter(|_| fx.dsee_ultimate).unwrap_or(
-                    "Restores high-frequency harmonics & dynamic range.",
-                ),
+                exclusive_override
+                    .filter(|_| fx.dsee_ultimate)
+                    .unwrap_or("Restores high-frequency harmonics & dynamic range."),
                 false,
             );
             y += card_h + 14.;
@@ -932,10 +1096,9 @@ impl App {
                 let by = y + 156. + row as f32 * 38.;
                 let sel = active && fx.dc_phase_type == kind;
                 let feel = b.feel(Id::new(("dc-type", idx)), bx, by, 98., 31., GOLD);
-                let a = b
-                    .p
-                    .ctx()
-                    .animate_bool_with_time(Id::new(("dc-type-on", idx)), sel, 0.18);
+                let a =
+                    b.p.ctx()
+                        .animate_bool_with_time(Id::new(("dc-type-on", idx)), sel, 0.18);
                 b.fill(bx, by, 98., 31., 15.5, mix(rgba(24), GOLD, a));
                 b.weight("SST Medium").glow_text(
                     bx + 49.,
@@ -1050,10 +1213,9 @@ impl App {
                 let by = y + 174. + row as f32 * 38.;
                 let sel = active && fx.vinyl_mode == mode;
                 let feel = b.feel(Id::new(("vinyl-mode", idx)), bx, by, 150., 31., GOLD);
-                let a = b
-                    .p
-                    .ctx()
-                    .animate_bool_with_time(Id::new(("vinyl-mode-on", idx)), sel, 0.18);
+                let a =
+                    b.p.ctx()
+                        .animate_bool_with_time(Id::new(("vinyl-mode-on", idx)), sel, 0.18);
                 b.fill(bx, by, 150., 31., 15.5, mix(rgba(24), GOLD, a));
                 b.weight("SST Medium").glow_text(
                     bx + 75.,
@@ -1220,8 +1382,15 @@ impl App {
         let b = &sc;
 
         let mut y = 10.;
-        b.weight("SST Bold")
-            .label(20., y + 14., 230., 16., WHITE, "Saved sound settings", false);
+        b.weight("SST Bold").label(
+            20.,
+            y + 14.,
+            230.,
+            16.,
+            WHITE,
+            "Saved sound settings",
+            false,
+        );
         if self.pill(b, 272., y, 74., 30., "Done") {
             self.shell.preset_modal = false;
             self.shell.preset_detail = None;
@@ -1372,6 +1541,10 @@ impl App {
                         b.weight("SST Medium")
                             .label(168., ry, 162., 11.4, WHITE, &v, true);
                     }
+                    if self.pill(b, 24., y + card_h - 38., 312., 28., "Copy preset JSON") {
+                        b.p.ctx().copy_text(p.export_json());
+                        self.notice(format!("Copied  ·  {}", p.name));
+                    }
                 }
             } else {
                 b.weight("SST Bold").label(
@@ -1390,7 +1563,59 @@ impl App {
             y += card_h + 12.;
         }
 
-        if self.pill(b, 14., y + 4., 332., 36., "Reset Sound adjustment settings") {
+        if self.pill(b, 14., y + 4., 160., 32., "Import preset JSON") {
+            self.shell.preset_importing = !self.shell.preset_importing;
+            self.shell.preset_import_text.clear();
+        }
+        if self.shell.preset_importing {
+            y += 42.;
+            b.label(
+                18.,
+                y + 2.,
+                320.,
+                11.2,
+                DIM,
+                "Paste exported preset JSON below.",
+                false,
+            );
+            let edit_rect = b.rect(16., y + 17., 328., 76.);
+            let mut ui = Ui::new(
+                b.p.ctx().clone(),
+                Id::new("preset-import-json"),
+                UiBuilder::new().max_rect(edit_rect),
+            );
+            ui.add(
+                TextEdit::multiline(&mut self.shell.preset_import_text)
+                    .desired_rows(3)
+                    .char_limit(32_768),
+            );
+            if self.pill(b, 18., y + 100., 118., 28., "Import") {
+                match SavedSoundSetting::import_json(&self.shell.preset_import_text) {
+                    Ok(preset) => {
+                        if let Some(slot) =
+                            self.shell.saved_presets.iter().position(Option::is_none)
+                        {
+                            let name = preset.name.clone();
+                            self.shell.saved_presets[slot] = Some(preset);
+                            self.save();
+                            self.notice(format!("Imported  ·  {name}"));
+                            self.shell.preset_importing = false;
+                            self.shell.preset_import_text.clear();
+                        } else {
+                            self.notice("All saved preset slots are full. Delete a preset first.");
+                        }
+                    }
+                    Err(error) => self.notice(format!("Preset import failed: {error}")),
+                }
+            }
+            if self.pill(b, 146., y + 100., 88., 28., "Cancel") {
+                self.shell.preset_importing = false;
+                self.shell.preset_import_text.clear();
+            }
+            y += 138.;
+        }
+
+        if self.pill(b, 182., y + 4., 164., 32., "Reset settings") {
             self.reset_sound_adjustment();
         }
 
@@ -1684,7 +1909,9 @@ impl App {
                 }
             }
         }
-        if !cfg!(target_os = "linux") && self.pill(c, 20., 357., 320., 37., "Sound & headphone controls") {
+        if !cfg!(target_os = "linux")
+            && self.pill(c, 20., 357., 320., 37., "Sound & headphone controls")
+        {
             self.open_sound(2);
         }
         let y = 414.;
@@ -1936,7 +2163,10 @@ impl App {
             .enumerate()
             .map(|(id, s)| (&s.path, id))
             .collect();
-        paths.iter().filter_map(|p| lookup.get(p).copied()).collect()
+        paths
+            .iter()
+            .filter_map(|p| lookup.get(p).copied())
+            .collect()
     }
 
     fn render_modals(&mut self, c: &Canvas, full_screen: Rect) {
@@ -1955,7 +2185,11 @@ impl App {
         // Keep ambient glows inside the foreground modal layer (above dimmed backdrop).
         m.bloom = m.p.clone();
         m.pane = full_screen;
-        m.p.rect_filled(full_screen, 0., Color32::from_black_alpha((182.0 * u) as u8));
+        m.p.rect_filled(
+            full_screen,
+            0.,
+            Color32::from_black_alpha((182.0 * u) as u8),
+        );
 
         // Center-anchored modal scale + vertical glide + opacity
         let sc = 0.935 + 0.065 * u;
@@ -2059,7 +2293,15 @@ impl App {
                 row_h,
                 GOLD,
             );
-            c.surface_glow(cx + 8., ry + row_h * 0.5, cw - 16., row_h, feel, false, GOLD);
+            c.surface_glow(
+                cx + 8.,
+                ry + row_h * 0.5,
+                cw - 16.,
+                row_h,
+                feel,
+                false,
+                GOLD,
+            );
             if let Some(pp) = self.shell.artist_art.portrait_for(name) {
                 let (tex, _) = self.lib.cover(c.p.ctx(), &pp);
                 c.art(&tex, cx + 34., ry + row_h * 0.5, 34., 17.);
@@ -2179,10 +2421,8 @@ impl App {
         // Animated Acoustic Calibration Stage (60-120 FPS concentric Walkman Gold sonar)
         let stage_cx = cx + cw * 0.5;
         let stage_cy = cy + 128.;
-        let elapsed = finite_nonnegative(
-            (self.time - self.shell.nc_opt_started_at) as f32,
-            f32::MAX,
-        );
+        let elapsed =
+            finite_nonnegative((self.time - self.shell.nc_opt_started_at) as f32, f32::MAX);
         if running {
             for ring in 0..3 {
                 let p = acoustic_ring_phase(elapsed, ring);
@@ -2299,7 +2539,15 @@ impl App {
         };
         c.weight("SST Bold")
             .label(cx + 18., cy + 194., cw - 36., 15.5, WHITE, headline, true);
-        c.label(cx + 18., cy + 216., cw - 36., 11.6, rgba(176), &subline, true);
+        c.label(
+            cx + 18.,
+            cy + 216.,
+            cw - 36.,
+            11.6,
+            rgba(176),
+            &subline,
+            true,
+        );
 
         // Live Phase Stepper Box
         let box_x = cx + 18.;
@@ -2316,7 +2564,10 @@ impl App {
                             | OptimizerStatus::Optimizing
                             | OptimizerStatus::OptimizerEnd
                     ))
-                || (!running && opt.as_ref().is_some_and(|o| o.personal_measured == Some(true)));
+                || (!running
+                    && opt
+                        .as_ref()
+                        .is_some_and(|o| o.personal_measured == Some(true)));
             let val = if active {
                 "Measuring…".into()
             } else if finished {
@@ -2368,11 +2619,7 @@ impl App {
         );
         for (i, (label, val, active, finished)) in stages.iter().enumerate() {
             let ry = box_y + 5. + i as f32 * row_h + row_h * 0.5;
-            let dot_col = if *active || *finished {
-                GOLD
-            } else {
-                rgba(76)
-            };
+            let dot_col = if *active || *finished { GOLD } else { rgba(76) };
             if *active {
                 c.glow_fill_circle(box_x + 16., ry, 3.8, GOLD, 0.68);
             }
@@ -2387,7 +2634,11 @@ impl App {
                 ry,
                 148.,
                 12.2,
-                if *active || *finished { WHITE } else { rgba(154) },
+                if *active || *finished {
+                    WHITE
+                } else {
+                    rgba(154)
+                },
                 label,
                 false,
             );
@@ -2426,7 +2677,14 @@ impl App {
             let bw = 148.;
             let bx = cx + (cw - bw) * 0.5;
             let feel = c.feel(Id::new("nc-opt-cancel"), bx, btn_y, bw, btn_h, GOLD);
-            c.fill(bx, btn_y, bw, btn_h, 18., mix(rgba(28), rgba(44), feel.hover));
+            c.fill(
+                bx,
+                btn_y,
+                bw,
+                btn_h,
+                18.,
+                mix(rgba(28), rgba(44), feel.hover),
+            );
             c.p.rect_stroke(
                 c.rect(bx, btn_y, bw, btn_h),
                 18. * c.s,
@@ -2452,8 +2710,15 @@ impl App {
                 Stroke::new(0.85 * c.s, mix(rgba(52), GOLD, lf.glow * 0.5)),
                 StrokeKind::Inside,
             );
-            c.weight("SST Medium")
-                .label(lx, btn_y + btn_h * 0.5, bw, 12.6, WHITE, left_label, true);
+            c.weight("SST Medium").label(
+                lx,
+                btn_y + btn_h * 0.5,
+                bw,
+                12.6,
+                WHITE,
+                left_label,
+                true,
+            );
 
             let right_label = if done { "Done" } else { "Start" };
             let rf = c.feel(Id::new("nc-opt-right"), rx, btn_y, bw, btn_h, GOLD);
@@ -2515,7 +2780,10 @@ impl App {
         c.p.rect_stroke(
             card,
             18. * c.s,
-            Stroke::new(1.0 * c.s, Color32::from_rgba_unmultiplied(255, 255, 255, 28)),
+            Stroke::new(
+                1.0 * c.s,
+                Color32::from_rgba_unmultiplied(255, 255, 255, 28),
+            ),
             StrokeKind::Inside,
         );
         card
@@ -2563,7 +2831,10 @@ impl App {
         c.p.rect_stroke(
             c.rect(cx + 16., cy + 16., 52., 52.),
             8. * c.s,
-            Stroke::new(0.8 * c.s, Color32::from_rgba_unmultiplied(255, 255, 255, 34)),
+            Stroke::new(
+                0.8 * c.s,
+                Color32::from_rgba_unmultiplied(255, 255, 255, 34),
+            ),
             StrokeKind::Inside,
         );
 
@@ -2573,8 +2844,15 @@ impl App {
         c.weight("SST Bold")
             .label(text_x, cy + 24., text_w, 15.0, WHITE, &title, false);
         let artist_disp = format_artists(&artist);
-        c.weight("SST Medium")
-            .label(text_x, cy + 43., text_w, 12.5, rgba(196), &artist_disp, false);
+        c.weight("SST Medium").label(
+            text_x,
+            cy + 43.,
+            text_w,
+            12.5,
+            rgba(196),
+            &artist_disp,
+            false,
+        );
         let spec = if format_str.is_empty() {
             dur_str
         } else {
@@ -2698,7 +2976,15 @@ impl App {
                 row_h,
                 GOLD,
             );
-            rc.surface_glow(cx + 8., ry + row_h * 0.5, cw - 16., row_h, feel, false, GOLD);
+            rc.surface_glow(
+                cx + 8.,
+                ry + row_h * 0.5,
+                cw - 16.,
+                row_h,
+                feel,
+                false,
+                GOLD,
+            );
             let danger = matches!(code, 7 | 8);
             let base_col = if danger {
                 Color32::from_rgb(240, 146, 136)
@@ -2724,7 +3010,13 @@ impl App {
             } else {
                 // Crisp Walkman "(i)" info emblem
                 if feel.glow > 0.02 {
-                    rc.glow_stroke_circle(rc.at(ix, iy), 8.2 * rc.s, 1.35 * rc.s, GOLD, feel.glow * 0.72);
+                    rc.glow_stroke_circle(
+                        rc.at(ix, iy),
+                        8.2 * rc.s,
+                        1.35 * rc.s,
+                        GOLD,
+                        feel.glow * 0.72,
+                    );
                 }
                 rc.p.circle_stroke(rc.at(ix, iy), 8.2 * rc.s, Stroke::new(1.35 * rc.s, ink));
                 rc.circle(ix, iy - 3.2, 1.15, ink);
@@ -2750,18 +3042,14 @@ impl App {
             match code {
                 0 => {
                     self.dismiss_modal();
-                    self.q = self
-                        .queue
-                        .update(&json!({"op":"playNext","id":song_id}));
+                    self.q = self.queue.update(&json!({"op":"playNext","id":song_id}));
                     self.sync_bg_deck();
                     self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
                     self.notice("Playing next");
                 }
                 1 => {
                     self.dismiss_modal();
-                    self.q = self
-                        .queue
-                        .update(&json!({"op":"append","id":song_id}));
+                    self.q = self.queue.update(&json!({"op":"append","id":song_id}));
                     self.sync_bg_deck();
                     self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
                     self.notice("Added to play queue");
@@ -2802,9 +3090,7 @@ impl App {
                 }
                 7 => {
                     self.dismiss_modal();
-                    self.q = self
-                        .queue
-                        .update(&json!({"op":"remove","id":song_id}));
+                    self.q = self.queue.update(&json!({"op":"remove","id":song_id}));
                     self.sync_bg_deck();
                     self.shell.list_rev = self.shell.list_rev.wrapping_add(1);
                     self.save();
@@ -2847,12 +3133,24 @@ impl App {
 
         let cw = 328.;
         let cx = (360. - cw) * 0.5;
-        let ch = 128. + if visible_rows == 0 { 44. } else { visible_rows as f32 * 52. } + 14.;
+        let ch =
+            128. + if visible_rows == 0 {
+                44.
+            } else {
+                visible_rows as f32 * 52.
+            } + 14.;
         let cy = ((c.h - ch) * 0.5).max(18.);
         let card = Self::draw_modal_card(c, cx, cy, cw, ch);
 
-        c.weight("SST Bold")
-            .label(cx + 18., cy + 25., cw - 60., 16., WHITE, "Add to playlist", false);
+        c.weight("SST Bold").label(
+            cx + 18.,
+            cy + 25.,
+            cw - 60.,
+            16.,
+            WHITE,
+            "Add to playlist",
+            false,
+        );
         c.label(cx + 18., cy + 44., cw - 60., 12., DIM, &song_title, false);
 
         let close_feel = c.feel(
@@ -2944,7 +3242,12 @@ impl App {
                 .enumerate()
                 .rev()
                 .map(|(orig_idx, (name, paths))| {
-                    (orig_idx, name.clone(), paths.len(), paths.contains(&song_path))
+                    (
+                        orig_idx,
+                        name.clone(),
+                        paths.len(),
+                        paths.contains(&song_path),
+                    )
                 })
                 .collect();
             let mut picked: Option<usize> = None;
@@ -3057,7 +3360,14 @@ impl App {
         );
 
         let input_y = cy + 68.;
-        c.fill(cx + 18., input_y, cw - 36., 38., 10., Color32::from_rgb(13, 14, 18));
+        c.fill(
+            cx + 18.,
+            input_y,
+            cw - 36.,
+            38.,
+            10.,
+            Color32::from_rgb(13, 14, 18),
+        );
         c.p.rect_stroke(
             c.rect(cx + 18., input_y, cw - 36., 38.),
             10. * c.s,
@@ -3071,7 +3381,9 @@ impl App {
         let mut ui = Ui::new(
             c.p.ctx().clone(),
             Id::new("playlist-name-ui"),
-            UiBuilder::new().layer_id(c.p.layer_id()).max_rect(edit_rect),
+            UiBuilder::new()
+                .layer_id(c.p.layer_id())
+                .max_rect(edit_rect),
         );
         ui.set_clip_rect(edit_rect);
         let resp = ui.put(
@@ -3123,9 +3435,7 @@ impl App {
             self.dismiss_modal();
         } else if submit {
             let ok = match &dlg {
-                PlaylistDialog::Create { name, add_song } => {
-                    self.create_playlist(name, *add_song)
-                }
+                PlaylistDialog::Create { name, add_song } => self.create_playlist(name, *add_song),
                 PlaylistDialog::Rename { idx, name } => self.rename_playlist(*idx, name),
             };
             if ok {
@@ -3230,7 +3540,15 @@ impl App {
                 row_h,
                 GOLD,
             );
-            c.surface_glow(cx + 8., ry + row_h * 0.5, cw - 16., row_h, feel, false, GOLD);
+            c.surface_glow(
+                cx + 8.,
+                ry + row_h * 0.5,
+                cw - 16.,
+                row_h,
+                feel,
+                false,
+                GOLD,
+            );
             let ink = if danger {
                 mix(Color32::from_rgb(240, 146, 136), WHITE, feel.glow * 0.3)
             } else {
@@ -3239,7 +3557,17 @@ impl App {
             if icon == "__connect__" {
                 self.draw_connect_icon(c, cx + 30., ry + row_h * 0.5, ink, feel.glow, false);
             } else {
-                self.glow_icon(c, icon, cx + 30., ry + row_h * 0.5, 20., 20., ink, GOLD, feel.glow);
+                self.glow_icon(
+                    c,
+                    icon,
+                    cx + 30.,
+                    ry + row_h * 0.5,
+                    20.,
+                    20.,
+                    ink,
+                    GOLD,
+                    feel.glow,
+                );
             }
             c.weight("SST Medium").glow_label(
                 cx + 54. + feel.hover * 1.5,
@@ -3347,7 +3675,9 @@ impl App {
                 let echo_r = (wave_r - far * 0.18).max(0.);
                 let decay = (1. - ease((age - 0.20) / 0.80)) * ease(age * 8.5);
                 let crest_w = (pitch * 3.1).max(far * 0.11);
-                if ![wave_r, echo_r, decay, crest_w, stage.s].iter().all(|v| v.is_finite())
+                if ![wave_r, echo_r, decay, crest_w, stage.s]
+                    .iter()
+                    .all(|v| v.is_finite())
                     || crest_w <= 0.0
                     || stage.s <= 0.0
                 {
@@ -3361,7 +3691,10 @@ impl App {
                 let y0 = card.top();
                 for gy in 0..rows {
                     for gx in 0..cols {
-                        let pt = pos2(x0 + (gx as f32 + 0.5) * pitch, y0 + (gy as f32 + 0.5) * pitch);
+                        let pt = pos2(
+                            x0 + (gx as f32 + 0.5) * pitch,
+                            y0 + (gy as f32 + 0.5) * pitch,
+                        );
                         let dist = (pt - logo_center).length();
                         if !dist.is_finite() {
                             continue;
@@ -3392,7 +3725,8 @@ impl App {
                             &mut discs,
                             pt,
                             dr,
-                            mix(GOLD, WHITE, 0.32 * energy).safe_gamma_multiply((0.24 + 0.76 * energy).min(1.)),
+                            mix(GOLD, WHITE, 0.32 * energy)
+                                .safe_gamma_multiply((0.24 + 0.76 * energy).min(1.)),
                         );
                     }
                 }
@@ -3452,13 +3786,9 @@ impl App {
                 _ => ("Updating Walkman…".into(), String::new(), 0.0),
             };
 
-            stage.weight("SST Bold").text(
-                cx + cw * 0.5,
-                cy + 252.,
-                15.5,
-                WHITE,
-                &headline,
-            );
+            stage
+                .weight("SST Bold")
+                .text(cx + cw * 0.5, cy + 252., 15.5, WHITE, &headline);
             stage.text(cx + cw * 0.5, cy + 275., 12., GOLD, &detail);
 
             // Razor-thin champagne gold progress bar with luminous tip
@@ -3578,7 +3908,14 @@ impl App {
         let note_y = cy + 146.;
         let note_w = cw - 36.;
         let note_h = 166.;
-        c.fill(note_x, note_y, note_w, note_h, 12., Color32::from_rgb(12, 13, 17));
+        c.fill(
+            note_x,
+            note_y,
+            note_w,
+            note_h,
+            12.,
+            Color32::from_rgb(12, 13, 17),
+        );
         c.p.rect_stroke(
             c.rect(note_x, note_y, note_w, note_h),
             12. * c.s,
@@ -3602,8 +3939,11 @@ impl App {
             self.time,
         );
         let note_clip = c.rect(note_x + 4., note_y + 4., note_w - 8., note_h - 8.);
-        c.p.with_clip_rect(note_clip)
-            .galley(c.at(note_x + 12., note_y + 9. - note_scroll), galley, WHITE);
+        c.p.with_clip_rect(note_clip).galley(
+            c.at(note_x + 12., note_y + 9. - note_scroll),
+            galley,
+            WHITE,
+        );
         // Subtle top/bottom fade cues + slim gold scrollbar when notes exceed the frame height
         if max_scroll > 1.0 {
             let track_x = note_x + note_w - 6.5;
@@ -3612,7 +3952,14 @@ impl App {
             c.fill(track_x, track_y, 2.5, track_h, 1.25, rgba(28));
             let thumb_h = (track_h * (note_h / (text_h + 18.))).clamp(22., track_h);
             let thumb_y = track_y + (track_h - thumb_h) * (note_scroll / max_scroll);
-            c.fill(track_x, thumb_y, 2.5, thumb_h, 1.25, GOLD.safe_gamma_multiply(0.78));
+            c.fill(
+                track_x,
+                thumb_y,
+                2.5,
+                thumb_h,
+                1.25,
+                GOLD.safe_gamma_multiply(0.78),
+            );
             if note_scroll > 3.0 {
                 c.fill(
                     note_x + 2.,
@@ -3650,7 +3997,15 @@ impl App {
             GOLD,
         );
         if upd_feel.glow > 0.015 {
-            c.glow_fill_pill(cx + 30. + half, btn_y, half, 40., 20., GOLD, 0.65 * upd_feel.glow);
+            c.glow_fill_pill(
+                cx + 30. + half,
+                btn_y,
+                half,
+                40.,
+                20.,
+                GOLD,
+                0.65 * upd_feel.glow,
+            );
         }
         c.fill(
             cx + 30. + half,
@@ -3684,15 +4039,27 @@ impl App {
         let cw = 324.;
         let row_h = 38.;
         let filter_rows = filters.len().div_ceil(3);
-        let ch = 66. + 22. + modes.len() as f32 * row_h + 18. + 24. + filter_rows as f32 * 36. + 54.;
+        let ch =
+            66. + 22. + modes.len() as f32 * row_h + 18. + 24. + filter_rows as f32 * 36. + 54.;
         let cx = (360. - cw) * 0.5;
         let cy = ((c.h - ch) * 0.5).max(16.);
         let card = Self::draw_modal_card(c, cx, cy, cw, ch);
 
-        c.weight("SST Bold")
-            .label(cx + 18., cy + 28., cw - 110., 15.5, WHITE, "Sort & Filter", false);
+        c.weight("SST Bold").label(
+            cx + 18.,
+            cy + 28.,
+            cw - 110.,
+            15.5,
+            WHITE,
+            "Sort & Filter",
+            false,
+        );
         // Quick direction toggle pill in top header
-        let dir_lbl = if self.shell.sort_desc { "Desc ↓" } else { "Asc ↑" };
+        let dir_lbl = if self.shell.sort_desc {
+            "Desc ↓"
+        } else {
+            "Asc ↑"
+        };
         let dir_feel = c.feel(
             Id::new("sort-dir-toggle"),
             cx + cw - 114.,
@@ -3707,7 +4074,11 @@ impl App {
             68.,
             26.,
             13.,
-            mix(rgba(24), Color32::from_rgb(40, 33, 20), dir_feel.hover * 0.7),
+            mix(
+                rgba(24),
+                Color32::from_rgb(40, 33, 20),
+                dir_feel.hover * 0.7,
+            ),
         );
         c.p.rect_stroke(
             c.rect(cx + cw - 114., cy + 14., 68., 26.),
@@ -3764,7 +4135,15 @@ impl App {
                 row_h,
                 GOLD,
             );
-            c.surface_glow(cx + 10., ry + row_h * 0.5, cw - 20., row_h, feel, selected, GOLD);
+            c.surface_glow(
+                cx + 10.,
+                ry + row_h * 0.5,
+                cw - 20.,
+                row_h,
+                feel,
+                selected,
+                GOLD,
+            );
             c.weight(if selected { "SST Bold" } else { "SST Medium" })
                 .glow_label(
                     cx + 22. + feel.hover * 1.5,
@@ -3813,10 +4192,9 @@ impl App {
             let fy = y + row as f32 * 36.;
             let sel = flt == eff_filter;
             let feel = c.feel(Id::new(("filter-chip", i)), fx, fy, chip_w, 29., GOLD);
-            let a = c
-                .p
-                .ctx()
-                .animate_bool_with_time(Id::new(("filter-chip-on", i)), sel, 0.16);
+            let a =
+                c.p.ctx()
+                    .animate_bool_with_time(Id::new(("filter-chip-on", i)), sel, 0.16);
             c.fill(fx, fy, chip_w, 29., 14.5, mix(rgba(22), GOLD, a));
             if !sel {
                 c.p.rect_stroke(
@@ -3858,7 +4236,14 @@ impl App {
         }
         let done_x = cx + 30. + bw;
         let df = c.feel(Id::new("sort-modal-done"), done_x, btn_y, bw, 34., GOLD);
-        c.fill(done_x, btn_y, bw, 34., 17., mix(GOLD, WHITE, df.hover * 0.15));
+        c.fill(
+            done_x,
+            btn_y,
+            bw,
+            34.,
+            17.,
+            mix(GOLD, WHITE, df.hover * 0.15),
+        );
         c.weight("SST Bold").text(
             done_x + bw * 0.5,
             btn_y + 17.,
@@ -3907,7 +4292,8 @@ impl App {
             "Quit",
         );
 
-        let enter_confirm = !self.shell.modal_closing && c.p.ctx().input(|i| i.key_pressed(Key::Enter));
+        let enter_confirm =
+            !self.shell.modal_closing && c.p.ctx().input(|i| i.key_pressed(Key::Enter));
         if qf.clicked || enter_confirm {
             self.begin_quit_outro();
         } else if cancel || (c.clicked && !card.contains(c.at(c.pointer.x, c.pointer.y))) {
@@ -3915,7 +4301,6 @@ impl App {
         }
     }
 }
-
 
 #[cfg(test)]
 mod acoustic_animation_tests {
@@ -3944,8 +4329,15 @@ mod acoustic_animation_tests {
     #[test]
     fn acoustic_ring_phase_and_fade_are_finite_and_bounded() {
         for elapsed in [
-            f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -0.0, -10.0, 0.0,
-            f32::MAX, 12.5, 0.375,
+            f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            -0.0,
+            -10.0,
+            0.0,
+            f32::MAX,
+            12.5,
+            0.375,
         ] {
             for ring in 0..3 {
                 let phase = acoustic_ring_phase(elapsed, ring);

@@ -49,21 +49,26 @@ public class WmApkProvider extends ContentProvider {
         return target;
     }
 
+    private static boolean isCrashLogUri(Uri uri) {
+        return uri != null && "crash-log".equals(uri.getLastPathSegment());
+    }
+
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
-        File target = "crash-log".equals(uri.getLastPathSegment()) ? resolveCrashLog(uri) : resolveApk(uri);
+        File target = isCrashLogUri(uri) ? resolveCrashLog(uri) : resolveApk(uri);
         return ParcelFileDescriptor.open(target, ParcelFileDescriptor.MODE_READ_ONLY);
     }
 
     @Override
     public String getType(Uri uri) {
-        return "crash-log".equals(uri.getLastPathSegment()) ? "text/plain" : "application/vnd.android.package-archive";
+        if (uri == null) return null;
+        return isCrashLogUri(uri) ? "text/plain" : "application/vnd.android.package-archive";
     }
 
     @Override
     public Cursor query(Uri uri, String[] projection, String selection, String[] selectionArgs, String sortOrder) {
         try {
-            File f = "crash-log".equals(uri.getLastPathSegment()) ? resolveCrashLog(uri) : resolveApk(uri);
+            File f = isCrashLogUri(uri) ? resolveCrashLog(uri) : resolveApk(uri);
             String[] cols = (projection != null && projection.length > 0)
                 ? projection
                 : new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE};

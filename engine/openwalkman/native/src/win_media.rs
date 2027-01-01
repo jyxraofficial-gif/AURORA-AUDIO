@@ -4,7 +4,7 @@
 
 use std::sync::{
     mpsc::{self, Receiver, Sender},
-    Arc, Condvar, Mutex,
+    Arc, Mutex,
 };
 use windows::{
     core::HSTRING,
@@ -51,7 +51,7 @@ pub struct MediaMeta {
 pub struct MediaSender {
     meta_tx: Sender<MediaMeta>,
     taskbar: Option<crate::win_taskbar::Updates>,
-    wake: Arc<(Mutex<u64>, Condvar)>,
+    wake: Arc<crate::media_wake::MediaWake>,
 }
 
 impl MediaSender {
@@ -76,13 +76,17 @@ pub struct MediaBridge {
 }
 
 impl MediaBridge {
-    pub fn start(wake: Arc<(Mutex<u64>, Condvar)>) -> Option<Self> {
+    pub fn start(wake: Arc<crate::media_wake::MediaWake>) -> Option<Self> {
         if std::env::var_os("WM_PREVIEW").is_some() {
             return None;
         }
         let (meta_tx, meta_rx) = mpsc::channel::<MediaMeta>();
         let (cmd_tx, cmd_rx) = mpsc::channel::<MediaCommand>();
-        let sender = MediaSender { meta_tx, taskbar: None, wake: wake.clone() };
+        let sender = MediaSender {
+            meta_tx,
+            taskbar: None,
+            wake: wake.clone(),
+        };
         let smtc_tx = cmd_tx.clone();
         let _ = std::thread::Builder::new()
             .name("wm-win-smtc".into())
@@ -115,11 +119,8 @@ impl MediaBridge {
     }
 }
 
-fn trigger_wake(wake: &Arc<(Mutex<u64>, Condvar)>) {
-    if let Ok(mut seq) = wake.0.lock() {
-        *seq = seq.wrapping_add(1);
-        wake.1.notify_all();
-    }
+fn trigger_wake(wake: &Arc<crate::media_wake::MediaWake>) {
+    wake.notify_all();
 }
 
 fn build_thumbnail(bytes: &[u8]) -> windows::core::Result<RandomAccessStreamReference> {
@@ -160,7 +161,7 @@ fn win_to_repeat(mode: MediaPlaybackAutoRepeatMode) -> u8 {
 fn run_smtc(
     meta_rx: Receiver<MediaMeta>,
     cmd_tx: Sender<MediaCommand>,
-    wake: Arc<(Mutex<u64>, Condvar)>,
+    wake: Arc<crate::media_wake::MediaWake>,
 ) {
     let init_ok = unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.is_ok();
     let _ = run_smtc_inner(meta_rx, cmd_tx, wake);
@@ -172,10 +173,12 @@ fn run_smtc(
 fn run_smtc_inner(
     meta_rx: Receiver<MediaMeta>,
     cmd_tx: Sender<MediaCommand>,
-    wake: Arc<(Mutex<u64>, Condvar)>,
+    wake: Arc<crate::media_wake::MediaWake>,
 ) -> windows::core::Result<()> {
     let player = MediaPlayer::new()?;
-    let _ = player.CommandManager().and_then(|cm| cm.SetIsEnabled(false));
+    let _ = player
+        .CommandManager()
+        .and_then(|cm| cm.SetIsEnabled(false));
     let smtc: SystemMediaTransportControls = player.SystemMediaTransportControls()?;
     smtc.SetIsEnabled(true)?;
     smtc.SetIsPlayEnabled(true)?;
@@ -275,10 +278,15 @@ fn run_smtc_inner(
         let _ = smtc.SetAutoRepeatMode(repeat_to_win(meta.repeat));
 
         let metadata_changed = previous.as_ref().is_none_or(|old| {
-            old.title != meta.title || old.artist != meta.artist ||
-            old.album != meta.album || old.art_path != meta.art_path
+            old.title != meta.title
+                || old.artist != meta.artist
+                || old.album != meta.album
+                || old.art_path != meta.art_path
         });
-        if let Some(updater) = metadata_changed.then(|| smtc.DisplayUpdater().ok()).flatten() {
+        if let Some(updater) = metadata_changed
+            .then(|| smtc.DisplayUpdater().ok())
+            .flatten()
+        {
             let _ = updater.ClearAll();
             let _ = updater.SetType(MediaPlaybackType::Music);
             if let Ok(music) = updater.MusicProperties() {
@@ -286,7 +294,8 @@ fn run_smtc_inner(
                 let _ = music.SetArtist(&HSTRING::from(meta.artist.as_str()));
                 let _ = music.SetAlbumTitle(&HSTRING::from(meta.album.as_str()));
             }
-            if let Some(thumb) = std::fs::read(&meta.art_path).ok()
+            if let Some(thumb) = std::fs::read(&meta.art_path)
+                .ok()
                 .and_then(|bytes| build_thumbnail(&bytes).ok())
             {
                 let _ = updater.SetThumbnail(&thumb);

@@ -87,6 +87,7 @@ impl SortMode {
             ],
         }
     }
+
     fn effective(self, page: Page, group_kind: &str) -> Self {
         let valid = Self::for_page(page, group_kind);
         if valid.contains(&self) {
@@ -122,8 +123,20 @@ impl SortMode {
     fn pill_label(self, _page: Page, desc: bool) -> String {
         let arrow = if desc { "↓" } else { "↑" };
         match self {
-            Self::Added => if desc { "Added ↓".into() } else { "Added ↑".into() },
-            Self::Title => if desc { "Z–A".into() } else { "A–Z".into() },
+            Self::Added => {
+                if desc {
+                    "Added ↓".into()
+                } else {
+                    "Added ↑".into()
+                }
+            }
+            Self::Title => {
+                if desc {
+                    "Z–A".into()
+                } else {
+                    "A–Z".into()
+                }
+            }
             Self::Artist => format!("Artist {arrow}"),
             Self::Album => format!("Album {arrow}"),
             Self::TrackNo => format!("Track {arrow}"),
@@ -222,7 +235,18 @@ impl BrowseEntry {
 
 #[derive(Default)]
 struct RowCache {
-    key: (u8, usize, u8, bool, u8, String, &'static str, String, u64, u64),
+    key: (
+        u8,
+        usize,
+        u8,
+        bool,
+        u8,
+        String,
+        &'static str,
+        String,
+        u64,
+        u64,
+    ),
     items: Vec<BrowseEntry>,
     people: Vec<String>,
     counts: Vec<usize>,
@@ -280,7 +304,11 @@ impl SharedPlayQueue {
     ) -> Self {
         let len = items.len();
         let order: Vec<usize> = (0..len).collect();
-        let index = if len == 0 { 0 } else { current_index.min(len - 1) };
+        let index = if len == 0 {
+            0
+        } else {
+            current_index.min(len - 1)
+        };
         Self {
             items,
             order,
@@ -554,12 +582,101 @@ impl ScrollPhysics {
         self.offset
     }
 }
+const SOUND_PRESET_VERSION: u64 = 2;
+const LEGACY_GRAPHIC_TO_10: [usize; 10] = [2, 5, 8, 11, 14, 17, 20, 23, 26, 29];
+
+fn sound_bands(value: Option<&Value>, key: &str) -> Result<[f32; 10], String> {
+    let mut bands = [0.0; 10];
+    let Some(value) = value else {
+        return Ok(bands);
+    };
+    let values = value
+        .as_array()
+        .ok_or_else(|| format!("{key} must be an array"))?;
+    if values.len() > bands.len() {
+        return Err(format!("{key} has {} bands; expected at most 10", values.len()));
+    }
+    for (index, value) in values.iter().enumerate() {
+        let gain = value
+            .as_f64()
+            .ok_or_else(|| format!("{key}[{index}] must be a finite number"))?
+            as f32;
+        if !gain.is_finite() {
+            return Err(format!("{key}[{index}] must be finite"));
+        }
+        bands[index] = gain.clamp(-10.0, 10.0);
+    }
+    Ok(bands)
+}
+
+fn migrated_graphic_bands(
+    value: Option<&Value>,
+    version: u64,
+    legacy_bands: [f32; 10],
+) -> Result<[f32; 10], String> {
+    if !(1..=SOUND_PRESET_VERSION).contains(&version) {
+        return Err(format!("unsupported sound preset version {version}"));
+    }
+    let Some(value) = value else {
+        return Ok(legacy_bands);
+    };
+    let values = value
+        .as_array()
+        .ok_or_else(|| "graphic_bands must be an array".to_owned())?;
+    let mut graphic = [0.0; 10];
+    match values.len() {
+        10 => {
+            for (index, value) in values.iter().enumerate() {
+                let gain = value
+                    .as_f64()
+                    .ok_or_else(|| format!("graphic_bands[{index}] must be a finite number"))?
+                    as f32;
+                if !gain.is_finite() {
+                    return Err(format!("graphic_bands[{index}] must be finite"));
+                }
+                graphic[index] = gain.clamp(-10.0, 10.0);
+            }
+        }
+        31 if version == 1 => {
+            for (dst, source_index) in graphic.iter_mut().zip(LEGACY_GRAPHIC_TO_10) {
+                let gain = values[source_index]
+                    .as_f64()
+                    .ok_or_else(|| {
+                        format!("graphic_bands[{source_index}] must be a finite number")
+                    })? as f32;
+                if !gain.is_finite() {
+                    return Err(format!("graphic_bands[{source_index}] must be finite"));
+                }
+                *dst = gain.clamp(-12.0, 12.0);
+            }
+            for (dst, legacy) in graphic.iter_mut().zip(legacy_bands) {
+                *dst = (*dst + legacy).clamp(-10.0, 10.0);
+            }
+        }
+        width => {
+            return Err(format!(
+                "graphic_bands has {width} bands; version {version} supports 10{}",
+                if version == 1 { " or legacy 31" } else { "" }
+            ));
+        }
+    }
+    if version == 1 && values.len() == 10 {
+        for (dst, legacy) in graphic.iter_mut().zip(legacy_bands) {
+            *dst = (*dst + legacy).clamp(-10.0, 10.0);
+        }
+    }
+    Ok(graphic)
+}
+
 #[derive(Clone, Debug, PartialEq)]
 struct SavedSoundSetting {
     name: String,
     eq_on: bool,
     eq_preset: usize,
     bands: [f32; 10],
+    graphic_bands: [f32; 10],
+    parametric_bands: [crate::dsp::ParametricBand; 5],
+    preamp_db: f32,
     dsee_ultimate: bool,
     dc_phase_on: bool,
     dc_phase_type: usize,
@@ -571,10 +688,14 @@ struct SavedSoundSetting {
 impl SavedSoundSetting {
     fn to_json(&self) -> Value {
         json!({
+            "version": SOUND_PRESET_VERSION,
             "name": self.name,
             "eq_on": self.eq_on,
             "eq_preset": self.eq_preset,
-            "bands": self.bands,
+            "bands": self.graphic_bands,
+            "graphic_bands": self.graphic_bands,
+            "parametric_bands": self.parametric_bands.iter().map(|band| band.to_json()).collect::<Vec<_>>(),
+            "preamp_db": self.preamp_db,
             "dsee_ultimate": self.dsee_ultimate,
             "dc_phase_on": self.dc_phase_on,
             "dc_phase_type": self.dc_phase_type,
@@ -583,45 +704,122 @@ impl SavedSoundSetting {
             "vinyl_mode": self.vinyl_mode,
         })
     }
-    fn from_json(v: &Value) -> Option<Self> {
-        let name = v.get("name")?.as_str()?.trim().to_owned();
-        if name.is_empty() {
-            return None;
+    fn from_json(v: &Value) -> Result<Self, String> {
+        let version = v
+            .get("version")
+            .and_then(Value::as_u64)
+            .unwrap_or(1);
+        if !(1..=SOUND_PRESET_VERSION).contains(&version) {
+            return Err(format!("unsupported sound preset version {version}"));
         }
-        let mut bands = [0.0f32; 10];
-        if let Some(arr) = v.get("bands").and_then(|x| x.as_array()) {
-            for (dst, src) in bands.iter_mut().zip(arr) {
-                *dst = (src.as_f64().unwrap_or(0.0) as f32).clamp(-10.0, 10.0);
+        let name = v
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "sound preset name is missing".to_owned())?
+            .trim()
+            .to_owned();
+        if name.is_empty() {
+            return Err("sound preset name is empty".to_owned());
+        }
+        let legacy_bands = sound_bands(v.get("bands"), "bands")?;
+        let graphic_bands =
+            migrated_graphic_bands(v.get("graphic_bands"), version, legacy_bands)?;
+        let migrated_graphic = version == 1
+            && (v.get("graphic_bands")
+                .and_then(Value::as_array)
+                .is_some_and(|values| !values.is_empty())
+                || (v.get("graphic_bands").is_none() && legacy_bands != [0.0; 10]))
+            && graphic_bands != [0.0; 10];
+        let mut parametric_bands = [crate::dsp::ParametricBand::default(); 5];
+        if let Some(arr) = v.get("parametric_bands").and_then(Value::as_array) {
+            if arr.len() > parametric_bands.len() {
+                return Err(format!(
+                    "parametric_bands has {} bands; expected at most 5",
+                    arr.len()
+                ));
+            }
+            for (dst, src) in parametric_bands.iter_mut().zip(arr) {
+                *dst = crate::dsp::ParametricBand::from_json(src).unwrap_or_default();
             }
         }
-        Some(Self {
+        let preamp_db = v
+            .get("preamp_db")
+            .and_then(|value| value.as_f64())
+            .map(|value| value as f32)
+            .filter(|value| value.is_finite())
+            .unwrap_or(0.0)
+            .clamp(-24.0, 12.0);
+        Ok(Self {
             name,
             eq_on: v.get("eq_on").and_then(|x| x.as_bool()).unwrap_or(false),
-            eq_preset: v.get("eq_preset").and_then(|x| x.as_u64()).unwrap_or(0).min(7) as usize,
-            bands,
-            dsee_ultimate: v.get("dsee_ultimate").and_then(|x| x.as_bool()).unwrap_or(false),
-            dc_phase_on: v.get("dc_phase_on").and_then(|x| x.as_bool()).unwrap_or(false),
-            dc_phase_type: v.get("dc_phase_type").and_then(|x| x.as_u64()).unwrap_or(1).min(5) as usize,
-            normalize: v.get("normalize").and_then(|x| x.as_bool()).unwrap_or(false),
+            eq_preset: if migrated_graphic {
+                crate::dsp::EqPreset::Custom1.index()
+            } else {
+                v.get("eq_preset")
+                    .and_then(|x| x.as_u64())
+                    .unwrap_or(0)
+                    .min(7) as usize
+            },
+            bands: graphic_bands,
+            graphic_bands,
+            parametric_bands,
+            preamp_db,
+            dsee_ultimate: v
+                .get("dsee_ultimate")
+                .and_then(|x| x.as_bool())
+                .unwrap_or(false),
+            dc_phase_on: v
+                .get("dc_phase_on")
+                .and_then(|x| x.as_bool())
+                .unwrap_or(false),
+            dc_phase_type: v
+                .get("dc_phase_type")
+                .and_then(|x| x.as_u64())
+                .unwrap_or(1)
+                .min(5) as usize,
+            normalize: v
+                .get("normalize")
+                .and_then(|x| x.as_bool())
+                .unwrap_or(false),
             vinyl_on: v.get("vinyl_on").and_then(|x| x.as_bool()).unwrap_or(false),
-            vinyl_mode: v.get("vinyl_mode").and_then(|x| x.as_u64()).unwrap_or(0).min(3) as usize,
+            vinyl_mode: v
+                .get("vinyl_mode")
+                .and_then(|x| x.as_u64())
+                .unwrap_or(0)
+                .min(3) as usize,
         })
+    }
+    fn export_json(&self) -> String {
+        self.to_json().to_string()
+    }
+    fn import_json(json: &str) -> Result<Self, String> {
+        let value: Value = serde_json::from_str(json).map_err(|error| error.to_string())?;
+        Self::from_json(&value)
     }
     fn summary_rows(&self) -> Vec<(&'static str, String)> {
         let eq_val = if self.eq_on {
-            format!("On · {}", crate::dsp::EqPreset::from_index(self.eq_preset).label())
+            format!(
+                "On · {}",
+                crate::dsp::EqPreset::from_index(self.eq_preset).label()
+            )
         } else {
             "Off".into()
         };
         let dsee_val = if self.dsee_ultimate { "On" } else { "Off" }.into();
         let dc_val = if self.dc_phase_on {
-            format!("On · {}", crate::dsp::DcPhaseType::from_index(self.dc_phase_type).label())
+            format!(
+                "On · {}",
+                crate::dsp::DcPhaseType::from_index(self.dc_phase_type).label()
+            )
         } else {
             "Off".into()
         };
         let dyn_val = if self.normalize { "On" } else { "Off" }.into();
         let vinyl_val = if self.vinyl_on {
-            format!("On · {}", crate::dsp::VinylMode::from_index(self.vinyl_mode).label())
+            format!(
+                "On · {}",
+                crate::dsp::VinylMode::from_index(self.vinyl_mode).label()
+            )
         } else {
             "Off".into()
         };
@@ -637,8 +835,14 @@ impl SavedSoundSetting {
 
 #[derive(Clone, Debug)]
 enum PlaylistDialog {
-    Create { name: String, add_song: Option<usize> },
-    Rename { idx: usize, name: String },
+    Create {
+        name: String,
+        add_song: Option<usize>,
+    },
+    Rename {
+        idx: usize,
+        name: String,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -653,6 +857,7 @@ struct BgTrackInfo {
     format: String,
     duration: f64,
     cover_path: PathBuf,
+    replay_gain_tags: crate::dsp::ReplayGainTags,
 }
 
 #[derive(Clone, Debug)]
@@ -799,7 +1004,11 @@ impl BackgroundDeck {
     }
     /// Commits a preloaded track when its first sample actually becomes audible (`played >= boundary`).
     /// Ignores stale/crossfade-tail generations completely!
-    fn commit_track_live_for_gen(&mut self, gen: u64, new_id: usize) -> Option<(BgTrackInfo, bool, u8)> {
+    fn commit_track_live_for_gen(
+        &mut self,
+        gen: u64,
+        new_id: usize,
+    ) -> Option<(BgTrackInfo, bool, u8)> {
         if self.active_gen != gen {
             return None;
         }
@@ -946,10 +1155,13 @@ struct Shell {
     eq_custom1: [f32; 10],
     eq_custom2: [f32; 10],
     eq_selected_band: usize,
+    parametric_eq_selected_band: usize,
     saved_presets: [Option<SavedSoundSetting>; 3],
     preset_modal: bool,
     preset_detail: Option<usize>,
     preset_renaming: Option<(usize, String)>,
+    preset_importing: bool,
+    preset_import_text: String,
     song_menu: Option<(usize, Option<usize>)>,
     playlist_picker_song: Option<usize>,
     playlist_menu: Option<usize>,
@@ -991,7 +1203,7 @@ struct Shell {
     fullscreen: bool,
     pending_fullscreen_frames: u8,
     bg_deck: std::sync::Arc<std::sync::Mutex<BackgroundDeck>>,
-    media_wake: std::sync::Arc<(std::sync::Mutex<u64>, std::sync::Condvar)>,
+    media_wake: std::sync::Arc<crate::media_wake::MediaWake>,
     media_sync_key: (usize, bool, usize, bool, u8),
     #[cfg(windows)]
     win_media: Option<crate::win_media::MediaBridge>,
@@ -1150,9 +1362,51 @@ impl Shell {
         let mut saved_presets: [Option<SavedSoundSetting>; 3] = [None, None, None];
         if let Some(sa) = saved.get("sound_adjustment").filter(|v| v.is_object()) {
             opts.fx.eq_on = sa["eq_on"] == true;
-            eq_preset = crate::dsp::EqPreset::from_index(
-                sa["eq_preset"].as_u64().unwrap_or(0) as usize,
+            let sound_version = sa
+                .get("schema_version")
+                .and_then(Value::as_u64)
+                .unwrap_or(1);
+            let legacy_bands = opts.bands;
+            let mut migrated_graphic = false;
+            match migrated_graphic_bands(
+                sa.get("graphic_bands"),
+                sound_version,
+                legacy_bands,
+            ) {
+                Ok(bands) => {
+                    migrated_graphic = sound_version == 1 && bands != legacy_bands;
+                    opts.bands = bands;
+                    opts.graphic_bands = bands;
+                }
+                Err(error) => {
+                    eprintln!("Ignoring invalid saved graphic EQ: {error}");
+                    opts.graphic_bands = legacy_bands;
+                }
+            }
+            if let Some(arr) = sa["parametric_bands"].as_array() {
+                for (dst, src) in opts.parametric_bands.iter_mut().zip(arr) {
+                    *dst = crate::dsp::ParametricBand::from_json(src).unwrap_or_default();
+                }
+            }
+            opts.preamp_db = sa["preamp_db"]
+                .as_f64()
+                .map(|value| value as f32)
+                .filter(|value| value.is_finite())
+                .unwrap_or(0.0)
+                .clamp(-24.0, 12.0);
+            opts.replay_gain.mode = crate::dsp::ReplayGainMode::from_key(
+                sa["replay_gain_mode"].as_str().unwrap_or("off"),
             );
+            opts.replay_gain.preamp_db = sa["replay_gain_preamp_db"]
+                .as_f64()
+                .map(|value| value as f32)
+                .filter(|value| value.is_finite())
+                .unwrap_or(0.0)
+                .clamp(-24.0, 24.0);
+            opts.replay_gain.prevent_clipping =
+                sa["replay_gain_prevent_clipping"].as_bool().unwrap_or(true);
+            eq_preset =
+                crate::dsp::EqPreset::from_index(sa["eq_preset"].as_u64().unwrap_or(0) as usize);
             if let Some(arr) = sa["custom1"].as_array() {
                 for (d, s) in eq_custom1.iter_mut().zip(arr) {
                     *d = (s.as_f64().unwrap_or(0.0) as f32).clamp(-10.0, 10.0);
@@ -1163,6 +1417,10 @@ impl Shell {
                     *d = (s.as_f64().unwrap_or(0.0) as f32).clamp(-10.0, 10.0);
                 }
             }
+            if migrated_graphic {
+                eq_preset = crate::dsp::EqPreset::Custom1;
+                eq_custom1 = opts.graphic_bands;
+            }
             opts.fx.dsee_ultimate = sa["dsee_ultimate"] == true;
             opts.fx.dc_phase_on = sa["dc_phase_on"] == true;
             opts.fx.dc_phase_type = crate::dsp::DcPhaseType::from_index(
@@ -1170,15 +1428,23 @@ impl Shell {
             );
             opts.fx.normalize = sa["normalize"] == true;
             opts.fx.vinyl_on = sa["vinyl_on"] == true;
-            opts.fx.vinyl_mode = crate::dsp::VinylMode::from_index(
-                sa["vinyl_mode"].as_u64().unwrap_or(0) as usize,
-            );
+            opts.fx.vinyl_mode =
+                crate::dsp::VinylMode::from_index(sa["vinyl_mode"].as_u64().unwrap_or(0) as usize);
             opts.fx.clear_audio_plus = sa["clear_audio_plus"] == true;
             opts.fx.dsd_remastering = sa["dsd_remastering"] == true;
             opts.fx.listening = sa["listening"].as_u64().unwrap_or(0).min(2) as usize;
             if let Some(arr) = sa["saved_presets"].as_array() {
                 for (slot, item) in saved_presets.iter_mut().zip(arr) {
-                    *slot = SavedSoundSetting::from_json(item);
+                    if item.is_null() {
+                        continue;
+                    }
+                    *slot = match SavedSoundSetting::from_json(item) {
+                        Ok(preset) => Some(preset),
+                        Err(error) => {
+                            eprintln!("Ignoring invalid saved sound preset: {error}");
+                            None
+                        }
+                    };
                 }
             }
         } else {
@@ -1197,6 +1463,7 @@ impl Shell {
             opts.fx.listening = saved["fx"][3].as_u64().unwrap_or_default().min(2) as usize;
             if opts.bands.iter().any(|&b| b.abs() > 0.01) {
                 opts.fx.eq_on = true;
+                opts.graphic_bands = opts.bands;
                 eq_custom1 = opts.bands;
                 eq_preset = crate::dsp::EqPreset::Custom1;
             }
@@ -1255,10 +1522,7 @@ impl Shell {
         };
         #[cfg(not(target_os = "android"))]
         let (media_wake, bg_deck) = (
-            std::sync::Arc::new((
-                std::sync::Mutex::new(0u64),
-                std::sync::Condvar::new(),
-            )),
+            std::sync::Arc::new(crate::media_wake::MediaWake::default()),
             std::sync::Arc::new(std::sync::Mutex::new(BackgroundDeck::default())),
         );
         #[cfg(windows)]
@@ -1283,10 +1547,7 @@ impl Shell {
                 .map(str::to_owned)
                 .unwrap_or_else(crate::connect::local_device_name);
             #[cfg(windows)]
-            let cleaned = raw
-                .strip_suffix(" (PC)")
-                .map(str::to_owned)
-                .unwrap_or(raw);
+            let cleaned = raw.strip_suffix(" (PC)").map(str::to_owned).unwrap_or(raw);
             #[cfg(not(windows))]
             let cleaned = raw;
             cleaned
@@ -1307,7 +1568,8 @@ impl Shell {
             .join("Walkman Connect");
         let connect_fallback_save_dir = lib.folder.join("Music").join("Walkman Connect");
         let connect_wake_ctx = ctx.clone();
-        let wake_cb: Arc<dyn Fn() + Send + Sync> = Arc::new(move || connect_wake_ctx.request_repaint());
+        let wake_cb: Arc<dyn Fn() + Send + Sync> =
+            Arc::new(move || connect_wake_ctx.request_repaint());
         let connect_cfg = crate::connect::ConnectConfig {
             device_id: connect_device_id.clone(),
             device_name: connect_device_name.clone(),
@@ -1330,7 +1592,10 @@ impl Shell {
         let connect = {
             let host = android_audio_host();
             // Recover the host slot after a prior panic instead of crashing app startup/settings.
-            let mut slot = host.connect.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut slot = host
+                .connect
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             if let Some(existing) = slot.as_ref() {
                 existing.set_on_wake(wake_cb);
                 existing.set_enabled(connect_enabled && !preview_mode);
@@ -1441,10 +1706,13 @@ impl Shell {
             eq_custom1,
             eq_custom2,
             eq_selected_band: 5,
+            parametric_eq_selected_band: 0,
             saved_presets,
             preset_modal: false,
             preset_detail: None,
             preset_renaming: None,
+            preset_importing: false,
+            preset_import_text: String::new(),
             song_menu: None,
             playlist_picker_song: None,
             playlist_menu: None,
@@ -1565,7 +1833,8 @@ impl Shell {
             tape_rew_t: 0.0,
             tape_ff_kick: 0.0,
             tape_rew_kick: 0.0,
-            tape_vol_visual: saved["volume"].as_u64().unwrap_or(120).min(ceiling as u64) as f32 / ceiling.max(1) as f32,
+            tape_vol_visual: saved["volume"].as_u64().unwrap_or(120).min(ceiling as u64) as f32
+                / ceiling.max(1) as f32,
             tape_ribbon_phase: 0.0,
             tape_hotline_t: 0.0,
             tape_hotline_active: false,
@@ -1655,6 +1924,7 @@ impl App {
             volume.store(n.min(self.shell.ceiling), Ordering::Relaxed);
         }
     }
+
     fn set_volume(&mut self, n: u8) {
         if self.shell.connect_active_output.is_some() {
             let clamped = n.min(120);
@@ -1709,7 +1979,11 @@ impl App {
         if self.page == Sound && self.shell.sound_tab == target {
             return;
         }
-        self.shell.sound_tab_dir = if target >= self.shell.sound_tab { 1. } else { -1. };
+        self.shell.sound_tab_dir = if target >= self.shell.sound_tab {
+            1.
+        } else {
+            -1.
+        };
         self.shell.sound_tab = target;
         self.shell.sound_tab_at = self.time;
         self.scroll = 0.;
@@ -1885,7 +2159,13 @@ impl App {
         }
     }
     fn tasks(&mut self, ctx: &Context) {
-        crate::set_crash_context(format!("page={:?}; track_id={}; position={:.2}s; playing={}", self.page, self.id, self.position, self.is_playing()));
+        crate::set_crash_context(format!(
+            "page={:?}; track_id={}; position={:.2}s; playing={}",
+            self.page,
+            self.id,
+            self.position,
+            self.is_playing()
+        ));
         self.pump_fonts(ctx);
         self.pump_connect(ctx);
         if self.shell.artist_art.poll() {
@@ -1906,7 +2186,8 @@ impl App {
                 ctx.request_repaint_after(Duration::from_secs_f64((until - self.time).min(15.)))
             }
         }
-        let device_view = self.page == Headphones || (self.page == Sound && self.shell.sound_tab == 2);
+        let device_view =
+            self.page == Headphones || (self.page == Sound && self.shell.sound_tab == 2);
         if device_view && self.time > self.shell.next_read {
             self.shell.next_read = self.time + 4.0;
             self.shell.endpoint = self.active_output_label();
@@ -2081,8 +2362,11 @@ impl App {
                             personal,
                             barometric_atm,
                         } => {
-                            if let Some(opt) =
-                                self.shell.headset.as_mut().and_then(|h| h.optimizer.as_mut())
+                            if let Some(opt) = self
+                                .shell
+                                .headset
+                                .as_mut()
+                                .and_then(|h| h.optimizer.as_mut())
                             {
                                 if personal.is_some() {
                                     opt.personal_measured = personal;
@@ -2246,8 +2530,7 @@ impl App {
                     let manual = self.shell.update_manual_check;
                     self.shell.update_manual_check = false;
                     if manual {
-                        self.shell.update_status =
-                            crate::updater::UpdateState::Failed(e.clone());
+                        self.shell.update_status = crate::updater::UpdateState::Failed(e.clone());
                         self.notice(e);
                     }
                 }
@@ -2414,7 +2697,10 @@ impl App {
                 if self.shell.playlist_dialog.is_some() {
                     ctx.memory_mut(|m| m.stop_text_input());
                 }
-                if !matches!(self.shell.update_status, crate::updater::UpdateState::Downloading { .. }) {
+                if !matches!(
+                    self.shell.update_status,
+                    crate::updater::UpdateState::Downloading { .. }
+                ) {
                     self.dismiss_modal();
                 }
                 return;
@@ -2508,11 +2794,7 @@ impl App {
         {
             let ppp = ctx.pixels_per_point().max(1.);
             let (top_px, bot_px, left_px, right_px) = crate::android_bt::system_insets_px();
-            let top = if top_px > 0. {
-                top_px / ppp + 4.
-            } else {
-                0.
-            };
+            let top = if top_px > 0. { top_px / ppp + 4. } else { 0. };
             let bottom = bot_px / ppp;
             let left = left_px / ppp;
             let right = right_px / ppp;
@@ -2654,23 +2936,23 @@ impl App {
             let _ = std::thread::Builder::new()
                 .name("wm-quit-fade".into())
                 .spawn(move || {
-                let starts: Vec<f32> = faders
-                    .iter()
-                    .map(|f| f32::from_bits(f.load(Ordering::Relaxed)))
-                    .collect();
-                const STEPS: u32 = 28;
-                for step in 1..=STEPS {
-                    let frac = 1.0 - (step as f32 / STEPS as f32);
-                    let gain = frac * frac;
-                    for (f, &s) in faders.iter().zip(starts.iter()) {
-                        f.store((s * gain).to_bits(), Ordering::Relaxed);
+                    let starts: Vec<f32> = faders
+                        .iter()
+                        .map(|f| f32::from_bits(f.load(Ordering::Relaxed)))
+                        .collect();
+                    const STEPS: u32 = 28;
+                    for step in 1..=STEPS {
+                        let frac = 1.0 - (step as f32 / STEPS as f32);
+                        let gain = frac * frac;
+                        for (f, &s) in faders.iter().zip(starts.iter()) {
+                            f.store((s * gain).to_bits(), Ordering::Relaxed);
+                        }
+                        std::thread::sleep(Duration::from_millis(10));
                     }
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                for f in &faders {
-                    f.store(0.0f32.to_bits(), Ordering::Relaxed);
-                }
-            });
+                    for f in &faders {
+                        f.store(0.0f32.to_bits(), Ordering::Relaxed);
+                    }
+                });
         }
         self.shell.quit_outro = Some(0.0);
     }
@@ -2888,11 +3170,7 @@ impl App {
             width - rail - player_w - 22.
         };
         let mut main = screen.shift(rail, 0.);
-        main.pane = if wide {
-            main.rect(0., 0., left, h)
-        } else {
-            r
-        };
+        main.pane = if wide { main.rect(0., 0., left, h) } else { r };
         // No tight 360px horizontal clip on `panel` — prevents invisible vertical walls slicing
         // album auras and hover glows on Now Playing and sub-pages.
         let panel = |c: &Canvas, x: f32, w: f32| {
@@ -2901,11 +3179,7 @@ impl App {
             b.pointer = (b.pointer.to_vec2() / ratio).to_pos2();
             b.s *= ratio;
             b.h = h / ratio;
-            b.pane = if wide {
-                c.rect(x, 0., w, h)
-            } else {
-                r
-            };
+            b.pane = if wide { c.rect(x, 0., w, h) } else { r };
             b
         };
         if rail > 0. {
@@ -3225,14 +3499,24 @@ impl App {
             };
             let idle = remote.is_none() && !has_live_stream && self.idle_session();
             let hr = if let Some((_, _, ref rst, _)) = remote {
-                rst.format.contains("24 bit") || rst.format.contains("DSD") || rst.format.contains("96") || rst.format.contains("192")
+                rst.format.contains("24 bit")
+                    || rst.format.contains("DSD")
+                    || rst.format.contains("96")
+                    || rst.format.contains("192")
             } else if has_live_stream {
                 ls_hires
             } else {
                 !idle && self.song().info["hires"] == true
             };
             let w = if hr { 142. } else { 171. };
-            let info_feel = c.feel(Id::new(("head-info", c.start.x as i32)), 52., 10., 167., 39., GOLD);
+            let info_feel = c.feel(
+                Id::new(("head-info", c.start.x as i32)),
+                52.,
+                10.,
+                167.,
+                39.,
+                GOLD,
+            );
             let label_col = mix(rgba(229), GOLD, info_feel.glow * 0.65);
             let spec_label = if let Some((_, ref pname, ref rst, _)) = remote {
                 if rst.format.is_empty() {
@@ -3339,7 +3623,11 @@ impl App {
                 mix(WHITE, GOLD, vol_feel.glow * 0.72),
                 GOLD,
                 vol_feel.glow,
-                if remote.is_none() && self.opts.exclusive { "EX" } else { &number },
+                if remote.is_none() && self.opts.exclusive {
+                    "EX"
+                } else {
+                    &number
+                },
             );
             if vol_feel.clicked || c.hit(265., 7., 42., 44.) {
                 self.goto(Volume)
@@ -3414,10 +3702,9 @@ impl App {
                 i.viewport().focused == Some(true) && i.viewport().minimized != Some(true)
             });
         self.shell.gamepad.set_window_focused(focused);
-        self.shell.gamepad.set_preferences(
-            self.shell.gamepad_lightbar_sync,
-            self.shell.gamepad_haptics,
-        );
+        self.shell
+            .gamepad
+            .set_preferences(self.shell.gamepad_lightbar_sync, self.shell.gamepad_haptics);
 
         let snap = self.shell.gamepad.snapshot();
         self.shell.gamepad_snap = snap;
@@ -3442,9 +3729,8 @@ impl App {
         }
 
         // Auto-hide focus ring & PlayStation HUD immediately when user moves or clicks the mouse.
-        let mouse_used = ctx.input(|i| {
-            i.pointer.delta().length() > 6.0 || i.pointer.primary_pressed()
-        });
+        let mouse_used =
+            ctx.input(|i| i.pointer.delta().length() > 6.0 || i.pointer.primary_pressed());
         if mouse_used {
             self.shell.gamepad_mode = false;
         }
@@ -3621,11 +3907,7 @@ impl App {
                     self.shell.scroll_dev.target = Some((base + scroll_step).max(0.0));
                 } else if self.page == Lyrics {
                     self.manual_until = self.time + 3.2;
-                    let base = self
-                        .shell
-                        .scroll_lyric
-                        .target
-                        .unwrap_or(self.lyric_scroll);
+                    let base = self.shell.scroll_lyric.target.unwrap_or(self.lyric_scroll);
                     self.shell.scroll_lyric.target = Some((base + scroll_step).max(0.0));
                 } else {
                     let base = self.shell.scroll_main.target.unwrap_or(self.scroll);
@@ -3736,7 +4018,11 @@ impl App {
                 if d == GamepadDir::Down && rect.bottom() > sr.bottom() - 120.0 {
                     let nudge = (rect.bottom() - (sr.bottom() - 120.0)).max(56.0);
                     if self.has_modal() {
-                        let base = self.shell.scroll_dev.target.unwrap_or(self.shell.scroll_dev.offset);
+                        let base = self
+                            .shell
+                            .scroll_dev
+                            .target
+                            .unwrap_or(self.shell.scroll_dev.offset);
                         self.shell.scroll_dev.target = Some(base + nudge);
                     } else {
                         let base = self.shell.scroll_main.target.unwrap_or(self.scroll);
@@ -3745,7 +4031,11 @@ impl App {
                 } else if d == GamepadDir::Up && rect.top() < sr.top() + 135.0 {
                     let nudge = ((sr.top() + 135.0) - rect.top()).max(56.0);
                     if self.has_modal() {
-                        let base = self.shell.scroll_dev.target.unwrap_or(self.shell.scroll_dev.offset);
+                        let base = self
+                            .shell
+                            .scroll_dev
+                            .target
+                            .unwrap_or(self.shell.scroll_dev.offset);
                         self.shell.scroll_dev.target = Some((base - nudge).max(0.0));
                     } else {
                         let base = self.shell.scroll_main.target.unwrap_or(self.scroll);
@@ -3756,7 +4046,11 @@ impl App {
                 // At top/bottom edge of visible items: scroll smoothly so off-screen rows enter focus!
                 let nudge = if d == GamepadDir::Down { 110.0 } else { -110.0 };
                 if self.has_modal() {
-                    let base = self.shell.scroll_dev.target.unwrap_or(self.shell.scroll_dev.offset);
+                    let base = self
+                        .shell
+                        .scroll_dev
+                        .target
+                        .unwrap_or(self.shell.scroll_dev.offset);
                     self.shell.scroll_dev.target = Some((base + nudge).max(0.0));
                 } else {
                     let base = self.shell.scroll_main.target.unwrap_or(self.scroll);

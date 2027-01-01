@@ -26,6 +26,23 @@ static NATIVES_REGISTERED: AtomicBool = AtomicBool::new(false);
 static DOP_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 static ACTIVITY_FOREGROUND: AtomicBool = AtomicBool::new(false);
 
+pub(crate) fn local_ref_from_global<'local>(
+    env: &mut JNIEnv<'local>,
+    global: jni::sys::jobject,
+) -> JNIResult<JObject<'local>> {
+    if global.is_null() {
+        return Err(jni::errors::Error::NullPtr("Activity global reference"));
+    }
+    let raw_env = env.get_raw();
+    let new_local_ref = unsafe { (**raw_env).NewLocalRef }
+        .ok_or(jni::errors::Error::JNIEnvMethodNotFound("NewLocalRef"))?;
+    let local = unsafe { new_local_ref(raw_env, global) };
+    if local.is_null() {
+        return Err(jni::errors::Error::NullPtr("NewLocalRef"));
+    }
+    Ok(unsafe { JObject::from_raw(local) })
+}
+
 pub fn init_process_jni(app: &winit::platform::android::activity::AndroidApp) {
     if PROCESS_JNI.get().is_some() {
         return;
@@ -41,8 +58,8 @@ pub fn init_process_jni(app: &winit::platform::android::activity::AndroidApp) {
     let Ok(mut env) = vm.attach_current_thread() else {
         return;
     };
-    let owner = unsafe { JObject::from_raw(act_ptr.cast()) };
     let init_res = env.with_local_frame::<_, _, jni::errors::Error>(32, |e| {
+        let owner = local_ref_from_global(e, act_ptr.cast())?;
         let app_ctx = e
             .call_method(
                 &owner,
@@ -59,7 +76,8 @@ pub fn init_process_jni(app: &winit::platform::android::activity::AndroidApp) {
             NativeMethod {
                 name: JNIString::from("nativeWakeMediaController"),
                 sig: JNIString::from("()V"),
-                fn_ptr: Java_app_wm_nativeplayer_WmActivity_nativeWakeMediaController as *mut c_void,
+                fn_ptr: Java_app_wm_nativeplayer_WmActivity_nativeWakeMediaController
+                    as *mut c_void,
             },
             NativeMethod {
                 name: JNIString::from("nativeStopAmbience"),
@@ -106,15 +124,14 @@ pub fn init_process_jni(app: &winit::platform::android::activity::AndroidApp) {
 fn java_process<T>(
     op: impl FnOnce(&mut JNIEnv, &JObject, &JClass) -> JNIResult<T>,
 ) -> Result<T, String> {
-    let p = PROCESS_JNI
-        .get()
-        .ok_or("Android process JNI unavailable")?;
+    let p = PROCESS_JNI.get().ok_or("Android process JNI unavailable")?;
     let vm = unsafe { JavaVM::from_raw(p.vm_ptr as *mut jni::sys::JavaVM) }
         .map_err(|e| e.to_string())?;
     let mut env = vm.attach_current_thread().map_err(|e| e.to_string())?;
-    let cls = unsafe { JClass::from_raw(p.wm_activity_cls.as_raw()) };
-    let result =
-        env.with_local_frame::<_, _, jni::errors::Error>(96, |env| op(env, p.app_ctx.as_obj(), &cls));
+    let result = env.with_local_frame::<_, _, jni::errors::Error>(96, |env| {
+        let cls: JClass = env.new_local_ref(p.wm_activity_cls.as_obj())?.into();
+        op(env, p.app_ctx.as_obj(), &cls)
+    });
     if result.is_err() {
         let _ = env.exception_clear();
     }
@@ -132,8 +149,10 @@ fn java<T>(op: impl FnOnce(&mut JNIEnv, &JObject) -> JNIResult<T>) -> Result<T, 
     }
     let vm = unsafe { JavaVM::from_raw(a.vm_as_ptr().cast()) }.map_err(|e| e.to_string())?;
     let mut env = vm.attach_current_thread().map_err(|e| e.to_string())?;
-    let owner = unsafe { JObject::from_raw(act_ptr.cast()) };
-    let result = env.with_local_frame::<_, _, jni::errors::Error>(96, |env| op(env, &owner));
+    let result = env.with_local_frame::<_, _, jni::errors::Error>(96, |env| {
+        let owner = local_ref_from_global(env, act_ptr.cast())?;
+        op(env, &owner)
+    });
     if result.is_err() {
         let _ = env.exception_clear();
     }
@@ -143,8 +162,15 @@ fn java<T>(op: impl FnOnce(&mut JNIEnv, &JObject) -> JNIResult<T>) -> Result<T, 
 }
 pub fn share_crash_log() -> bool {
     java_process(|e, app_ctx, cls| {
-        e.call_static_method(cls, "shareCrashLog", "(Landroid/content/Context;)Z", &[JValue::Object(app_ctx)])?.z()
-    }).unwrap_or(false)
+        e.call_static_method(
+            cls,
+            "shareCrashLog",
+            "(Landroid/content/Context;)Z",
+            &[JValue::Object(app_ctx)],
+        )?
+        .z()
+    })
+    .unwrap_or(false)
 }
 pub fn haptic() {
     let _ = java(|e, a| {
@@ -169,14 +195,13 @@ pub fn has_bluetooth_permission() -> bool {
             return Ok(true);
         }
         let perm = e.new_string(PERM)?;
-        Ok(e
-            .call_method(
-                a,
-                "checkSelfPermission",
-                "(Ljava/lang/String;)I",
-                &[JValue::Object(&perm)],
-            )?
-            .i()?
+        Ok(e.call_method(
+            a,
+            "checkSelfPermission",
+            "(Ljava/lang/String;)I",
+            &[JValue::Object(&perm)],
+        )?
+        .i()?
             == 0)
     })
     .unwrap_or(false)
@@ -287,7 +312,9 @@ pub fn active_output_name() -> String {
                 best = Some((prio, label));
             }
         }
-        Ok(best.map(|(_, s)| s).unwrap_or_else(|| "Phone speaker".into()))
+        Ok(best
+            .map(|(_, s)| s)
+            .unwrap_or_else(|| "Phone speaker".into()))
     })
     .unwrap_or_else(|_| "Phone speaker".into())
 }
@@ -466,36 +493,34 @@ impl Read for Link {
         let start = Instant::now();
         let timeout = Duration::from_millis(self.timeout_ms);
         let cap = out.len().min(512);
-        let chunk = java_process(|e, _, _| {
-            loop {
-                let avail = e
-                    .call_method(self.rx.as_obj(), "available", "()I", &[])?
+        let chunk = java_process(|e, _, _| loop {
+            let avail = e
+                .call_method(self.rx.as_obj(), "available", "()I", &[])?
+                .i()?;
+            if avail > 0 {
+                let want = (avail as usize).min(cap) as i32;
+                let buf = e.new_byte_array(want)?;
+                let n = e
+                    .call_method(
+                        self.rx.as_obj(),
+                        "read",
+                        "([BII)I",
+                        &[JValue::Object(&buf), JValue::Int(0), JValue::Int(want)],
+                    )?
                     .i()?;
-                if avail > 0 {
-                    let want = (avail as usize).min(cap) as i32;
-                    let buf = e.new_byte_array(want)?;
-                    let n = e
-                        .call_method(
-                            self.rx.as_obj(),
-                            "read",
-                            "([BII)I",
-                            &[JValue::Object(&buf), JValue::Int(0), JValue::Int(want)],
-                        )?
-                        .i()?;
-                    if n <= 0 {
-                        return Ok(Some(Vec::new()));
-                    }
-                    let mut tmp = vec![0i8; n as usize];
-                    e.get_byte_array_region(&buf, 0, &mut tmp)?;
-                    let bytes: Vec<u8> = tmp.into_iter().map(|b| b as u8).collect();
-                    return Ok(Some(bytes));
+                if n <= 0 {
+                    return Ok(Some(Vec::new()));
                 }
-                if start.elapsed() >= timeout {
-                    return Ok(None);
-                }
-                let rem = timeout.saturating_sub(start.elapsed());
-                std::thread::sleep(rem.min(Duration::from_millis(4)));
+                let mut tmp = vec![0i8; n as usize];
+                e.get_byte_array_region(&buf, 0, &mut tmp)?;
+                let bytes: Vec<u8> = tmp.into_iter().map(|b| b as u8).collect();
+                return Ok(Some(bytes));
             }
+            if start.elapsed() >= timeout {
+                return Ok(None);
+            }
+            let rem = timeout.saturating_sub(start.elapsed());
+            std::thread::sleep(rem.min(Duration::from_millis(4)));
         })
         .map_err(io::Error::other)?;
         match chunk {
@@ -599,7 +624,12 @@ pub fn system_insets_px() -> (f32, f32, f32, f32) {
             .l()?;
         let decor_h = e.call_method(&decor, "getHeight", "()I", &[])?.i()?;
         let loc = e.new_int_array(2)?;
-        e.call_method(&decor, "getLocationOnScreen", "([I)V", &[JValue::Object(&loc)])?;
+        e.call_method(
+            &decor,
+            "getLocationOnScreen",
+            "([I)V",
+            &[JValue::Object(&loc)],
+        )?;
         let mut loc_xy = [0i32; 2];
         let _ = e.get_int_array_region(&loc, 0, &mut loc_xy);
         let loc_y = loc_xy[1].max(0);
@@ -696,12 +726,7 @@ pub fn system_insets_px() -> (f32, f32, f32, f32) {
                     .i()?;
                 if nb_id > 0 {
                     bottom = e
-                        .call_method(
-                            &res,
-                            "getDimensionPixelSize",
-                            "(I)I",
-                            &[JValue::Int(nb_id)],
-                        )?
+                        .call_method(&res, "getDimensionPixelSize", "(I)I", &[JValue::Int(nb_id)])?
                         .i()?;
                 }
             }
@@ -721,8 +746,18 @@ pub fn system_insets_px() -> (f32, f32, f32, f32) {
     });
 
     let result = match jni_insets {
-        Ok((t, b, l, r)) => (t.max(0) as f32, b.max(0) as f32, l.max(0) as f32, r.max(0) as f32),
-        Err(_) => (cr_top as f32, cr_bottom as f32, cr_left as f32, cr_right as f32),
+        Ok((t, b, l, r)) => (
+            t.max(0) as f32,
+            b.max(0) as f32,
+            l.max(0) as f32,
+            r.max(0) as f32,
+        ),
+        Err(_) => (
+            cr_top as f32,
+            cr_bottom as f32,
+            cr_left as f32,
+            cr_right as f32,
+        ),
     };
     if let Ok(mut guard) = cache.lock() {
         *guard = Some(CachedInsets {
@@ -737,24 +772,22 @@ pub fn system_insets_px() -> (f32, f32, f32, f32) {
 pub fn has_all_files_access() -> bool {
     java_process(|e, a, _| {
         if sdk(e)? >= 30 {
-            Ok(e
-                .call_static_method(
-                    "android/os/Environment",
-                    "isExternalStorageManager",
-                    "()Z",
-                    &[],
-                )?
-                .z()?)
+            Ok(e.call_static_method(
+                "android/os/Environment",
+                "isExternalStorageManager",
+                "()Z",
+                &[],
+            )?
+            .z()?)
         } else {
             let p = e.new_string("android.permission.READ_EXTERNAL_STORAGE")?;
-            Ok(e
-                .call_method(
-                    a,
-                    "checkSelfPermission",
-                    "(Ljava/lang/String;)I",
-                    &[JValue::Object(&p)],
-                )?
-                .i()?
+            Ok(e.call_method(
+                a,
+                "checkSelfPermission",
+                "(Ljava/lang/String;)I",
+                &[JValue::Object(&p)],
+            )?
+            .i()?
                 == 0)
         }
     })
@@ -772,14 +805,13 @@ pub fn has_audio_permission() -> bool {
             "android.permission.READ_EXTERNAL_STORAGE"
         };
         let p = e.new_string(perm_name)?;
-        Ok(e
-            .call_method(
-                a,
-                "checkSelfPermission",
-                "(Ljava/lang/String;)I",
-                &[JValue::Object(&p)],
-            )?
-            .i()?
+        Ok(e.call_method(
+            a,
+            "checkSelfPermission",
+            "(Ljava/lang/String;)I",
+            &[JValue::Object(&p)],
+        )?
+        .i()?
             == 0)
     })
     .unwrap_or(false)
@@ -873,7 +905,9 @@ pub fn pretty_path(path: &std::path::Path) -> String {
         let mut parts = rest.splitn(2, '/');
         if let Some(vol) = parts.next() {
             return match parts.next() {
-                Some(sub) if !sub.is_empty() => format!("SD Card ({vol}) / {}", sub.replace('/', " / ")),
+                Some(sub) if !sub.is_empty() => {
+                    format!("SD Card ({vol}) / {}", sub.replace('/', " / "))
+                }
                 _ => format!("SD Card ({vol})"),
             };
         }
@@ -882,11 +916,16 @@ pub fn pretty_path(path: &std::path::Path) -> String {
 }
 
 static LAST_UI_FRAME_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static MEDIA_WAKE: std::sync::OnceLock<
-    std::sync::Arc<(std::sync::Mutex<u64>, std::sync::Condvar)>,
-> = std::sync::OnceLock::new();
+static MEDIA_WAKE: std::sync::OnceLock<std::sync::Arc<crate::media_wake::MediaWake>> =
+    std::sync::OnceLock::new();
 
-pub fn register_media_wake(wake: std::sync::Arc<(std::sync::Mutex<u64>, std::sync::Condvar)>) {
+fn wake_media_supervisor() {
+    if let Some(wake) = MEDIA_WAKE.get() {
+        wake.notify_all();
+    }
+}
+
+pub fn register_media_wake(wake: std::sync::Arc<crate::media_wake::MediaWake>) {
     let _ = MEDIA_WAKE.set(wake);
 }
 
@@ -896,12 +935,7 @@ pub extern "system" fn Java_app_wm_nativeplayer_WmActivity_nativeWakeMediaContro
     _class: jni::objects::JClass,
 ) {
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        if let Some(w) = MEDIA_WAKE.get() {
-            if let Ok(mut seq) = w.0.lock() {
-                *seq = seq.wrapping_add(1);
-                w.1.notify_all();
-            }
-        }
+        wake_media_supervisor();
     }));
 }
 
@@ -937,6 +971,9 @@ pub fn set_native_ready(ready: bool) {
         }
         Ok(())
     });
+    if ready {
+        wake_media_supervisor();
+    }
 }
 
 #[no_mangle]
@@ -947,6 +984,7 @@ pub extern "system" fn Java_app_wm_nativeplayer_WmActivity_nativeOnResume(
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         ACTIVITY_FOREGROUND.store(true, Ordering::Release);
         crate::sfx::foreground(true);
+        wake_media_supervisor();
     }));
 }
 
@@ -960,6 +998,7 @@ pub extern "system" fn Java_app_wm_nativeplayer_WmActivity_nativeStopAmbience(
         crate::sfx::foreground(false);
         crate::ambience::stop_burst();
         crate::ambience::interrupt_fast();
+        wake_media_supervisor();
     }));
 }
 
@@ -970,20 +1009,18 @@ pub fn can_start_ambience() -> bool {
             "canStartAmbience",
             "(Landroid/content/Context;)Z",
             &[JValue::Object(context)],
-        )?.z()
-    }).unwrap_or(false)
+        )?
+        .z()
+    })
+    .unwrap_or(false)
 }
 
 pub fn is_activity_foreground() -> bool {
     if NATIVES_REGISTERED.load(Ordering::Acquire) {
         return ACTIVITY_FOREGROUND.load(Ordering::Acquire);
     }
-    java_process(|e, _, cls| {
-        Ok(e
-            .call_static_method(cls, "isForeground", "()Z", &[])?
-            .z()?)
-    })
-    .unwrap_or(false)
+    java_process(|e, _, cls| Ok(e.call_static_method(cls, "isForeground", "()Z", &[])?.z()?))
+        .unwrap_or(false)
 }
 
 #[allow(dead_code)]
@@ -1074,12 +1111,7 @@ pub fn write_bitperfect_dop(bytes: &[u8]) -> i32 {
         let arr = e.byte_array_from_slice(bytes)?;
         let arr_obj = JObject::from(arr);
         let n = e
-            .call_static_method(
-                cls,
-                "writeBytes",
-                "([B)I",
-                &[JValue::Object(&arr_obj)],
-            )?
+            .call_static_method(cls, "writeBytes", "([B)I", &[JValue::Object(&arr_obj)])?
             .i()?;
         Ok(n)
     })
@@ -1150,8 +1182,14 @@ fn find_app_class<'a, 'b>(
     Ok(jni::objects::JClass::from(cls_obj))
 }
 
-pub fn poll_media_command() -> Option<String> {
-    java_process(|e, _, cls| {
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct SequencedMediaCommand {
+    pub(crate) sequence: u64,
+    pub(crate) command: String,
+}
+
+pub fn poll_media_command() -> Option<SequencedMediaCommand> {
+    let encoded = java_process(|e, _, cls| {
         let obj = e
             .call_static_method(cls, "pollMediaCommand", "()Ljava/lang/String;", &[])?
             .l()?;
@@ -1167,14 +1205,24 @@ pub fn poll_media_command() -> Option<String> {
         }
     })
     .ok()
-    .flatten()
+    .flatten()?;
+    let (sequence, command) = encoded.split_once('|')?;
+    let sequence = sequence.parse().ok()?;
+    if command.is_empty() {
+        return None;
+    }
+    Some(SequencedMediaCommand {
+        sequence,
+        command: command.to_owned(),
+    })
 }
 
 pub fn is_ignoring_battery_optimizations() -> bool {
     java(|e, a| {
-        Ok(e
-            .call_method(a, "isIgnoringBatteryOptimizations", "()Z", &[])?
-            .z()?)
+        Ok(
+            e.call_method(a, "isIgnoringBatteryOptimizations", "()Z", &[])?
+                .z()?,
+        )
     })
     .unwrap_or(false)
 }

@@ -249,9 +249,28 @@ pub fn sanitize_transfer_filename(raw: &str) -> Option<String> {
     let upper_stem = stem.to_ascii_uppercase();
     if matches!(
         upper_stem.as_str(),
-        "CON" | "PRN" | "AUX" | "NUL"
-            | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9"
-            | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9"
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
     ) {
         return None;
     }
@@ -420,15 +439,9 @@ pub fn check_connect_version(
     };
     match (local_sem, peer_sem) {
         (Some(l), Some(p)) if p == l => Ok(()),
-        (Some(l), Some(p)) if p < l => Err(format!(
-            "Update {who} to v{local_trim} to connect"
-        )),
-        (Some(_), Some(_)) => Err(format!(
-            "Update Walkman to v{peer_trim} to connect"
-        )),
-        (Some(_), None) => Err(format!(
-            "Update {who} to v{local_trim} to connect"
-        )),
+        (Some(l), Some(p)) if p < l => Err(format!("Update {who} to v{local_trim} to connect")),
+        (Some(_), Some(_)) => Err(format!("Update Walkman to v{peer_trim} to connect")),
+        (Some(_), None) => Err(format!("Update {who} to v{local_trim} to connect")),
         _ => Ok(()),
     }
 }
@@ -553,7 +566,12 @@ pub fn local_ipv4() -> String {
             return ip;
         }
     }
-    for target in ["192.168.1.1:80", "192.168.43.1:80", "10.0.0.1:80", "172.16.0.1:80"] {
+    for target in [
+        "192.168.1.1:80",
+        "192.168.43.1:80",
+        "10.0.0.1:80",
+        "172.16.0.1:80",
+    ] {
         if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
             if sock.connect(target).is_ok() {
                 if let Ok(SocketAddr::V4(addr)) = sock.local_addr() {
@@ -602,11 +620,26 @@ impl TrustedPeer {
         }
         Some(Self {
             device_id,
-            name: v.get("name").and_then(|x| x.as_str()).unwrap_or("Walkman").to_owned(),
-            os: v.get("os").and_then(|x| x.as_str()).unwrap_or("").to_owned(),
+            name: v
+                .get("name")
+                .and_then(|x| x.as_str())
+                .unwrap_or("Walkman")
+                .to_owned(),
+            os: v
+                .get("os")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_owned(),
             pair_secret,
-            last_ip: v.get("last_ip").and_then(|x| x.as_str()).unwrap_or("").to_owned(),
-            last_port: v.get("last_port").and_then(|x| x.as_u64()).unwrap_or(DEFAULT_TCP_PORT as u64) as u16,
+            last_ip: v
+                .get("last_ip")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_owned(),
+            last_port: v
+                .get("last_port")
+                .and_then(|x| x.as_u64())
+                .unwrap_or(DEFAULT_TCP_PORT as u64) as u16,
         })
     }
 }
@@ -716,15 +749,27 @@ pub enum RemoteCmd {
     Toggle,
     Next,
     Prev,
-    Seek { position_s: f64 },
-    SetVolume { volume: u8 },
+    Seek {
+        position_s: f64,
+    },
+    SetVolume {
+        volume: u8,
+    },
     ToggleShuffle,
     CycleRepeat,
-    PlayTrack { id: usize },
-    QueueTrack { id: usize },
-    PlayQueueIndex { queue_index: usize },
+    PlayTrack {
+        id: usize,
+    },
+    QueueTrack {
+        id: usize,
+    },
+    PlayQueueIndex {
+        queue_index: usize,
+    },
     StopCast,
-    HandoffToCaller { state: RemotePlaybackState },
+    HandoffToCaller {
+        state: RemotePlaybackState,
+    },
     TakeBackStream {
         position_s: f64,
         auto_play: bool,
@@ -734,7 +779,9 @@ pub enum RemoteCmd {
     },
     UnlinkSession,
     PeerClosing,
-    StreamStep { next: bool },
+    StreamStep {
+        next: bool,
+    },
     SaveCastToLibrary,
     PushCurrentToCaller,
     StreamTrackToCaller {
@@ -750,7 +797,10 @@ pub enum RemoteCmd {
         start_position_s: f64,
         auto_play: bool,
     },
-    QueryLibrary { query: String, limit: usize },
+    QueryLibrary {
+        query: String,
+        limit: usize,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1016,8 +1066,14 @@ impl JsonCodec for RemotePlaybackState {
             cover_hash: s_of(v, "cover_hash"),
             track_file_name: s_of(v, "track_file_name"),
             track_file_size: u64_of(v, "track_file_size"),
-            cast_from_device_id: v.get("cast_from_device_id").and_then(|x| x.as_str()).map(str::to_owned),
-            cast_from_name: v.get("cast_from_name").and_then(|x| x.as_str()).map(str::to_owned),
+            cast_from_device_id: v
+                .get("cast_from_device_id")
+                .and_then(|x| x.as_str())
+                .map(str::to_owned),
+            cast_from_name: v
+                .get("cast_from_name")
+                .and_then(|x| x.as_str())
+                .map(str::to_owned),
             cast_is_cached_only: b_of(v, "cast_is_cached_only"),
             song_count: u64_of(v, "song_count") as usize,
             queue_rev: u64_of(v, "queue_rev"),
@@ -1189,7 +1245,10 @@ impl JsonCodec for CastPlayMeta {
             source_device_name: s_of(v, "source_device_name"),
             audio_file_name: s_of(v, "audio_file_name"),
             audio_file_size: u64_of(v, "audio_file_size"),
-            lyric_file_name: v.get("lyric_file_name").and_then(|x| x.as_str()).map(str::to_owned),
+            lyric_file_name: v
+                .get("lyric_file_name")
+                .and_then(|x| x.as_str())
+                .map(str::to_owned),
             min_quality_score: u64_of(v, "min_quality_score"),
         })
     }
@@ -1273,12 +1332,20 @@ impl JsonCodec for RemoteCmd {
             "Toggle" => Some(Self::Toggle),
             "Next" => Some(Self::Next),
             "Prev" => Some(Self::Prev),
-            "Seek" => Some(Self::Seek { position_s: f64_of(v, "position_s") }),
-            "SetVolume" => Some(Self::SetVolume { volume: u64_of(v, "volume").min(120) as u8 }),
+            "Seek" => Some(Self::Seek {
+                position_s: f64_of(v, "position_s"),
+            }),
+            "SetVolume" => Some(Self::SetVolume {
+                volume: u64_of(v, "volume").min(120) as u8,
+            }),
             "ToggleShuffle" => Some(Self::ToggleShuffle),
             "CycleRepeat" => Some(Self::CycleRepeat),
-            "PlayTrack" => Some(Self::PlayTrack { id: u64_of(v, "id") as usize }),
-            "QueueTrack" => Some(Self::QueueTrack { id: u64_of(v, "id") as usize }),
+            "PlayTrack" => Some(Self::PlayTrack {
+                id: u64_of(v, "id") as usize,
+            }),
+            "QueueTrack" => Some(Self::QueueTrack {
+                id: u64_of(v, "id") as usize,
+            }),
             "PlayQueueIndex" => Some(Self::PlayQueueIndex {
                 queue_index: u64_of(v, "queue_index") as usize,
             }),
@@ -1298,7 +1365,9 @@ impl JsonCodec for RemoteCmd {
             }),
             "UnlinkSession" => Some(Self::UnlinkSession),
             "PeerClosing" => Some(Self::PeerClosing),
-            "StreamStep" => Some(Self::StreamStep { next: b_of(v, "next") }),
+            "StreamStep" => Some(Self::StreamStep {
+                next: b_of(v, "next"),
+            }),
             "SaveCastToLibrary" => Some(Self::SaveCastToLibrary),
             "PushCurrentToCaller" => Some(Self::PushCurrentToCaller),
             "StreamTrackToCaller" => Some(Self::StreamTrackToCaller {
@@ -1546,7 +1615,11 @@ impl JsonCodec for WireRequest {
                 "type": "OpenStream",
                 "stream_token": stream_token,
             }),
-            Self::TransferStart { purpose, files, cast_meta } => json!({
+            Self::TransferStart {
+                purpose,
+                files,
+                cast_meta,
+            } => json!({
                 "type": "TransferStart",
                 "purpose": purpose.to_json(),
                 "files": files.iter().map(JsonCodec::to_json).collect::<Vec<_>>(),
@@ -1559,8 +1632,12 @@ impl JsonCodec for WireRequest {
             "GetState" => Some(Self::GetState),
             "GetQueue" => Some(Self::GetQueue),
             "GetLibrary" => Some(Self::GetLibrary),
-            "GetCover" => Some(Self::GetCover { cover_hash: s_of(v, "cover_hash") }),
-            "SendCmd" => Some(Self::SendCmd { cmd: RemoteCmd::from_json(v.get("cmd")?)? }),
+            "GetCover" => Some(Self::GetCover {
+                cover_hash: s_of(v, "cover_hash"),
+            }),
+            "SendCmd" => Some(Self::SendCmd {
+                cmd: RemoteCmd::from_json(v.get("cmd")?)?,
+            }),
             "CheckTrackMatch" => Some(Self::CheckTrackMatch {
                 file_name: s_of(v, "file_name"),
                 file_size: u64_of(v, "file_size"),
@@ -1570,9 +1647,9 @@ impl JsonCodec for WireRequest {
                 duration_s: f64_of(v, "duration_s"),
                 min_quality_score: u64_of(v, "min_quality_score"),
             }),
-            "CastPlayExisting" => {
-                Some(Self::CastPlayExisting { meta: CastPlayMeta::from_json(v.get("meta")?)? })
-            }
+            "CastPlayExisting" => Some(Self::CastPlayExisting {
+                meta: CastPlayMeta::from_json(v.get("meta")?)?,
+            }),
             "CastStreamPlay" => Some(Self::CastStreamPlay {
                 meta: CastStreamMeta::from_json(v.get("meta")?)?,
                 cover_len: u64_of(v, "cover_len") as u32,
@@ -1593,7 +1670,11 @@ impl JsonCodec for WireRequest {
                     .get("cast_meta")
                     .filter(|x| x.is_object())
                     .and_then(CastPlayMeta::from_json);
-                Some(Self::TransferStart { purpose, files, cast_meta })
+                Some(Self::TransferStart {
+                    purpose,
+                    files,
+                    cast_meta,
+                })
             }
             _ => None,
         }
@@ -1666,7 +1747,9 @@ impl JsonCodec for WireResponse {
     }
     fn from_json(v: &Value) -> Option<Self> {
         match v.get("type")?.as_str()? {
-            "State" => Some(Self::State(RemotePlaybackState::from_json(v.get("state")?)?)),
+            "State" => Some(Self::State(RemotePlaybackState::from_json(
+                v.get("state")?,
+            )?)),
             "Queue" => {
                 let items = v
                     .get("items")
@@ -1682,7 +1765,11 @@ impl JsonCodec for WireResponse {
                 let items = v
                     .get("items")
                     .and_then(|x| x.as_array())
-                    .map(|arr| arr.iter().filter_map(RemoteLibraryItem::from_json).collect())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(RemoteLibraryItem::from_json)
+                            .collect()
+                    })
                     .unwrap_or_default();
                 Some(Self::Library {
                     rev: u64_of(v, "rev"),
@@ -1709,8 +1796,12 @@ impl JsonCodec for WireResponse {
                 found: b_of(v, "found"),
                 in_library: b_of(v, "in_library"),
             }),
-            "Ok" => Some(Self::Ok { message: s_of(v, "message") }),
-            "Err" => Some(Self::Err { message: s_of(v, "message") }),
+            "Ok" => Some(Self::Ok {
+                message: s_of(v, "message"),
+            }),
+            "Err" => Some(Self::Err {
+                message: s_of(v, "message"),
+            }),
             _ => None,
         }
     }
@@ -1720,7 +1811,10 @@ fn write_json_frame<T: JsonCodec>(stream: &mut TcpStream, msg: &T) -> io::Result
     let data = serde_json::to_vec(&msg.to_json())
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     if data.len() > MAX_FRAME_LEN {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "frame too large"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "frame too large",
+        ));
     }
     stream.write_all(&(data.len() as u32).to_be_bytes())?;
     stream.write_all(&data)?;
@@ -1732,7 +1826,10 @@ fn read_json_frame<T: JsonCodec>(stream: &mut TcpStream) -> io::Result<T> {
     stream.read_exact(&mut len_buf)?;
     let len = u32::from_be_bytes(len_buf) as usize;
     if len == 0 || len > MAX_FRAME_LEN {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid frame size"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid frame size",
+        ));
     }
     let mut data = vec![0u8; len];
     stream.read_exact(&mut data)?;
@@ -1758,7 +1855,7 @@ pub struct ConnectConfig {
     pub remote_cover_path: PathBuf,
     pub tcp_port: u16,
     pub enable_udp_discovery: bool,
-    pub media_wake: Option<Arc<(Mutex<u64>, Condvar)>>,
+    pub media_wake: Option<Arc<crate::media_wake::MediaWake>>,
 }
 
 /// Live snapshot of an active remote Walkman session shared safely with `wm-media-supervisor`
@@ -1839,10 +1936,13 @@ pub struct RemoteStreamCancel {
 impl RemoteStreamCancel {
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Release);
-        if let Ok(mut g) = self.sock.lock() {
-            if let Some(s) = g.take() {
-                let _ = s.shutdown(std::net::Shutdown::Both);
-            }
+        let socket = self
+            .sock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        if let Some(socket) = socket {
+            let _ = socket.shutdown(std::net::Shutdown::Both);
         }
     }
 
@@ -1850,10 +1950,25 @@ impl RemoteStreamCancel {
         self.cancelled.load(Ordering::Acquire)
     }
 
-    fn set_socket(&self, s: Option<TcpStream>) {
-        if let Ok(mut g) = self.sock.lock() {
-            *g = s;
+    fn set_socket(&self, socket: Option<TcpStream>) -> bool {
+        let (accepted, rejected, stale) = {
+            let mut guard = self
+                .sock
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if self.cancelled.load(Ordering::Acquire) {
+                (false, socket, guard.take())
+            } else {
+                let stale = std::mem::replace(&mut *guard, socket);
+                (true, None, stale)
+            }
+        };
+        if !accepted {
+            for socket in [rejected, stale].into_iter().flatten() {
+                let _ = socket.shutdown(std::net::Shutdown::Both);
+            }
         }
+        accepted
     }
 }
 
@@ -1894,7 +2009,7 @@ struct SharedHost {
     pending_consents_by_peer: Mutex<HashMap<String, Arc<PendingConsentSlot>>>,
     next_consent_id: AtomicU64,
     on_wake: Mutex<Arc<dyn Fn() + Send + Sync>>,
-    media_wake: Option<Arc<(Mutex<u64>, Condvar)>>,
+    media_wake: Option<Arc<crate::media_wake::MediaWake>>,
 }
 
 impl SharedHost {
@@ -1906,10 +2021,7 @@ impl SharedHost {
 
     fn wake_media(&self) {
         if let Some(ref mw) = self.media_wake {
-            if let Ok(mut seq) = mw.0.lock() {
-                *seq = seq.wrapping_add(1);
-                mw.1.notify_all();
-            }
+            mw.notify_all();
         }
     }
 
@@ -2031,7 +2143,12 @@ impl SharedHost {
                         0u8
                     };
                     let q = audio_quality_score(&e.format, e.bits, e.rate, e.hires);
-                    let score = (q, alb_hit, format_quality_rank(&e.format, e.hires), e.file_size);
+                    let score = (
+                        q,
+                        alb_hit,
+                        format_quality_rank(&e.format, e.hires),
+                        e.file_size,
+                    );
                     if best.is_none_or(|(_, bscore)| score > bscore) {
                         best = Some((e, score));
                     }
@@ -2174,14 +2291,16 @@ impl ConnectHost {
             crate::android_bt::set_multicast_lock(true);
         }
 
-        let tcp_thread = listener.map(|l| {
-            let s = shared.clone();
-            let _ = l.set_nonblocking(true);
-            thread::Builder::new()
-                .name("wm-connect-tcp".into())
-                .spawn(move || tcp_server_loop(l, s))
-                .ok()
-        }).flatten();
+        let tcp_thread = listener
+            .map(|l| {
+                let s = shared.clone();
+                let _ = l.set_nonblocking(true);
+                thread::Builder::new()
+                    .name("wm-connect-tcp".into())
+                    .spawn(move || tcp_server_loop(l, s))
+                    .ok()
+            })
+            .flatten();
 
         let udp_thread = if cfg.enable_udp_discovery {
             let s = shared.clone();
@@ -2304,19 +2423,11 @@ impl ConnectHost {
     }
 
     pub fn local_library_rev(&self) -> u64 {
-        self.shared
-            .local
-            .lock()
-            .map(|g| g.library_rev)
-            .unwrap_or(1)
+        self.shared.local.lock().map(|g| g.library_rev).unwrap_or(1)
     }
 
     pub fn local_queue_rev(&self) -> u64 {
-        self.shared
-            .local
-            .lock()
-            .map(|g| g.queue_rev)
-            .unwrap_or(1)
+        self.shared.local.lock().map(|g| g.queue_rev).unwrap_or(1)
     }
 
     /// Stores in-RAM cover bytes for an active zero-storage LAN stream so remote peers can
@@ -2444,7 +2555,11 @@ impl ConnectHost {
     /// Delivers `cmd` reliably over the active persistent TCP socket (or one fallback socket)
     /// and ONLY AFTER receiving acknowledgement detaches the session — guarantees handoff commands
     /// (`HandoffToCaller`, `PushCurrentToCaller`, `UnlinkSession`) are NEVER dropped!
-    pub fn send_session_cmd_and_detach(&self, fallback_peer: Option<DiscoveredPeer>, cmd: RemoteCmd) {
+    pub fn send_session_cmd_and_detach(
+        &self,
+        fallback_peer: Option<DiscoveredPeer>,
+        cmd: RemoteCmd,
+    ) {
         if let Ok(mut g) = self.shared.active_peer_id.lock() {
             *g = None;
         }
@@ -2548,7 +2663,10 @@ impl ConnectHost {
                 file_size,
                 cancel_clone.clone(),
             )?;
-            Ok((Box::new(src) as Box<dyn wm_player::audio::ReadSeek>, file_size))
+            Ok((
+                Box::new(src) as Box<dyn wm_player::audio::ReadSeek>,
+                file_size,
+            ))
         });
         (opener, cancel)
     }
@@ -2680,9 +2798,15 @@ impl ConnectHost {
     }
 
     pub fn clean_cast_cache(&self) {
-        if let Ok(g) = self.shared.local.lock() {
-            if g.cast_cache_dir.is_dir() {
-                let _ = fs::remove_dir_all(&g.cast_cache_dir);
+        let cache_dir = self
+            .shared
+            .local
+            .lock()
+            .ok()
+            .map(|g| g.cast_cache_dir.clone());
+        if let Some(cache_dir) = cache_dir {
+            if cache_dir.is_dir() {
+                let _ = fs::remove_dir_all(cache_dir);
             }
         }
     }
@@ -2693,7 +2817,10 @@ impl ConnectHost {
         thread::spawn(move || {
             let trimmed = endpoint.trim();
             let (ip, port) = if let Some((h, p)) = trimmed.rsplit_once(':') {
-                (h.trim().to_owned(), p.trim().parse::<u16>().unwrap_or(DEFAULT_TCP_PORT))
+                (
+                    h.trim().to_owned(),
+                    p.trim().parse::<u16>().unwrap_or(DEFAULT_TCP_PORT),
+                )
             } else {
                 (trimmed.to_owned(), DEFAULT_TCP_PORT)
             };
@@ -2704,12 +2831,13 @@ impl ConnectHost {
             match connect_and_hello(&shared, &ip, port, "Connect to Walkman") {
                 Ok((mut stream, ack)) => {
                     let _ = write_json_frame(&mut stream, &WireRequest::GetState);
-                    let st = read_json_frame::<WireResponse>(&mut stream)
-                        .ok()
-                        .and_then(|r| match r {
-                            WireResponse::State(s) => Some(s),
-                            _ => None,
-                        });
+                    let st =
+                        read_json_frame::<WireResponse>(&mut stream)
+                            .ok()
+                            .and_then(|r| match r {
+                                WireResponse::State(s) => Some(s),
+                                _ => None,
+                            });
                     if let Ok(mut map) = shared.peers.lock() {
                         map.insert(
                             ack.device_id.clone(),
@@ -2790,9 +2918,8 @@ impl ConnectHost {
             match connect_and_hello(&shared, &peer.ip, peer.tcp_port, action) {
                 Ok((mut stream, ack)) => {
                     if write_json_frame(&mut stream, &WireRequest::SendCmd { cmd }).is_ok() {
-                        if let Ok(WireResponse::CmdResult {
-                            state, library, ..
-                        }) = read_json_frame::<WireResponse>(&mut stream)
+                        if let Ok(WireResponse::CmdResult { state, library, .. }) =
+                            read_json_frame::<WireResponse>(&mut stream)
                         {
                             shared.emit(ConnectEvent::PeerStateUpdated {
                                 peer_id: ack.device_id.clone(),
@@ -2810,10 +2937,7 @@ impl ConnectHost {
                     }
                 }
                 Err(e) => {
-                    shared.emit(ConnectEvent::Notice(format!(
-                        "{}: {e}",
-                        peer.name
-                    )));
+                    shared.emit(ConnectEvent::Notice(format!("{}: {e}", peer.name)));
                 }
             }
         });
@@ -2859,17 +2983,8 @@ impl ConnectHost {
         let shared = self.shared.clone();
         thread::spawn(move || {
             let res = run_outgoing_cast(
-                &shared,
-                &peer,
-                audio_path,
-                cover_path,
-                lyric_path,
-                meta,
-                bits,
-                hires,
-                is_dsd,
-                purpose,
-                swap_gen,
+                &shared, &peer, audio_path, cover_path, lyric_path, meta, bits, hires, is_dsd,
+                purpose, swap_gen,
             );
             if let Err(e) = res {
                 shared.emit(ConnectEvent::TransferFinished {
@@ -2911,17 +3026,25 @@ fn udp_discovery_loop(shared: Arc<SharedHost>) {
         }
         if last_announce.elapsed() >= Duration::from_millis(1500) {
             last_announce = Instant::now();
-            if let Ok(local) = shared.local.lock() {
+            let local_snapshot = shared.local.lock().ok().map(|local| {
+                (
+                    local.device_name.clone(),
+                    local.state.playing,
+                    local.state.title.clone(),
+                    local.state.artist.clone(),
+                )
+            });
+            if let Some((device_name, playing, title, artist)) = local_snapshot {
                 let beacon = UdpBeacon {
                     magic: PROTOCOL_MAGIC.into(),
                     device_id: shared.device_id.clone(),
-                    name: local.device_name.clone(),
+                    name: device_name,
                     os: shared.os_tag.clone(),
                     app_version: shared.app_version.clone(),
                     tcp_port: shared.tcp_port.load(Ordering::Relaxed) as u16,
-                    playing: local.state.playing,
-                    title: local.state.title.clone(),
-                    artist: local.state.artist.clone(),
+                    playing,
+                    title,
+                    artist,
                 };
                 if let Ok(bytes) = serde_json::to_vec(&beacon.to_json()) {
                     let _ = sock.send_to(&bytes, SocketAddrV4::new(MULTICAST_IP, DISCOVERY_PORT));
@@ -3049,7 +3172,8 @@ fn handle_incoming_tcp(
         .unwrap_or_else(|_| "Walkman".into());
 
     // Strict version compatibility gate: refuse connection if either connector is older!
-    if let Err(reason) = check_connect_version(&shared.app_version, &hello.app_version, &hello.name) {
+    if let Err(reason) = check_connect_version(&shared.app_version, &hello.app_version, &hello.name)
+    {
         let _ = write_json_frame(
             &mut stream,
             &HelloAck {
@@ -3078,17 +3202,16 @@ fn handle_incoming_tcp(
         .ok()
         .and_then(|g| g.get(&hello.device_id).map(|t| t.pair_secret.clone()));
 
-    let (accepted, trusted, reply_secret, deny_reason) =
-        if let Some(secret) = existing_secret {
-            if !hello.pair_secret.is_empty() && hello.pair_secret == secret {
-                (true, true, secret, String::new())
-            } else {
-                // Re-pair consent if secret mismatched (e.g., app reinstalled on peer)
-                request_user_consent(&shared, &hello, &peer_ip)
-            }
+    let (accepted, trusted, reply_secret, deny_reason) = if let Some(secret) = existing_secret {
+        if !hello.pair_secret.is_empty() && hello.pair_secret == secret {
+            (true, true, secret, String::new())
         } else {
+            // Re-pair consent if secret mismatched (e.g., app reinstalled on peer)
             request_user_consent(&shared, &hello, &peer_ip)
-        };
+        }
+    } else {
+        request_user_consent(&shared, &hello, &peer_ip)
+    };
 
     write_json_frame(
         &mut stream,
@@ -3223,23 +3346,15 @@ fn handle_incoming_tcp(
                 write_json_frame(&mut stream, &WireResponse::Library { rev, items })?;
             }
             WireRequest::GetCover { cover_hash } => {
-                let cover_bytes = shared
-                    .local
-                    .lock()
-                    .ok()
-                    .and_then(|g| {
-                        if g.state.cover_hash == cover_hash {
-                            if let Some(ref ram) = g.cover_bytes {
-                                Some(ram.clone())
-                            } else if g.cover_path.is_file() {
-                                fs::read(&g.cover_path).ok()
-                            } else {
-                                None
-                            }
-                        } else {
-                            None
-                        }
-                    })
+                let cover_source = shared.local.lock().ok().and_then(|g| {
+                    if g.state.cover_hash == cover_hash {
+                        Some((g.cover_bytes.clone(), g.cover_path.clone()))
+                    } else {
+                        None
+                    }
+                });
+                let cover_bytes = cover_source
+                    .and_then(|(ram, path)| ram.or_else(|| fs::read(path).ok()))
                     .filter(|b| b.len() <= MAX_COVER_LEN);
                 if let Some(bytes) = cover_bytes {
                     write_json_frame(
@@ -3328,14 +3443,10 @@ fn handle_incoming_tcp(
                             last_seen: Instant::now(),
                             manual: true,
                         };
-                        let qscore = audio_quality_score(
-                            &entry.format,
-                            entry.bits,
-                            entry.rate,
-                            entry.hires,
-                        );
-                        let is_dsd = entry.bits == 1
-                            || entry.format.to_ascii_uppercase().contains("DSD");
+                        let qscore =
+                            audio_quality_score(&entry.format, entry.bits, entry.rate, entry.hires);
+                        let is_dsd =
+                            entry.bits == 1 || entry.format.to_ascii_uppercase().contains("DSD");
                         let meta = CastPlayMeta {
                             start_position_s: start_position_s.max(0.0),
                             title: entry.title,
@@ -3575,7 +3686,14 @@ fn handle_incoming_tcp(
                             message: file_size.to_string(),
                         },
                     )?;
-                    serve_binary_stream_loop(&mut stream, &shared, &hello.device_id, stream_token, &path, file_size)?;
+                    serve_binary_stream_loop(
+                        &mut stream,
+                        &shared,
+                        &hello.device_id,
+                        stream_token,
+                        &path,
+                        file_size,
+                    )?;
                 } else {
                     write_json_frame(
                         &mut stream,
@@ -3718,13 +3836,17 @@ fn request_user_consent(
             let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
                 break;
             };
-            let Ok((g, _)) = slot.cv.wait_timeout(guard, rem.min(Duration::from_millis(200)))
+            let Ok((g, _)) = slot
+                .cv
+                .wait_timeout(guard, rem.min(Duration::from_millis(200)))
             else {
                 return (false, false, String::new(), "Consent cancelled".into());
             };
             guard = g;
         }
-        guard.clone().unwrap_or((ConsentDecision::Decline, String::new()))
+        guard
+            .clone()
+            .unwrap_or((ConsentDecision::Decline, String::new()))
     };
 
     if is_owner {
@@ -4071,7 +4193,12 @@ fn persistent_session_loop(shared: Arc<SharedHost>, rx: mpsc::Receiver<SessionSi
                             last_remote_playing = state.playing;
                             let now = Instant::now();
                             update_peer_presence(&shared, &cmd_peer.device_id, &state);
-                            sync_remote_mirror_from_state(&shared, &cmd_peer.device_id, &state, now);
+                            sync_remote_mirror_from_state(
+                                &shared,
+                                &cmd_peer.device_id,
+                                &state,
+                                now,
+                            );
                             shared.emit(ConnectEvent::PeerStateUpdated {
                                 peer_id: cmd_peer.device_id.clone(),
                                 state,
@@ -4508,14 +4635,35 @@ fn connect_and_hello(
     port: u16,
     action_summary: &str,
 ) -> Result<(TcpStream, HelloAck), String> {
+    connect_and_hello_with_stream_hook(shared, ip, port, action_summary, || false, |_| Ok(()))
+}
+
+fn connect_and_hello_with_stream_hook(
+    shared: &Arc<SharedHost>,
+    ip: &str,
+    port: u16,
+    action_summary: &str,
+    is_cancelled: impl Fn() -> bool,
+    on_connected: impl FnOnce(&TcpStream) -> Result<(), String>,
+) -> Result<(TcpStream, HelloAck), String> {
     let addr: SocketAddr = format!("{ip}:{port}")
         .parse()
         .map_err(|_| format!("Invalid address {ip}:{port}"))?;
-    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(5))
-        .map_err(|e| format!("Unreachable ({e})"))?;
+    let mut stream = connect_timeout_cancellable(&addr, Duration::from_secs(5), &is_cancelled)
+        .map_err(|error| {
+            if is_cancelled() {
+                "Stream cancelled".to_owned()
+            } else {
+                format!("Unreachable ({error})")
+            }
+        })?;
+    if is_cancelled() {
+        return Err("Stream cancelled".into());
+    }
     let _ = stream.set_read_timeout(Some(Duration::from_secs(50)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
     let _ = stream.set_nodelay(true);
+    on_connected(&stream)?;
 
     // Look up existing pair_secret by peer id, (ip, port), active remote mirror peer, or ip
     let peer_secret = {
@@ -4615,6 +4763,38 @@ fn connect_and_hello(
     Ok((stream, ack))
 }
 
+fn connect_timeout_cancellable(
+    addr: &SocketAddr,
+    timeout: Duration,
+    is_cancelled: &impl Fn() -> bool,
+) -> io::Result<TcpStream> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if is_cancelled() {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "Stream cancelled",
+            ));
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "Connection attempt timed out",
+            ));
+        }
+        match TcpStream::connect_timeout(addr, remaining.min(Duration::from_millis(250))) {
+            Ok(stream) => return Ok(stream),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                ) => {}
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 fn run_outgoing_transfer(
     shared: &Arc<SharedHost>,
     peer: &DiscoveredPeer,
@@ -4636,7 +4816,8 @@ fn run_outgoing_transfer(
         else {
             continue;
         };
-        let (sha256, size) = sha256_file(&path).map_err(|e| format!("Read error ({fname}): {e}"))?;
+        let (sha256, size) =
+            sha256_file(&path).map_err(|e| format!("Read error ({fname}): {e}"))?;
         prepared.push((
             path,
             TransferFileSpec {
@@ -4774,8 +4955,12 @@ fn run_outgoing_cast(
     swap_gen: u64,
 ) -> Result<(), String> {
     // Open ONE single TCP connection for both instant local-library check AND bit-perfect streaming!
-    let (mut stream, ack) =
-        connect_and_hello(shared, &peer.ip, peer.tcp_port, "Play audio on this Walkman")?;
+    let (mut stream, ack) = connect_and_hello(
+        shared,
+        &peer.ip,
+        peer.tcp_port,
+        "Play audio on this Walkman",
+    )?;
 
     // Step 1 (< 15 ms): If target already owns this track at EQUAL OR HIGHER quality in its local
     // library, play natively (0 bytes sent!). If target only has a lower-res copy (e.g. 16-bit vs
@@ -5049,18 +5234,32 @@ impl RemoteMediaSource {
 
     fn ensure_conn(&mut self) -> io::Result<()> {
         if self.cancel.is_cancelled() {
-            return Err(io::Error::new(io::ErrorKind::Interrupted, "Stream cancelled"));
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "Stream cancelled",
+            ));
         }
         if self.stream.is_some() {
             return Ok(());
         }
-        let (mut s, _ack) = connect_and_hello(
+        let cancel = self.cancel.clone();
+        let (s, _ack) = connect_and_hello_with_stream_hook(
             &self.shared,
             &self.peer_ip,
             self.peer_port,
             "Stream bit-perfect audio",
+            || cancel.is_cancelled(),
+            |stream| {
+                let cancel_socket = stream.try_clone().map_err(|error| error.to_string())?;
+                if cancel.set_socket(Some(cancel_socket)) {
+                    Ok(())
+                } else {
+                    Err("Stream cancelled".into())
+                }
+            },
         )
         .map_err(|e| io::Error::new(io::ErrorKind::NotConnected, e))?;
+        let mut s = s;
         let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
         let _ = s.set_write_timeout(Some(Duration::from_secs(5)));
         let _ = s.set_nodelay(true);
@@ -5072,18 +5271,25 @@ impl RemoteMediaSource {
         )?;
         match read_json_frame::<WireResponse>(&mut s)? {
             WireResponse::Ok { .. } => {
-                self.cancel.set_socket(s.try_clone().ok());
                 self.stream = Some(s);
                 Ok(())
             }
-            WireResponse::Err { message } => Err(io::Error::new(io::ErrorKind::PermissionDenied, message)),
-            _ => Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid stream ack")),
+            WireResponse::Err { message } => {
+                Err(io::Error::new(io::ErrorKind::PermissionDenied, message))
+            }
+            _ => Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Invalid stream ack",
+            )),
         }
     }
 
     fn read_range_once(&mut self, offset: u64, len: usize) -> io::Result<Vec<u8>> {
         if self.cancel.is_cancelled() {
-            return Err(io::Error::new(io::ErrorKind::Interrupted, "Stream cancelled"));
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "Stream cancelled",
+            ));
         }
         self.ensure_conn()?;
         let s = self
@@ -5107,7 +5313,10 @@ impl RemoteMediaSource {
 
     fn fetch_chunk(&mut self, chunk_offset: u64) -> io::Result<usize> {
         if self.cancel.is_cancelled() {
-            return Err(io::Error::new(io::ErrorKind::Interrupted, "Stream cancelled"));
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "Stream cancelled",
+            ));
         }
         // O(16) LRU cache hit check
         if let Some(idx) = self.cache.iter().position(|(off, _)| *off == chunk_offset) {
@@ -5118,8 +5327,8 @@ impl RemoteMediaSource {
             }
             return Ok(self.cache.len() - 1);
         }
-        let want = (self.file_size.saturating_sub(chunk_offset))
-            .min(STREAM_CHUNK_SIZE as u64) as usize;
+        let want =
+            (self.file_size.saturating_sub(chunk_offset)).min(STREAM_CHUNK_SIZE as u64) as usize;
         if want == 0 {
             self.cache.push_back((chunk_offset, Vec::new()));
             return Ok(self.cache.len() - 1);
@@ -5210,8 +5419,35 @@ fn unique_save_path(dir: &Path, safe_name: &str) -> PathBuf {
 mod tests {
     use super::*;
 
+    #[test]
+    fn cancelled_remote_stream_rejects_and_closes_late_socket_registration() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut peer, _) = listener.accept().unwrap();
+        let cancel = RemoteStreamCancel::default();
+
+        cancel.cancel();
+
+        assert!(!cancel.set_socket(Some(client)));
+        let mut byte = [0];
+        assert_eq!(peer.read(&mut byte).unwrap(), 0);
+    }
+
+    #[test]
+    fn cancelled_remote_connect_exits_before_a_blocking_attempt() {
+        let addr = "127.0.0.1:9".parse().unwrap();
+        let started = Instant::now();
+
+        let error =
+            connect_timeout_cancellable(&addr, Duration::from_secs(5), &|| true).unwrap_err();
+
+        assert_eq!(error.kind(), io::ErrorKind::Interrupted);
+        assert!(started.elapsed() < Duration::from_millis(100));
+    }
+
     fn test_temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("wm-connect-test-{tag}-{}", random_hex(tag, 4)));
+        let dir =
+            std::env::temp_dir().join(format!("wm-connect-test-{tag}-{}", random_hex(tag, 4)));
         let _ = fs::create_dir_all(&dir);
         dir
     }
@@ -5365,7 +5601,10 @@ mod tests {
             }
             thread::sleep(Duration::from_millis(25));
         }
-        assert!(saw_consent, "Receiver must prompt consent for untrusted peer");
+        assert!(
+            saw_consent,
+            "Receiver must prompt consent for untrusted peer"
+        );
 
         // 2) Allow & Trust pairing + Remote Library Query round-trip
         host_a.send_remote_cmd(
@@ -5432,8 +5671,14 @@ mod tests {
             thread::sleep(Duration::from_millis(25));
         }
         assert_eq!(received_files.len(), 2);
-        assert_eq!(fs::read(root_b.join("saved").join("demo_track.flac")).unwrap(), audio_payload);
-        assert_eq!(fs::read(root_b.join("saved").join("demo_track.elrc")).unwrap(), lyric_payload);
+        assert_eq!(
+            fs::read(root_b.join("saved").join("demo_track.flac")).unwrap(),
+            audio_payload
+        );
+        assert_eq!(
+            fs::read(root_b.join("saved").join("demo_track.elrc")).unwrap(),
+            lyric_payload
+        );
 
         // 4) Zero-Storage Bit-Perfect Local LAN Streaming (CastStreamPlay + RemoteMediaSource)
         let cast_src = root_a.join("cast_only.flac");
@@ -5744,7 +5989,9 @@ mod tests {
             }
             for ev in host_a.drain_events() {
                 match ev {
-                    ConnectEvent::PeerStateUpdated { state, .. } if state.title == "Back In Black" => {
+                    ConnectEvent::PeerStateUpdated { state, .. }
+                        if state.title == "Back In Black" =>
+                    {
                         saw_state = true;
                     }
                     ConnectEvent::PeerQueueUpdated { items, .. } if items.len() == 2 => {
@@ -5753,14 +6000,28 @@ mod tests {
                     _ => {}
                 }
             }
-            if saw_state && saw_queue && received_cmds >= 2 && saw_handoff && saw_sent_while_connected {
+            if saw_state
+                && saw_queue
+                && received_cmds >= 2
+                && saw_handoff
+                && saw_sent_while_connected
+            {
                 break;
             }
             thread::sleep(Duration::from_millis(25));
         }
-        assert!(saw_state, "Persistent session must sync live peer playback state");
-        assert!(saw_queue, "Persistent session must auto-sync shared Play Queue");
-        assert!(received_cmds >= 2 && saw_handoff, "Symmetric handoff command must deliver cleanly");
+        assert!(
+            saw_state,
+            "Persistent session must sync live peer playback state"
+        );
+        assert!(
+            saw_queue,
+            "Persistent session must auto-sync shared Play Queue"
+        );
+        assert!(
+            received_cmds >= 2 && saw_handoff,
+            "Symmetric handoff command must deliver cleanly"
+        );
         assert!(
             saw_sent_while_connected,
             "Sending a song from ⋮ while actively connected must succeed without os error 10054!"
@@ -5872,9 +6133,10 @@ mod tests {
             Arc::new(|| {}),
         );
 
-        let token = host_a
-            .shared
-            .register_stream_grant("wm-dst", wav_path.clone(), wav.len() as u64);
+        let token =
+            host_a
+                .shared
+                .register_stream_grant("wm-dst", wav_path.clone(), wav.len() as u64);
         let (opener, cancel) = host_b.build_remote_stream_opener(
             "127.0.0.1".into(),
             host_a.tcp_port(),
@@ -6154,7 +6416,10 @@ mod tests {
             }
             thread::sleep(Duration::from_millis(20));
         }
-        assert!(mismatch_seen, "Newer connector must reject older connector cleanly");
+        assert!(
+            mismatch_seen,
+            "Newer connector must reject older connector cleanly"
+        );
         drop(host_new);
         drop(host_old);
         let _ = fs::remove_dir_all(&root_new);
@@ -6173,8 +6438,8 @@ mod tests {
         let root_pc = test_temp_dir("bg-pc");
         let root_ph = test_temp_dir("bg-ph");
         let secret = "bg-secret-v164".to_owned();
-        let wake_pc = Arc::new((Mutex::new(0u64), Condvar::new()));
-        let wake_ph = Arc::new((Mutex::new(0u64), Condvar::new()));
+        let wake_pc = Arc::new(crate::media_wake::MediaWake::default());
+        let wake_ph = Arc::new(crate::media_wake::MediaWake::default());
 
         let pc_24bit = root_pc.join("back_in_black_24.flac");
         let ph_16bit = root_ph.join("back_in_black_16.flac");
@@ -6307,7 +6572,13 @@ mod tests {
                 }
             }
             for ev in host_ph.drain_events() {
-                if matches!(ev, ConnectEvent::RemoteCommandReceived { cmd: RemoteCmd::Next, .. }) {
+                if matches!(
+                    ev,
+                    ConnectEvent::RemoteCommandReceived {
+                        cmd: RemoteCmd::Next,
+                        ..
+                    }
+                ) {
                     panic!("Background command must NOT duplicate into foreground UI events!");
                 }
             }
@@ -6326,9 +6597,18 @@ mod tests {
             }
             thread::sleep(Duration::from_millis(20));
         }
-        assert!(bg_got_next, "Backgrounded Phone must receive Next in bg_remote_cmds");
-        assert!(pc_synced_lib, "Persistent session must auto-sync partner full library");
-        assert!(pc_mirror_ok, "ConnectRemoteMirror must mirror live state for OS controls");
+        assert!(
+            bg_got_next,
+            "Backgrounded Phone must receive Next in bg_remote_cmds"
+        );
+        assert!(
+            pc_synced_lib,
+            "Persistent session must auto-sync partner full library"
+        );
+        assert!(
+            pc_mirror_ok,
+            "ConnectRemoteMirror must mirror live state for OS controls"
+        );
 
         // 3) Casting 24-bit PC track to Phone holding only 16-bit MUST stream 24-bit (not downgrade!)
         host_pc.cast_track(
@@ -6375,7 +6655,10 @@ mod tests {
             }
             thread::sleep(Duration::from_millis(20));
         }
-        assert!(streamed_24bit, "24-bit PC master must stream over 16-bit Phone copy");
+        assert!(
+            streamed_24bit,
+            "24-bit PC master must stream over 16-bit Phone copy"
+        );
 
         // 4) Headless StreamTrackToCaller works even while Phone is backgrounded!
         host_pc.send_session_cmd(RemoteCmd::StreamTrackToCaller {
@@ -6542,13 +6825,14 @@ mod tests {
         for _ in 0..80 {
             for ev in host_a.drain_events() {
                 match ev {
-                    ConnectEvent::PeerCoverReceived { bytes, cover_hash, .. }
-                        if cover_hash == chash && bytes == ram_png =>
-                    {
+                    ConnectEvent::PeerCoverReceived {
+                        bytes, cover_hash, ..
+                    } if cover_hash == chash && bytes == ram_png => {
                         got_ram_cover = true;
                     }
                     ConnectEvent::PeerStateUpdated { state, .. }
-                        if state.title == "Gold (2010 Remaster)" && state.queue_rev == qrev_after =>
+                        if state.title == "Gold (2010 Remaster)"
+                            && state.queue_rev == qrev_after =>
                     {
                         got_gold_state = true;
                     }
@@ -6567,9 +6851,18 @@ mod tests {
             }
             thread::sleep(Duration::from_millis(20));
         }
-        assert!(got_ram_cover, "RAM live-stream cover must be served to connected peer");
-        assert!(got_gold_state, "State must preserve queue_rev and Gold metadata");
-        assert!(got_peer_connected, "Server must emit PeerConnected for auto shared queue sync");
+        assert!(
+            got_ram_cover,
+            "RAM live-stream cover must be served to connected peer"
+        );
+        assert!(
+            got_gold_state,
+            "State must preserve queue_rev and Gold metadata"
+        );
+        assert!(
+            got_peer_connected,
+            "Server must emit PeerConnected for auto shared queue sync"
+        );
 
         // 3) Graceful notify_closing triggers instant SessionLost with exact last_state!
         host_b.notify_closing(Some(peer_a));

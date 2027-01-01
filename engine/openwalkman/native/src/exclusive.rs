@@ -43,6 +43,8 @@ pub struct Output {
     thread: Option<thread::JoinHandle<()>>,
     bits: u16,
     container: u16,
+    rate: u32,
+    channels: u16,
 }
 
 impl Drop for Output {
@@ -106,7 +108,12 @@ impl Output {
     }
 
     /// Probes the highest supported exclusive PCM rate from `candidates` on the target endpoint.
-    pub fn probe_best_rate(candidates: &[u32], bits: u16, channels: u16, device_name: &str) -> Option<u32> {
+    pub fn probe_best_rate(
+        candidates: &[u32],
+        bits: u16,
+        channels: u16,
+        device_name: &str,
+    ) -> Option<u32> {
         let list = candidates.to_vec();
         let dev = device_name.to_owned();
         thread::spawn(move || unsafe {
@@ -160,7 +167,21 @@ impl Output {
             thread: Some(thread),
             bits,
             container,
+            rate,
+            channels,
         })
+    }
+
+    pub fn bits(&self) -> u16 {
+        self.bits
+    }
+
+    pub fn rate(&self) -> u32 {
+        self.rate
+    }
+
+    pub fn channels(&self) -> u16 {
+        self.channels
     }
 
     pub fn container_bytes(&self) -> usize {
@@ -173,7 +194,11 @@ impl Output {
             std::slice::from_raw_parts(block.as_ptr().cast::<u8>(), std::mem::size_of_val(block))
         };
         let data = pack(bytes, self.bits, self.container)?;
-        self.pipe.lock().unwrap_or_else(|p| p.into_inner()).data.extend(data);
+        self.pipe
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .data
+            .extend(data);
         Ok(())
     }
 
@@ -239,7 +264,12 @@ unsafe fn find_endpoint(
     enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia)
 }
 
-unsafe fn make_wave_format(rate: u32, bits: u16, width: u16, channels: u16) -> WAVEFORMATEXTENSIBLE {
+unsafe fn make_wave_format(
+    rate: u32,
+    bits: u16,
+    width: u16,
+    channels: u16,
+) -> WAVEFORMATEXTENSIBLE {
     let stride = channels * (width / 8);
     WAVEFORMATEXTENSIBLE {
         Format: WAVEFORMATEX {
@@ -329,8 +359,7 @@ unsafe fn render(
             Ok(()) => true,
             Err(e) if e.code() == AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED => {
                 if let Ok(frames) = client.GetBufferSize() {
-                    let aligned =
-                        ((frames as f64 * 10_000_000.0 / rate as f64) + 0.5) as i64;
+                    let aligned = ((frames as f64 * 10_000_000.0 / rate as f64) + 0.5) as i64;
                     if let Ok(fresh) = device.Activate::<IAudioClient>(CLSCTX_ALL, None) {
                         client = fresh;
                         client
@@ -499,8 +528,7 @@ unsafe fn render(
             let avail = if state.close || state.paused || f {
                 0
             } else {
-                (state.data.len() / bytes_per_frame)
-                    .min(capacity.saturating_sub(padding) as usize)
+                (state.data.len() / bytes_per_frame).min(capacity.saturating_sub(padding) as usize)
             };
             (state.close, state.paused, f, avail)
         };

@@ -27,6 +27,7 @@ import java.net.NetworkInterface;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.Enumeration;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
 public class WmActivity extends NativeActivity {
@@ -37,22 +38,13 @@ public class WmActivity extends NativeActivity {
     private static final int REQ_PICK_TREE = 701;
     private static final int REQ_ONBOARDING_PERMS = 702;
     private static final int REQ_UNKNOWN_SOURCES = 703;
+    public static final int MEDIA_COMMAND_CAPACITY = 64;
     private static final ConcurrentLinkedQueue<String> PICKED_FOLDERS = new ConcurrentLinkedQueue<>();
-    // One serialized publication point gives transport commands a total order even
-    // when Android media buttons, notification actions and launch intents race.
+    private static final ArrayBlockingQueue<SequencedMediaCommand> MEDIA_COMMANDS =
+        new ArrayBlockingQueue<>(MEDIA_COMMAND_CAPACITY);
+    // Serialize publication and dequeue so sequence order matches FIFO order.
     private static final Object MEDIA_COMMAND_LOCK = new Object();
-    private static final java.util.ArrayDeque<SequencedMediaCommand> MEDIA_COMMANDS = new java.util.ArrayDeque<>();
-    private static long MEDIA_COMMAND_SEQUENCE = 0L;
-    private static final int MAX_PENDING_MEDIA_COMMANDS = 256;
-
-    private static final class SequencedMediaCommand {
-        final long sequence;
-        final String command;
-        SequencedMediaCommand(long sequence, String command) {
-            this.sequence = sequence;
-            this.command = command;
-        }
-    }
+    private static long nextMediaCommandSequence = 1L;
     private static final ConcurrentLinkedQueue<String> TAPE_KEYS = new ConcurrentLinkedQueue<>();
     private static volatile boolean TAPE_VOLUME_TRANSPORT = false;
     private static volatile int RESUME_GEN = 0;
@@ -69,6 +61,16 @@ public class WmActivity extends NativeActivity {
     private static final Object CRASH_LOG_LOCK = new Object();
     private static volatile boolean CRASH_HANDLER_INSTALLED = false;
     private static final int MAX_CRASH_LOG_BYTES = 256 * 1024;
+
+    public static final class SequencedMediaCommand {
+        public final long sequence;
+        public final String command;
+
+        private SequencedMediaCommand(long sequence, String command) {
+            this.sequence = sequence;
+            this.command = command;
+        }
+    }
 
     public static void installCrashHandler(Context context) {
         synchronized (CRASH_LOG_LOCK) {
@@ -220,19 +222,15 @@ public class WmActivity extends NativeActivity {
             return;
         }
         synchronized (MEDIA_COMMAND_LOCK) {
-            // Never silently discard transport commands: when the bounded mailbox
-            // is full, coalesce only adjacent identical toggle-like commands.
-            if (MEDIA_COMMANDS.size() >= MAX_PENDING_MEDIA_COMMANDS) {
-                SequencedMediaCommand tail = MEDIA_COMMANDS.peekLast();
-                if (tail != null && tail.command.equals(cmd)
-                    && ("play_pause".equals(cmd) || "toggle".equals(cmd))) {
-                    return;
+            SequencedMediaCommand command =
+                new SequencedMediaCommand(nextMediaCommandSequence++, cmd);
+            if (!MEDIA_COMMANDS.offer(command)) {
+                // On overflow discard the oldest queued intent so a recent Stop/Next is not buried.
+                MEDIA_COMMANDS.poll();
+                if (!MEDIA_COMMANDS.offer(command)) {
+                    throw new IllegalStateException("Media command queue remained full after eviction");
                 }
-                // Keep the newest user action while preserving the order of all
-                // commands retained in the queue.
-                MEDIA_COMMANDS.pollFirst();
             }
-            MEDIA_COMMANDS.addLast(new SequencedMediaCommand(++MEDIA_COMMAND_SEQUENCE, cmd));
         }
         try {
             nativeWakeMediaController();
@@ -241,11 +239,17 @@ public class WmActivity extends NativeActivity {
         }
     }
 
-    public static String pollMediaCommand() {
+    public static SequencedMediaCommand pollSequencedMediaCommand() {
         synchronized (MEDIA_COMMAND_LOCK) {
-            SequencedMediaCommand next = MEDIA_COMMANDS.pollFirst();
-            return next == null ? null : next.command;
+            return MEDIA_COMMANDS.poll();
         }
+    }
+
+    public static String pollMediaCommand() {
+        SequencedMediaCommand command = pollSequencedMediaCommand();
+        return command == null
+            ? null
+            : Long.toUnsignedString(command.sequence) + "|" + command.command;
     }
 
     @Override

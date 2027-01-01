@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feature/media-session-playback
+      - recover/full-walkman
       - work/velora-playback
       - work/velora-walkman-engine-foldman-ui
       - recover/full-walkman
@@ -12,6 +13,7 @@ on:
     branches:
       - main
       - feature/media-session-playback
+      - recover/full-walkman
       - work/velora-walkman-engine-foldman-ui
       - recover/full-walkman
 
@@ -60,6 +62,15 @@ jobs:
         run: |
           chmod +x ./gradlew
           ./gradlew testDebugUnitTest lintDebug assembleDebug --build-cache --no-daemon --stacktrace
+
+      - name: Retain Android lint text report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: lint-results-debug
+          path: app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Publish debug APK artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

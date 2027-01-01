@@ -39,6 +39,9 @@ pub struct AndroidAudioStream {
     pub count: Arc<AtomicU64>,
     pub failed: Arc<AtomicBool>,
     pub rate: u32,
+    pub channels: u16,
+    pub bits: u16,
+    pub format: &'static str,
     #[cfg_attr(target_os = "android", allow(dead_code))]
     pub generation: u64,
     pub active_gen: Arc<std::sync::atomic::AtomicU64>,
@@ -49,7 +52,8 @@ impl Drop for AndroidAudioStream {
         // The stream is !Send and is dropped on its owning audio worker. Wait briefly
         // for asynchronous transitions, request stop only from an active state, then
         // let ndk's close path perform the framework callback shutdown/join.
-        self.active_gen.store(u64::MAX, std::sync::atomic::Ordering::Release);
+        self.active_gen
+            .store(u64::MAX, std::sync::atomic::Ordering::Release);
         if let Some(stream) = self.stream.take() {
             settle_aaudio_stream(&stream);
             // ndk 0.9's AudioStream::drop wraps AAudioStream_close in unwrap(). Keep
@@ -63,7 +67,8 @@ impl Drop for AndroidAudioStream {
 
 impl AndroidAudioStream {
     pub fn fence_callbacks(&self) {
-        self.active_gen.store(u64::MAX, std::sync::atomic::Ordering::Release);
+        self.active_gen
+            .store(u64::MAX, std::sync::atomic::Ordering::Release);
     }
 }
 
@@ -136,6 +141,9 @@ impl AndroidAudioStream {
         fade_from: Option<(Arc<AtomicU32>, f64)>,
         paused: Arc<AtomicBool>,
     ) -> Result<Self, String> {
+        if requested_rate > i32::MAX as u32 {
+            return Err("Requested AAudio sample rate is out of range".into());
+        }
         // Try native requested rate in float first, then system-negotiated rate (0 = unspecified),
         // then PCM_I16 as universal fallback.
         let attempts: &[(i32, AudioFormat)] = if strict {
@@ -206,6 +214,10 @@ impl AndroidAudioStream {
         if rate_req > 0 {
             builder = builder.sample_rate(rate_req);
         }
+        let (output_bits, output_format) = match fmt {
+            AudioFormat::PCM_Float => (32, "PCM float"),
+            _ => (16, "PCM signed 16-bit"),
+        };
 
         // Lazy-initialize RenderKernel on the first callback using the stream's ACTUAL
         // negotiated sample rate and channel count (zero allocations on subsequent callbacks).
@@ -220,44 +232,97 @@ impl AndroidAudioStream {
         let callback_failed = failed.clone();
         let err_flag = failed.clone();
         let stream = builder
-            .data_callback(Box::new(move |stream, data: *mut c_void, num_frames: i32| {
-                let rendered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    if cb_gen.load(Ordering::Acquire) != stream_gen {
-                        return;
-                    }
-                    if num_frames <= 0 || data.is_null() { return; }
-                    let channels = stream.channel_count();
-                    let sample_rate = stream.sample_rate();
-                    if channels <= 0 || sample_rate <= 0 {
-                        callback_failed.store(true, Ordering::Release);
-                        return;
-                    }
-                    let ch = channels as usize;
-                    let sr = sample_rate as u32;
-                    let k = kernel.get_or_insert_with(|| RenderKernel::new(
-                        cb_ring.clone(), cb_count.clone(), sr, ch,
-                        volume.clone(), mix.clone(), fade_from.clone(), paused.clone(),
-                    ));
-                    let sample_count = (num_frames as usize).saturating_mul(ch);
-                    match fmt {
-                        AudioFormat::PCM_Float => {
-                            let out = unsafe { std::slice::from_raw_parts_mut(data.cast::<f32>(), sample_count) };
-                            k.render_into(out, 0.0f32, |x| x);
+            .data_callback(Box::new(
+                move |stream, data: *mut c_void, num_frames: i32| {
+                    let rendered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        if num_frames <= 0 {
+                            return true;
                         }
-                        _ => {
-                            let out = unsafe { std::slice::from_raw_parts_mut(data.cast::<i16>(), sample_count) };
-                            k.render_into(out, 0i16, |x| (x.clamp(-1.0, 1.0) * 32767.0).round() as i16);
+                        if data.is_null() {
+                            callback_failed.store(true, Ordering::Release);
+                            return false;
+                        }
+                        let channels = stream.channel_count();
+                        if channels <= 0 {
+                            callback_failed.store(true, Ordering::Release);
+                            return false;
+                        }
+                        let ch = channels as usize;
+                        let Some(sample_count) = (num_frames as usize).checked_mul(ch) else {
+                            callback_failed.store(true, Ordering::Release);
+                            return false;
+                        };
+                        let active = cb_gen.load(Ordering::Acquire) == stream_gen;
+                        let sample_rate = stream.sample_rate();
+                        match fmt {
+                            AudioFormat::PCM_Float => {
+                                let out = unsafe {
+                                    std::slice::from_raw_parts_mut(data.cast::<f32>(), sample_count)
+                                };
+                                out.fill(0.0);
+                                if !active {
+                                    return false;
+                                }
+                                if sample_rate <= 0 {
+                                    callback_failed.store(true, Ordering::Release);
+                                    return false;
+                                }
+                                let k = kernel.get_or_insert_with(|| {
+                                    RenderKernel::new(
+                                        cb_ring.clone(),
+                                        cb_count.clone(),
+                                        sample_rate as u32,
+                                        ch,
+                                        volume.clone(),
+                                        mix.clone(),
+                                        fade_from.clone(),
+                                        paused.clone(),
+                                    )
+                                });
+                                k.render_into(out, 0.0f32, |x| x);
+                            }
+                            _ => {
+                                let out = unsafe {
+                                    std::slice::from_raw_parts_mut(data.cast::<i16>(), sample_count)
+                                };
+                                out.fill(0);
+                                if !active {
+                                    return false;
+                                }
+                                if sample_rate <= 0 {
+                                    callback_failed.store(true, Ordering::Release);
+                                    return false;
+                                }
+                                let k = kernel.get_or_insert_with(|| {
+                                    RenderKernel::new(
+                                        cb_ring.clone(),
+                                        cb_count.clone(),
+                                        sample_rate as u32,
+                                        ch,
+                                        volume.clone(),
+                                        mix.clone(),
+                                        fade_from.clone(),
+                                        paused.clone(),
+                                    )
+                                });
+                                k.render_into(out, 0i16, |x| {
+                                    (x.clamp(-1.0, 1.0) * 32767.0).round() as i16
+                                });
+                            }
+                        }
+                        true
+                    }));
+                    match rendered {
+                        Ok(true) => AudioCallbackResult::Continue,
+                        Ok(false) => AudioCallbackResult::Stop,
+                        Err(_) => {
+                            // Never unwind through AAudio's C callback trampoline.
+                            callback_failed.store(true, Ordering::Release);
+                            AudioCallbackResult::Stop
                         }
                     }
-                }));
-                if rendered.is_err() {
-                    // Never unwind through AAudio's C callback trampoline.
-                    callback_failed.store(true, Ordering::Release);
-                    AudioCallbackResult::Stop
-                } else {
-                    AudioCallbackResult::Continue
-                }
-            }))
+                },
+            ))
             .error_callback(Box::new(move |_stream, _err| {
                 if err_gen.load(Ordering::Acquire) == stream_gen {
                     err_flag.store(true, Ordering::Release);
@@ -266,8 +331,20 @@ impl AndroidAudioStream {
             .open_stream()
             .map_err(|e| format!("AAudio open error: {e:?}"))?;
 
-        let actual_rate = stream.sample_rate().max(8_000) as u32;
+        let negotiated_rate = stream.sample_rate();
+        let negotiated_channels = stream.channel_count();
+        if negotiated_rate <= 0 || !(1..=u16::MAX as i32).contains(&negotiated_channels) {
+            active_gen.store(u64::MAX, Ordering::Release);
+            settle_aaudio_stream(&stream);
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(stream)));
+            return Err("AAudio returned an invalid output format".into());
+        }
+        let actual_rate = negotiated_rate as u32;
+        let actual_channels = negotiated_channels as u16;
         if strict && actual_rate != requested_rate {
+            active_gen.store(u64::MAX, Ordering::Release);
+            settle_aaudio_stream(&stream);
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(stream)));
             return Err(
                 "Output format mismatch. Choose another device or disable strict matching.".into(),
             );
@@ -288,13 +365,17 @@ impl AndroidAudioStream {
             count,
             failed,
             rate: actual_rate,
+            channels: actual_channels,
+            bits: output_bits,
+            format: output_format,
             generation: stream_gen,
             active_gen: active_gen.clone(),
         })
     }
 
     pub fn play(&self) -> Result<(), String> {
-        self.stream.as_ref()
+        self.stream
+            .as_ref()
             .ok_or_else(|| "AAudio stream is already closing".to_owned())?
             .request_start()
             .map_err(|e| format!("AAudio start error: {e:?}"))

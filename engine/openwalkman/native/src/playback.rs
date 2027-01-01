@@ -53,18 +53,34 @@ impl LiveDsp {
         }
     }
     pub fn update(&self, cfg: crate::dsp::LiveConfig) {
-        if let Ok(mut guard) = self.cfg.lock() {
-            if *guard != cfg {
-                *guard = cfg;
-                self.rev.fetch_add(1, Ordering::Release);
-            }
+        let mut guard = self
+            .cfg
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if *guard != cfg {
+            *guard = cfg;
+            self.rev.fetch_add(1, Ordering::Release);
+        }
+    }
+    fn update_controls(&self, mut cfg: crate::dsp::LiveConfig) {
+        let mut guard = self
+            .cfg
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        cfg.replay_gain.tags = guard.replay_gain.tags;
+        if *guard != cfg {
+            *guard = cfg;
+            self.rev.fetch_add(1, Ordering::Release);
         }
     }
     fn rev(&self) -> u64 {
         self.rev.load(Ordering::Acquire)
     }
     fn snapshot(&self) -> crate::dsp::LiveConfig {
-        self.cfg.lock().map(|g| *g).unwrap_or_default()
+        *self
+            .cfg
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
 
@@ -93,6 +109,39 @@ mod live_dsp_tests {
 
         live.update(changed);
         assert_eq!(live.rev(), initial_revision + 1);
+    }
+
+    #[test]
+    fn control_updates_preserve_per_track_replay_gain_tags() {
+        let tags = crate::dsp::ReplayGainTags {
+            track_gain_db: Some(-7.0),
+            track_peak: Some(0.9),
+            ..Default::default()
+        };
+        let initial = LiveConfig {
+            replay_gain: crate::dsp::ReplayGain {
+                mode: crate::dsp::ReplayGainMode::Track,
+                tags,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let live = LiveDsp::new(initial);
+        let controls = LiveConfig {
+            preamp_db: 3.0,
+            replay_gain: crate::dsp::ReplayGain {
+                mode: crate::dsp::ReplayGainMode::Album,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        live.update_controls(controls);
+
+        let updated = live.snapshot();
+        assert_eq!(updated.preamp_db, 3.0);
+        assert_eq!(updated.replay_gain.mode, crate::dsp::ReplayGainMode::Album);
+        assert_eq!(updated.replay_gain.tags, tags);
     }
 }
 
@@ -136,8 +185,7 @@ fn silent_device_probe() {
 }
 
 /// Thread-safe factory opening a bit-perfect seekable byte stream (used for zero-storage LAN streaming).
-pub type StreamOpener =
-    Arc<dyn Fn() -> Result<(Box<dyn ReadSeek>, u64), String> + Send + Sync>;
+pub type StreamOpener = Arc<dyn Fn() -> Result<(Box<dyn ReadSeek>, u64), String> + Send + Sync>;
 
 #[derive(Clone)]
 pub enum AudioSource {
@@ -172,6 +220,7 @@ pub struct NextTrack {
     pub id: usize,
     pub source: AudioSource,
     pub bits: u16,
+    pub replay_gain_tags: crate::dsp::ReplayGainTags,
 }
 
 impl NextTrack {
@@ -180,6 +229,21 @@ impl NextTrack {
             id,
             source: AudioSource::File(path),
             bits,
+            replay_gain_tags: crate::dsp::ReplayGainTags::default(),
+        }
+    }
+
+    pub fn file_with_replay_gain(
+        id: usize,
+        path: PathBuf,
+        bits: u16,
+        replay_gain_tags: crate::dsp::ReplayGainTags,
+    ) -> Self {
+        Self {
+            id,
+            source: AudioSource::File(path),
+            bits,
+            replay_gain_tags,
         }
     }
 }
@@ -202,6 +266,10 @@ pub struct Options {
     pub equalize: bool,
     pub iem_limited: bool,
     pub bands: [f32; 10],
+    pub graphic_bands: [f32; 10],
+    pub parametric_bands: [crate::dsp::ParametricBand; 5],
+    pub preamp_db: f32,
+    pub replay_gain: crate::dsp::ReplayGain,
     pub volume: Option<Arc<std::sync::atomic::AtomicU8>>,
     pub device: String,
     pub mix: Option<Arc<std::sync::atomic::AtomicU32>>,
@@ -213,10 +281,25 @@ pub struct Options {
     pub on_pause_changed: Option<Arc<dyn Fn(bool, f64) + Send + Sync>>,
 }
 
+impl Options {
+    pub(crate) fn live_config(&self, direct: bool) -> crate::dsp::LiveConfig {
+        crate::dsp::LiveConfig {
+            direct,
+            bands: self.graphic_bands,
+            graphic_bands: self.graphic_bands,
+            parametric_bands: self.parametric_bands,
+            preamp_db: self.preamp_db,
+            replay_gain: self.replay_gain,
+            fx: self.fx,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Meter {
     pub seconds: f64,
     pub path: String,
+    pub channel_peak: [f32; 2],
     pub error: Option<String>,
     pub ended: bool,
     pub paused: bool,
@@ -264,7 +347,7 @@ impl Player {
         self.mix.clone()
     }
     pub fn update_dsp(&self, cfg: crate::dsp::LiveConfig) {
-        self.dsp.update(cfg);
+        self.dsp.update_controls(cfg);
     }
     #[allow(dead_code)]
     pub fn send_action(&self, act: BgAction) {
@@ -298,9 +381,10 @@ impl Player {
     /// without tearing down or reopening the audio output stream.
     pub fn set_tape_scrub(&self, dir: i8, speed_x: f32, duration_sec: f64) {
         let clamped_dir = dir.clamp(-1, 1);
-        self.tape_scrub
-            .duration_ms
-            .store((duration_sec.max(0.0) * 1000.0).round() as u64, Ordering::Relaxed);
+        self.tape_scrub.duration_ms.store(
+            (duration_sec.max(0.0) * 1000.0).round() as u64,
+            Ordering::Relaxed,
+        );
         self.tape_scrub.speed_x100.store(
             (speed_x.clamp(2.0, 22.0) * 100.0).round() as u32,
             Ordering::Relaxed,
@@ -326,11 +410,9 @@ impl Player {
         let retiring = crate::ambience::playback_starting(exclusive_mode);
         let mix = Arc::new(std::sync::atomic::AtomicU32::new(1f32.to_bits()));
         opts.mix = Some(mix.clone());
-        let dsp = Arc::new(LiveDsp::new(crate::dsp::LiveConfig {
-            direct: !opts.equalize || opts.exclusive,
-            bands: opts.bands,
-            fx: opts.fx,
-        }));
+        let dsp = Arc::new(LiveDsp::new(
+            opts.live_config(!opts.equalize || opts.exclusive),
+        ));
         let stop = Arc::new(AtomicBool::new(false));
         let is_tail = Arc::new(AtomicBool::new(false));
         let paused_flag = Arc::new(AtomicBool::new(false));
@@ -464,6 +546,9 @@ struct Shared {
     count: Arc<AtomicU64>,
     failed: Arc<AtomicBool>,
     rate: u32,
+    channels: u16,
+    bits: u16,
+    format: &'static str,
     #[cfg(windows)]
     endpoint_epoch: u64,
 }
@@ -496,7 +581,10 @@ impl Shared {
             .map(|c| (c.min_sample_rate().0, c.max_sample_rate().0))
             .collect();
         for &candidate in &NEAR_DSD_RATES {
-            if ranges.iter().any(|&(lo, hi)| lo <= candidate && candidate <= hi) {
+            if ranges
+                .iter()
+                .any(|&(lo, hi)| lo <= candidate && candidate <= hi)
+            {
                 return candidate;
             }
         }
@@ -531,12 +619,18 @@ impl Shared {
                 let count = stream.count.clone();
                 let failed = stream.failed.clone();
                 let actual_rate = stream.rate;
+                let actual_channels = stream.channels;
+                let bits = stream.bits;
+                let format = stream.format;
                 return Ok(Self {
                     backend: SharedBackend::Android(stream),
                     ring,
                     count,
                     failed,
                     rate: actual_rate,
+                    channels: actual_channels,
+                    bits,
+                    format,
                 });
             }
         }
@@ -664,10 +758,31 @@ impl Shared {
             count,
             failed,
             rate: cfg.sample_rate.0,
+            channels: cfg.channels,
+            bits: match cfg.sample_format() {
+                SampleFormat::F32 => 32,
+                SampleFormat::I32 => 32,
+                SampleFormat::I16 => 16,
+                _ => 0,
+            },
+            format: match cfg.sample_format() {
+                SampleFormat::F32 => "PCM float",
+                SampleFormat::I32 => "PCM signed 32-bit",
+                SampleFormat::I16 => "PCM signed 16-bit",
+                _ => "PCM unknown",
+            },
             #[cfg(windows)]
             endpoint_epoch: 0,
         })
     }
+}
+
+#[derive(Clone, Copy)]
+struct OutputDetails {
+    format: &'static str,
+    rate: u32,
+    bits: u16,
+    channels: u16,
 }
 
 enum Output {
@@ -679,6 +794,33 @@ enum Output {
 }
 
 impl Output {
+    fn details(&self) -> OutputDetails {
+        match self {
+            Self::Shared(shared) => OutputDetails {
+                format: shared.format,
+                rate: shared.rate,
+                bits: shared.bits,
+                channels: shared.channels,
+            },
+            #[cfg(windows)]
+            Self::Exclusive(out) => OutputDetails {
+                format: "WASAPI PCM",
+                rate: out.rate(),
+                bits: out.bits(),
+                channels: out.channels(),
+            },
+            #[cfg(windows)]
+            Self::AsioPcm(out) => {
+                let (format, bits) = out.pcm_format().unwrap_or(("ASIO PCM (format unknown)", 0));
+                OutputDetails {
+                    format,
+                    rate: out.rate(),
+                    bits,
+                    channels: 2,
+                }
+            }
+        }
+    }
     fn position(&self) -> Result<u64, String> {
         match self {
             Self::Shared(x) if x.failed.load(Ordering::Relaxed) => {
@@ -765,41 +907,106 @@ impl Output {
 
 fn format_route_path(
     route: &str,
-    output_rate: u32,
-    bits: u16,
+    source_format: &str,
+    source_rate: u32,
+    output: OutputDetails,
+    source_bits: u16,
     dsd_mult: u16,
     resampled: bool,
     exclusive: bool,
     cfg: crate::dsp::LiveConfig,
 ) -> String {
-    if bits == 1 {
-        let rate_str = match output_rate {
-            352_800 => "352.8 kHz DXD (Near-DSD)".to_owned(),
-            176_400 => "176.4 kHz Near-DSD".to_owned(),
-            88_200 => "88.2 kHz Near-DSD".to_owned(),
-            r => format!("{:.1} kHz Near-DSD", r as f64 / 1000.0),
-        };
-        let suffix = if !exclusive && !cfg.direct && cfg.fx.any_dsp_enabled(cfg.bands) {
-            " · DSP"
+    let output_bits = if output.bits == 0 {
+        "bit depth unknown".to_owned()
+    } else {
+        format!("{} bit", output.bits)
+    };
+    let output_rate = if output.rate == 0 {
+        "sample rate unknown".to_owned()
+    } else {
+        format!("{} Hz", output.rate)
+    };
+    let replay_gain_active = cfg.replay_gain.mode != crate::dsp::ReplayGainMode::Off;
+    if source_bits == 1 {
+        let base_mode = if cfg.has_effects() {
+            cfg.fx.active_mode_tag(false)
+        } else if resampled {
+            "PCM fallback · resampled"
         } else {
-            ""
+            "PCM fallback"
         };
-        return format!("DSD{dsd_mult} → {rate_str}{suffix}");
+        let mode = if replay_gain_active {
+            format!("{base_mode} · ReplayGain")
+        } else {
+            base_mode.to_owned()
+        };
+        return format!(
+            "{source_format} · DSD{dsd_mult} 1-bit {} Hz → {route} · {} {output_rate} / {output_bits} / {} ch · {mode}",
+            dsd_mult.saturating_mul(44_100),
+            output.format,
+            output.channels,
+        );
     }
-    let mode = if exclusive {
+    let base_mode = if exclusive {
         "Direct"
     } else if resampled {
-        if !cfg.direct && cfg.fx.any_dsp_enabled(cfg.bands) {
+        if cfg.has_effects() {
             cfg.fx.active_mode_tag(false)
         } else {
             "Resampled"
         }
-    } else if cfg.direct || !cfg.fx.any_dsp_enabled(cfg.bands) {
+    } else if !cfg.has_effects() {
         "Direct"
     } else {
         cfg.fx.active_mode_tag(false)
     };
-    format!("{route} · {output_rate} Hz · {mode}")
+    let mode = if replay_gain_active {
+        format!("{base_mode} · ReplayGain")
+    } else {
+        base_mode.to_owned()
+    };
+    let source_rate = if source_rate == 0 {
+        "unknown".to_owned()
+    } else {
+        format!("{source_rate} Hz")
+    };
+    let source_bits = if source_bits == 0 {
+        "bit depth unknown".to_owned()
+    } else {
+        format!("{source_bits} bit")
+    };
+    format!(
+        "{source_format} · {source_rate} / {source_bits} → {route} · {} {output_rate} / {output_bits} / {} ch · {mode}",
+        output.format,
+        output.channels,
+    )
+}
+
+fn source_format_label(source: &AudioSource, bits: u16) -> String {
+    if bits == 1 {
+        return "DSD source".to_owned();
+    }
+    match source {
+        AudioSource::File(path) => path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .map(|extension| extension.to_ascii_uppercase())
+            .filter(|extension| !extension.is_empty())
+            .unwrap_or_else(|| "PCM source".to_owned()),
+        AudioSource::Remote(_) => "Remote PCM source".to_owned(),
+    }
+}
+
+fn channel_peaks(samples: &[f32]) -> [f32; 2] {
+    let mut peaks = [0.0f32; 2];
+    for frame in samples.chunks_exact(2) {
+        for channel in 0..2 {
+            if frame[channel].is_finite() {
+                peaks[channel] = peaks[channel].max(frame[channel].abs());
+            }
+        }
+    }
+    peaks
 }
 
 const ROUTE_RETRY_DELAYS_MS: [u64; 7] = [100, 160, 240, 340, 460, 600, 750];
@@ -889,6 +1096,7 @@ fn run(
         id: opts.track_id,
         source,
         bits,
+        replay_gain_tags: opts.replay_gain.tags,
     };
     let mut prefetched: Option<NextTrack> = None;
     let mut notify_live = false;
@@ -900,6 +1108,8 @@ fn run(
             return Ok(());
         }
         opts.track_id = live_track.id;
+        opts.replay_gain.tags = live_track.replay_gain_tags;
+        live_dsp.update(opts.live_config(!opts.equalize || opts.exclusive));
         if notify_live {
             if is_tail.load(Ordering::Acquire) {
                 return Ok(());
@@ -1058,7 +1268,8 @@ impl NativeDsdOut {
             .volume
             .as_ref()
             .map_or(true, |v| v.load(Ordering::Relaxed) == 120);
-        let dsp_off = !opts.equalize || opts.exclusive;
+        let dsp_off = (!opts.equalize || opts.exclusive)
+            && opts.replay_gain.mode == crate::dsp::ReplayGainMode::Off;
         let can_native = unity && dsp_off && !opts.iem_limited;
         if !can_native {
             return None;
@@ -1128,12 +1339,11 @@ impl NativeDsdOut {
     /// Probes the highest real-time Native 1-bit DSD rate supported by an attached DSD DAC
     /// for PCM -> Native DSD Remastering (`DSD256 -> DSD128 -> DSD64` on Windows, `DSD128 -> DSD64` on Android).
     fn try_open_remaster(opts: &Options) -> Option<(Self, crate::dsd_mod::DsdRate)> {
-        
         let unity = opts
             .volume
             .as_ref()
             .map_or(true, |v| v.load(Ordering::Relaxed) == 120);
-        if !unity || opts.iem_limited {
+        if !unity || opts.iem_limited || opts.replay_gain.mode != crate::dsp::ReplayGainMode::Off {
             return None;
         }
         #[cfg(windows)]
@@ -1190,7 +1400,10 @@ impl NativeDsdOut {
         }
         #[cfg(target_os = "android")]
         {
-            for rate in [crate::dsd_mod::DsdRate::Dsd128, crate::dsd_mod::DsdRate::Dsd64] {
+            for rate in [
+                crate::dsd_mod::DsdRate::Dsd128,
+                crate::dsd_mod::DsdRate::Dsd64,
+            ] {
                 let container = crate::android_bt::open_bitperfect_dop(rate.dop_rate_44k(), 2);
                 if container == 3 || container == 4 {
                     return Some((
@@ -1216,7 +1429,11 @@ impl NativeDsdOut {
                 *dop_rate as f64 / 1000.0
             ),
             #[cfg(windows)]
-            Self::Asio { out, dsd_rate, dop_rate } => match out.mode() {
+            Self::Asio {
+                out,
+                dsd_rate,
+                dop_rate,
+            } => match out.mode() {
                 crate::asio::Mode::NativeDsd { .. } => format!(
                     "PCM → Native {lbl} · ASIO · {:.2} MHz (1-bit)",
                     *dsd_rate as f64 / 1_000_000.0
@@ -1237,12 +1454,25 @@ impl NativeDsdOut {
     }
 
     #[cfg_attr(not(any(windows, target_os = "android")), allow(unused_variables))]
-    fn send_silence_ms(&self, _dsd_rate: u32, dop_rate: u32, ms: u32, marker_toggle: &mut bool) -> Result<u64, String> {
+    fn send_silence_ms(
+        &self,
+        _dsd_rate: u32,
+        dop_rate: u32,
+        ms: u32,
+        marker_toggle: &mut bool,
+    ) -> Result<u64, String> {
         let pre_frames = ((dop_rate as u64 * ms as u64) / 1000).max(1) as usize;
         match self {
             #[cfg(windows)]
-            Self::WasapiDop { out: w, channels, .. } => {
-                let sil = dsd::dop_silence_bytes(*channels, w.container_bytes(), pre_frames, marker_toggle);
+            Self::WasapiDop {
+                out: w, channels, ..
+            } => {
+                let sil = dsd::dop_silence_bytes(
+                    *channels,
+                    w.container_bytes(),
+                    pre_frames,
+                    marker_toggle,
+                );
                 w.push_raw(&sil)?;
                 Ok(pre_frames as u64)
             }
@@ -1262,8 +1492,13 @@ impl NativeDsdOut {
                 _ => Ok(0),
             },
             #[cfg(target_os = "android")]
-            Self::AndroidBitPerfectDop { container_bytes, channels, .. } => {
-                let sil = dsd::dop_silence_bytes(*channels, *container_bytes, pre_frames, marker_toggle);
+            Self::AndroidBitPerfectDop {
+                container_bytes,
+                channels,
+                ..
+            } => {
+                let sil =
+                    dsd::dop_silence_bytes(*channels, *container_bytes, pre_frames, marker_toggle);
                 let _ = crate::android_bt::write_bitperfect_dop(&sil);
                 Ok(pre_frames as u64)
             }
@@ -1281,7 +1516,11 @@ impl NativeDsdOut {
                 *dop_rate as f64 / 1000.0
             ),
             #[cfg(windows)]
-            Self::Asio { out, dsd_rate, dop_rate } => match out.mode() {
+            Self::Asio {
+                out,
+                dsd_rate,
+                dop_rate,
+            } => match out.mode() {
                 crate::asio::Mode::NativeDsd { .. } => format!(
                     "Native DSD{mult} · ASIO · {:.2} MHz (1-bit)",
                     *dsd_rate as f64 / 1_000_000.0
@@ -1345,8 +1584,7 @@ impl NativeDsdOut {
 #[allow(clippy::too_many_arguments)]
 fn run_native_dsd(
     live_track: &mut NextTrack,
-    #[allow(unused_variables)]
-    mut raw: RawDsd<BufReader<Box<dyn ReadSeek>>>,
+    #[allow(unused_variables)] mut raw: RawDsd<BufReader<Box<dyn ReadSeek>>>,
     mut h: dsd::Header,
     at: f64,
     prefetched: &mut Option<NextTrack>,
@@ -1362,13 +1600,21 @@ fn run_native_dsd(
     if let Ok(mut m) = meter.lock() {
         m.path = out.route_label(h);
     }
-    #[cfg_attr(not(any(windows, target_os = "android")), allow(unused_mut, unused_variables))]
+    #[cfg_attr(
+        not(any(windows, target_os = "android")),
+        allow(unused_mut, unused_variables)
+    )]
     let mut marker_toggle = false;
     let mut sent_units = 0u64; // DoP frames or ASIO DSD sample bits
     #[allow(unused_mut)]
     let mut unit_rate = h.dop_pcm_rate() as f64;
     #[cfg(windows)]
-    if let NativeDsdOut::Asio { out: ref ao, dsd_rate, .. } = out {
+    if let NativeDsdOut::Asio {
+        out: ref ao,
+        dsd_rate,
+        ..
+    } = out
+    {
         if matches!(ao.mode(), crate::asio::Mode::NativeDsd { .. }) {
             unit_rate = dsd_rate as f64;
         }
@@ -1379,8 +1625,15 @@ fn run_native_dsd(
     let pre_frames = (h.dop_pcm_rate() / 50) as usize;
     match &out {
         #[cfg(windows)]
-        NativeDsdOut::WasapiDop { out: w, channels, .. } => {
-            let sil = dsd::dop_silence_bytes(*channels, w.container_bytes(), pre_frames, &mut marker_toggle);
+        NativeDsdOut::WasapiDop {
+            out: w, channels, ..
+        } => {
+            let sil = dsd::dop_silence_bytes(
+                *channels,
+                w.container_bytes(),
+                pre_frames,
+                &mut marker_toggle,
+            );
             w.push_raw(&sil)?;
             sent_units += pre_frames as u64;
         }
@@ -1393,15 +1646,21 @@ fn run_native_dsd(
                 sent_units += (bytes * 8) as u64;
             }
             crate::asio::Mode::Dop { container_bytes } => {
-                let sil = dsd::dop_silence_bytes(2, container_bytes, pre_frames, &mut marker_toggle);
+                let sil =
+                    dsd::dop_silence_bytes(2, container_bytes, pre_frames, &mut marker_toggle);
                 a.push_dop_interleaved(&sil, container_bytes);
                 sent_units += pre_frames as u64;
             }
             _ => {}
         },
         #[cfg(target_os = "android")]
-        NativeDsdOut::AndroidBitPerfectDop { container_bytes, channels, .. } => {
-            let sil = dsd::dop_silence_bytes(*channels, *container_bytes, pre_frames, &mut marker_toggle);
+        NativeDsdOut::AndroidBitPerfectDop {
+            container_bytes,
+            channels,
+            ..
+        } => {
+            let sil =
+                dsd::dop_silence_bytes(*channels, *container_bytes, pre_frames, &mut marker_toggle);
             let _ = crate::android_bt::write_bitperfect_dop(&sil);
             sent_units += pre_frames as u64;
         }
@@ -1418,7 +1677,10 @@ fn run_native_dsd(
     if start_paused {
         out.pause();
     }
-    #[cfg_attr(not(any(windows, target_os = "android")), allow(unused_mut, unused_variables))]
+    #[cfg_attr(
+        not(any(windows, target_os = "android")),
+        allow(unused_mut, unused_variables)
+    )]
     let mut raw_buf: Vec<u8> = Vec::new();
     #[cfg(windows)]
     let mut left_planar = vec![0u8; 8192];
@@ -1513,9 +1775,7 @@ fn run_native_dsd(
                 }
             },
             #[cfg(target_os = "android")]
-            NativeDsdOut::AndroidBitPerfectDop { .. } => {
-                crate::android_bt::played_bitperfect_dop()
-            }
+            NativeDsdOut::AndroidBitPerfectDop { .. } => crate::android_bt::played_bitperfect_dop(),
             #[cfg(not(any(windows, target_os = "android")))]
             _ => 0,
         };
@@ -1565,10 +1825,18 @@ fn run_native_dsd(
 
         let produced_units: u64 = match &out {
             #[cfg(windows)]
-            NativeDsdOut::WasapiDop { out: w, channels, .. } => {
+            NativeDsdOut::WasapiDop {
+                out: w, channels, ..
+            } => {
                 raw_buf.clear();
                 let frames = raw
-                    .read_dop_frames(*channels, w.container_bytes(), &mut raw_buf, &mut marker_toggle, 4096)
+                    .read_dop_frames(
+                        *channels,
+                        w.container_bytes(),
+                        &mut raw_buf,
+                        &mut marker_toggle,
+                        4096,
+                    )
                     .map_err(|e| e.to_string())?;
                 if frames > 0 {
                     if let Err(e) = w.push_raw(&raw_buf) {
@@ -1602,10 +1870,20 @@ fn run_native_dsd(
                 _ => 0,
             },
             #[cfg(target_os = "android")]
-            NativeDsdOut::AndroidBitPerfectDop { container_bytes, channels, .. } => {
+            NativeDsdOut::AndroidBitPerfectDop {
+                container_bytes,
+                channels,
+                ..
+            } => {
                 raw_buf.clear();
                 let frames = raw
-                    .read_dop_frames(*channels, *container_bytes, &mut raw_buf, &mut marker_toggle, 4096)
+                    .read_dop_frames(
+                        *channels,
+                        *container_bytes,
+                        &mut raw_buf,
+                        &mut marker_toggle,
+                        4096,
+                    )
                     .map_err(|e| e.to_string())?;
                 if frames > 0 {
                     let written = crate::android_bt::write_bitperfect_dop(&raw_buf);
@@ -1636,7 +1914,9 @@ fn run_native_dsd(
                                     let br = BufReader::with_capacity(256 * 1024, nf);
                                     if let Some(nraw) = RawDsd::open(br, nh, 0.0) {
                                         #[allow(unused_assignments)]
-                    { raw = nraw; }
+                                        {
+                                            raw = nraw;
+                                        }
                                         h = nh;
                                         pending_switches.push_back((sent_units, next.clone()));
                                         eof = false;
@@ -1713,7 +1993,12 @@ fn run_native_dsd_remaster(
     #[allow(unused_mut)]
     let mut unit_rate = dop_rate_hz as f64;
     #[cfg(windows)]
-    if let NativeDsdOut::Asio { out: ref ao, dsd_rate, .. } = out {
+    if let NativeDsdOut::Asio {
+        out: ref ao,
+        dsd_rate,
+        ..
+    } = out
+    {
         if matches!(ao.mode(), crate::asio::Mode::NativeDsd { .. }) {
             unit_rate = dsd_rate as f64;
         }
@@ -1736,7 +2021,10 @@ fn run_native_dsd_remaster(
     let mut mod_sent_frames = 0u64;
     let mut left_dsd = Vec::<u8>::with_capacity(65_536);
     let mut right_dsd = Vec::<u8>::with_capacity(65_536);
-    #[cfg_attr(not(any(windows, target_os = "android")), allow(unused_mut, unused_variables))]
+    #[cfg_attr(
+        not(any(windows, target_os = "android")),
+        allow(unused_mut, unused_variables)
+    )]
     let mut raw_buf = Vec::<u8>::with_capacity(65_536);
     let mut last_rev = live_dsp.rev();
 
@@ -1842,9 +2130,7 @@ fn run_native_dsd_remaster(
                 }
             },
             #[cfg(target_os = "android")]
-            NativeDsdOut::AndroidBitPerfectDop { .. } => {
-                crate::android_bt::played_bitperfect_dop()
-            }
+            NativeDsdOut::AndroidBitPerfectDop { .. } => crate::android_bt::played_bitperfect_dop(),
             #[cfg(not(any(windows, target_os = "android")))]
             _ => 0,
         };
@@ -1895,6 +2181,7 @@ fn run_native_dsd_remaster(
 
         let mut samples = vec![];
         decoder.decode(&mut samples)?;
+        crate::dsp::sanitize_audio_samples(&mut samples);
         eof = samples.is_empty();
         source_frames += (samples.len() / channels) as u64;
         if channels == 1 {
@@ -1948,7 +2235,11 @@ fn run_native_dsd_remaster(
                     );
                     if frames > 0 {
                         if let Err(e) = w.push_raw(&raw_buf) {
-                            preserve_prefetched(prefetched, &mut pending_switches, &mut deferred_next);
+                            preserve_prefetched(
+                                prefetched,
+                                &mut pending_switches,
+                                &mut deferred_next,
+                            );
                             return Err(e);
                         }
                     }
@@ -1984,7 +2275,9 @@ fn run_native_dsd_remaster(
                     _ => 0,
                 },
                 #[cfg(target_os = "android")]
-                NativeDsdOut::AndroidBitPerfectDop { container_bytes, .. } => {
+                NativeDsdOut::AndroidBitPerfectDop {
+                    container_bytes, ..
+                } => {
                     let frames = crate::dsd_mod::pack_planar_to_dop(
                         &left_dsd,
                         &right_dsd,
@@ -1995,7 +2288,11 @@ fn run_native_dsd_remaster(
                     if frames > 0 {
                         let written = crate::android_bt::write_bitperfect_dop(&raw_buf);
                         if written < 0 {
-                            preserve_prefetched(prefetched, &mut pending_switches, &mut deferred_next);
+                            preserve_prefetched(
+                                prefetched,
+                                &mut pending_switches,
+                                &mut deferred_next,
+                            );
                             return Err("USB DAC disconnected".into());
                         }
                     }
@@ -2017,8 +2314,7 @@ fn run_native_dsd_remaster(
                 } else if let Ok((nf, nlen)) = next.source.open() {
                     let media = SeekableMedia::new(nf, (nlen > 0).then_some(nlen));
                     if let Ok((next_dec, next_info)) = Stream::new(media, 0.0) {
-                        let next_rate =
-                            next_info["pcm"].as_u64().unwrap_or(src_rate as u64) as u32;
+                        let next_rate = next_info["pcm"].as_u64().unwrap_or(src_rate as u64) as u32;
                         let next_ch = next_info["channels"].as_u64().unwrap_or(2) as usize;
                         let next_mod = pick_44k_rate(next_rate);
                         decoder = next_dec;
@@ -2035,13 +2331,8 @@ fn run_native_dsd_remaster(
                         convert = if src_rate == mod_rate {
                             None
                         } else {
-                            FftFixedInOut::<f32>::new(
-                                src_rate as usize,
-                                mod_rate as usize,
-                                2048,
-                                2,
-                            )
-                            .ok()
+                            FftFixedInOut::<f32>::new(src_rate as usize, mod_rate as usize, 2048, 2)
+                                .ok()
                         };
                         delay = convert.as_ref().map_or(0, |r| r.output_delay());
                         pending_switches.push_back((sent_units, next));
@@ -2273,7 +2564,9 @@ fn run_single(
     if let Ok(mut meter_state) = meter.lock() {
         meter_state.path = format_route_path(
             route,
-            output_rate,
+            &source_format_label(&live_track.source, cur_bits),
+            rate,
+            output.details(),
             cur_bits,
             cur_dsd_mult,
             resampled,
@@ -2467,13 +2760,12 @@ fn run_single(
                 }
                 continue;
             }
-            let speed_x = (tape_scrub.speed_x100.load(Ordering::Relaxed) as f32 / 100.0)
-                .clamp(2.5, 22.0);
+            let speed_x =
+                (tape_scrub.speed_x100.load(Ordering::Relaxed) as f32 / 100.0).clamp(2.5, 22.0);
             let dur = (tape_scrub.duration_ms.load(Ordering::Relaxed) as f64 / 1000.0).max(0.1);
             let grain_frames = ((output_rate as usize) / 22).clamp(1024, 8192);
-            let step_sec = (want_scrub as f64)
-                * (speed_x as f64)
-                * (grain_frames as f64 / output_rate as f64);
+            let step_sec =
+                (want_scrub as f64) * (speed_x as f64) * (grain_frames as f64 / output_rate as f64);
             let next_sec = (tape_scrub_sec + step_sec).clamp(0.0, dur);
             let at_start = want_scrub < 0 && next_sec <= 0.005;
             let at_end = want_scrub > 0 && next_sec >= (dur - 0.06).max(0.0);
@@ -2604,10 +2896,7 @@ fn run_single(
             prepared = true;
         }
         #[cfg(windows)]
-        if opts.device.is_empty()
-            && !is_exclusive_out
-            && !is_tail.load(Ordering::Acquire)
-        {
+        if opts.device.is_empty() && !is_exclusive_out && !is_tail.load(Ordering::Acquire) {
             if let Output::Shared(ref s) = output {
                 if s.endpoint_epoch != 0
                     && crate::win_rt::default_endpoint_epoch() != s.endpoint_epoch
@@ -2650,8 +2939,8 @@ fn run_single(
             }
         }
         if let Ok(mut meter_state) = meter.lock() {
-            meter_state.seconds =
-                track_start_sec + played.saturating_sub(track_play_base) as f64 / output_rate as f64;
+            meter_state.seconds = track_start_sec
+                + played.saturating_sub(track_play_base) as f64 / output_rate as f64;
         }
         if eof && played >= sent {
             if !is_tail.load(Ordering::Acquire) {
@@ -2691,6 +2980,9 @@ fn run_single(
         }
         samples_buf.clear();
         decoder.decode(&mut samples_buf)?;
+        if is_exclusive_out {
+            crate::dsp::sanitize_audio_samples(&mut samples_buf);
+        }
         eof = samples_buf.is_empty();
         source_frames += (samples_buf.len() / channels) as u64;
         if channels == 1 && stride == 2 {
@@ -2711,7 +3003,9 @@ fn run_single(
                 if let Ok(mut meter_state) = meter.lock() {
                     meter_state.path = format_route_path(
                         route,
-                        output_rate,
+                        &source_format_label(&live_track.source, cur_bits),
+                        rate,
+                        output.details(),
                         cur_bits,
                         cur_dsd_mult,
                         resampled,
@@ -2721,6 +3015,9 @@ fn run_single(
                 }
             }
             fx.process(&mut samples_buf);
+        }
+        if let Ok(mut meter_state) = meter.lock() {
+            meter_state.channel_peak = channel_peaks(&samples_buf);
         }
         if let Some(resampler) = &mut convert {
             for frame in samples_buf.chunks_exact(2) {
@@ -2780,13 +3077,15 @@ fn run_single(
                 } else if let Ok((nf, nlen)) = next.source.open() {
                     let media = SeekableMedia::new(nf, (nlen > 0).then_some(nlen));
                     if let Ok((next_dec, next_info)) = Stream::new(media, 0.0) {
-                        let next_rate =
-                            next_info["pcm"].as_u64().unwrap_or(rate as u64) as u32;
+                        let next_rate = next_info["pcm"].as_u64().unwrap_or(rate as u64) as u32;
                         let next_ch = next_info["channels"].as_u64().unwrap_or(2) as usize;
                         let can_chain = (!is_exclusive_out
                             && (cfg!(target_os = "android") || !opts.strict))
                             || (next_rate == output_rate && next_ch == channels);
                         if can_chain {
+                            let mut next_cfg = live_dsp.snapshot();
+                            next_cfg.replay_gain.tags = next.replay_gain_tags;
+                            live_dsp.update(next_cfg);
                             let prev_rate = rate;
                             decoder = next_dec;
                             rate = next_rate;
@@ -2819,7 +3118,9 @@ fn run_single(
                             if let Ok(mut m) = meter.lock() {
                                 m.path = format_route_path(
                                     route,
-                                    output_rate,
+                                    &source_format_label(&next.source, next.bits),
+                                    rate,
+                                    output.details(),
                                     cur_bits,
                                     cur_dsd_mult,
                                     resampled,
@@ -2896,19 +3197,60 @@ fn route_change_recovery_classifier() {
         "A backend-specific error has occurred: 0x8889000A",
         "A backend-specific error has occurred: 0x88890019",
     ] {
-        assert!(is_recoverable_route_change(err), "expected recoverable: {err}");
+        assert!(
+            is_recoverable_route_change(err),
+            "expected recoverable: {err}"
+        );
     }
     for err in [
         "Output format mismatch. Choose another device or disable strict matching.",
         "Exclusive output requires unity volume",
         "No such file or directory",
     ] {
-        assert!(!is_recoverable_route_change(err), "expected non-recoverable: {err}");
+        assert!(
+            !is_recoverable_route_change(err),
+            "expected non-recoverable: {err}"
+        );
     }
-    assert!(friendly_audio_error("A backend-specific error has occurred: 0x8889000A".into())
-        .contains("exclusive use by another app"));
-    assert!(friendly_audio_error("A backend-specific error has occurred: 0x88890004".into())
-        .contains("disconnected"));
+    assert!(
+        friendly_audio_error("A backend-specific error has occurred: 0x8889000A".into())
+            .contains("exclusive use by another app")
+    );
+    assert!(
+        friendly_audio_error("A backend-specific error has occurred: 0x88890004".into())
+            .contains("disconnected")
+    );
+}
+
+#[test]
+fn route_diagnostics_distinguish_source_and_output_without_claiming_bit_perfect() {
+    let path = format_route_path(
+        "Shared PCM",
+        "FLAC",
+        96_000,
+        OutputDetails {
+            format: "CPAL F32",
+            rate: 48_000,
+            bits: 32,
+            channels: 2,
+        },
+        24,
+        0,
+        true,
+        false,
+        crate::dsp::LiveConfig::default(),
+    );
+
+    assert!(path.contains("FLAC · 96000 Hz / 24 bit"));
+    assert!(path.contains("CPAL F32 48000 Hz / 32 bit / 2 ch"));
+    assert!(path.contains("Resampled"));
+    assert!(!path.to_ascii_lowercase().contains("bit-perfect"));
+}
+
+#[test]
+fn channel_peak_diagnostics_track_left_and_right_independently() {
+    assert_eq!(channel_peaks(&[0.25, -0.5, -0.75, 0.125]), [0.75, 0.5]);
+    assert_eq!(channel_peaks(&[f32::NAN, 0.0]), [0.0, 0.0]);
 }
 
 #[test]

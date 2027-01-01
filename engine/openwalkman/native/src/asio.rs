@@ -313,7 +313,11 @@ unsafe extern "C" fn cb_buffer_switch(double_index: i32, _direct_process: i32) {
     let dst_r = core::slice::from_raw_parts_mut(s.buffers[1][idx] as *mut u8, bytes_per_ch);
     let mut advanced = false;
     if let Ok(mut ring) = s.ring.try_lock() {
-        if !ring.paused && !ring.closed && ring.left.len() >= bytes_per_ch && ring.right.len() >= bytes_per_ch {
+        if !ring.paused
+            && !ring.closed
+            && ring.left.len() >= bytes_per_ch
+            && ring.right.len() >= bytes_per_ch
+        {
             drain_to_slice(&mut ring.left, dst_l);
             drain_to_slice(&mut ring.right, dst_r);
             advanced = true;
@@ -444,6 +448,24 @@ impl Output {
         self.rate
     }
 
+    pub fn pcm_format(&self) -> Option<(&'static str, u16)> {
+        match self.mode {
+            Mode::Pcm {
+                sample_type: ASIO_ST_INT16_LSB,
+            } => Some(("ASIO PCM 16-bit", 16)),
+            Mode::Pcm {
+                sample_type: ASIO_ST_INT24_LSB,
+            } => Some(("ASIO PCM 24-bit", 24)),
+            Mode::Pcm {
+                sample_type: ASIO_ST_INT32_LSB,
+            } => Some(("ASIO PCM 32-bit", 32)),
+            Mode::Pcm {
+                sample_type: ASIO_ST_FLOAT32_LSB,
+            } => Some(("ASIO PCM float", 32)),
+            _ => None,
+        }
+    }
+
     pub fn played(&self) -> Result<u64, String> {
         if self.session.reset_requested.load(Ordering::Acquire) {
             return Err("ASIO device requested reset".into());
@@ -565,7 +587,10 @@ unsafe fn run_asio_thread(
         &mut raw_ptr,
     );
     if create_hr != 0 || raw_ptr.is_null() {
-        return Err(format!("Could not instantiate ASIO driver (0x{:08X})", create_hr as u32));
+        return Err(format!(
+            "Could not instantiate ASIO driver (0x{:08X})",
+            create_hr as u32
+        ));
     }
     let drv = raw_ptr as *mut IAsio;
     let vtbl = &*(*drv).vtbl;
@@ -593,12 +618,20 @@ unsafe fn run_asio_thread(
             format_type: K_ASIO_DSD_FORMAT,
             future: [0u8; 508],
         };
-        let can = (vtbl.future)(raw_ptr, K_ASIO_CAN_DO_IO_FORMAT, (&mut fmt as *mut AsioIoFormat).cast());
+        let can = (vtbl.future)(
+            raw_ptr,
+            K_ASIO_CAN_DO_IO_FORMAT,
+            (&mut fmt as *mut AsioIoFormat).cast(),
+        );
         if can != ASE_SUCCESS && can != ASE_OK {
             (vtbl.release)(raw_ptr);
             return Err("ASIO driver does not advertise Native DSD IO format".into());
         }
-        let set = (vtbl.future)(raw_ptr, K_ASIO_SET_IO_FORMAT, (&mut fmt as *mut AsioIoFormat).cast());
+        let set = (vtbl.future)(
+            raw_ptr,
+            K_ASIO_SET_IO_FORMAT,
+            (&mut fmt as *mut AsioIoFormat).cast(),
+        );
         if set != ASE_SUCCESS && set != ASE_OK {
             (vtbl.release)(raw_ptr);
             return Err("ASIO driver refused Native DSD mode".into());
@@ -608,7 +641,11 @@ unsafe fn run_asio_thread(
             format_type: K_ASIO_PCM_FORMAT,
             future: [0u8; 508],
         };
-        let _ = (vtbl.future)(raw_ptr, K_ASIO_SET_IO_FORMAT, (&mut fmt as *mut AsioIoFormat).cast());
+        let _ = (vtbl.future)(
+            raw_ptr,
+            K_ASIO_SET_IO_FORMAT,
+            (&mut fmt as *mut AsioIoFormat).cast(),
+        );
     }
 
     if (vtbl.can_sample_rate)(raw_ptr, target_rate as f64) != ASE_OK
@@ -645,7 +682,9 @@ unsafe fn run_asio_thread(
             ASIO_ST_INT24_LSB => Mode::Dop { container_bytes: 3 },
             other => {
                 (vtbl.release)(raw_ptr);
-                return Err(format!("ASIO DoP requires 24/32-bit integer PCM (got {other})"));
+                return Err(format!(
+                    "ASIO DoP requires 24/32-bit integer PCM (got {other})"
+                ));
             }
         },
         OpenRequest::Pcm { .. } => match ch_info.sample_type {
@@ -721,7 +760,10 @@ unsafe fn run_asio_thread(
         (vtbl.release)(raw_ptr);
         return Err("ASIO driver failed to start stream".into());
     }
-    if ready.send(Ok((session.clone(), mode, target_rate))).is_err() {
+    if ready
+        .send(Ok((session.clone(), mode, target_rate)))
+        .is_err()
+    {
         stop_flag.store(true, Ordering::Release);
     }
     while !stop_flag.load(Ordering::Acquire) && !session.reset_requested.load(Ordering::Acquire) {
