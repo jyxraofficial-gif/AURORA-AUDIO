@@ -27,7 +27,7 @@ public class WmApkProvider extends ContentProvider {
         Context ctx = getContext();
         if (ctx == null || uri == null || !"crash-log".equals(uri.getLastPathSegment()))
             throw new FileNotFoundException("Crash log unavailable");
-        File target = new File(ctx.getFilesDir(), "velora_crash.txt");
+        File target = new File(ctx.getFilesDir(), "wm_crash.txt");
         if (!target.isFile()) throw new FileNotFoundException("Crash log missing");
         return target;
     }
