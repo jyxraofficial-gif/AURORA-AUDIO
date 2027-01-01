@@ -98,7 +98,17 @@ class WalkmanMedia3Player(
         val state = State.Builder()
             .setAvailableCommands(
                 Player.Commands.Builder()
-                    .addAllReadOnlyCommands()
+                    .addAll(
+                        Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
+                        Player.COMMAND_GET_TIMELINE,
+                        Player.COMMAND_GET_MEDIA_ITEMS_METADATA,
+                        Player.COMMAND_GET_METADATA,
+                        Player.COMMAND_GET_AUDIO_ATTRIBUTES,
+                        Player.COMMAND_GET_VOLUME,
+                        Player.COMMAND_GET_DEVICE_VOLUME,
+                        Player.COMMAND_GET_TEXT,
+                        Player.COMMAND_GET_TRACKS
+                    )
                     .addAll(
                         Player.COMMAND_PLAY_PAUSE,
                         Player.COMMAND_PREPARE,

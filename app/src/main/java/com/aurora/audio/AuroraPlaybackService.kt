@@ -1,5 +1,6 @@
 package com.aurora.audio
 
+import app.wm.nativeplayer.R
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
@@ -45,19 +46,18 @@ class AuroraPlaybackService : MediaSessionService() {
             .build()
     }
     private val mediaSessionCallback = object : MediaSession.Callback {
-        override fun onConnectAsync(
+        override fun onConnect(
             session: MediaSession,
             controller: MediaSession.ControllerInfo
-        ): ListenableFuture<MediaSession.ConnectionResult> {
+        ): MediaSession.ConnectionResult {
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
                 .buildUpon()
                 .add(stopAndCloseCommand)
                 .build()
-            val result = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(commands)
                 .setMediaButtonPreferences(listOf(stopAndCloseButton))
                 .build()
-            return Futures.immediateFuture(result)
         }
 
         override fun onCustomCommand(
@@ -90,7 +90,7 @@ class AuroraPlaybackService : MediaSessionService() {
                     .putBoolean("force_player_open", false)
                     .apply()
             }
-            triggerNotificationUpdate()
+            onUpdateNotification(session, false)
             return Futures.immediateFuture(
                 SessionResult(SessionResult.RESULT_SUCCESS)
             )

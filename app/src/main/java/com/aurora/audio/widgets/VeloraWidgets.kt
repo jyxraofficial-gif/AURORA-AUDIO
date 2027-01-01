@@ -16,7 +16,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.aurora.audio.AuroraPlaybackService
 import com.aurora.audio.MainActivity
-import com.aurora.audio.R
+import app.wm.nativeplayer.R
 
 private const val TAG = "VeloraWidgets"
 private const val ACTION_PREVIOUS = "com.aurora.audio.widget.PREVIOUS"

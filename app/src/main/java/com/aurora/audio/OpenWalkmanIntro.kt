@@ -1,5 +1,6 @@
 package com.aurora.audio
 
+import app.wm.nativeplayer.R
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
