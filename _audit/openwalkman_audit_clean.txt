@@ -1,0 +1,167 @@
+﻿
+=== VELORA / AURORA / MEDIA3 ===
+.github/workflows/android-ci.yml:8:      - work/velora-playback
+.github/workflows/android-ci.yml:9:      - work/velora-walkman-engine-foldman-ui
+.github/workflows/android-ci.yml:14:      - work/velora-walkman-engine-foldman-ui
+.github/workflows/android-ci.yml:67:          name: velora-debug-apk
+.github/workflows/android-ci.yml:161:          ldd "$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64" | tee /tmp/aurora-qemu-libraries.txt
+.github/workflows/android-ci.yml:162:          if grep -q "not found" /tmp/aurora-qemu-libraries.txt; then
+NOTICE-FOLDMAN.txt:9:Velora's player interface is an adaptation of the cassette-deck presentation in Foldman.
+NOTICE-FOLDMAN.txt:10:The Velora implementation is modified and uses Velora's existing Media3 playback controller.
+README.md:2:Velora is a premium Android music player with advanced audiophile audio tuning and custom DSP.
+THIRD_PARTY_NOTICES.md:5:Velora's optional cassette-deck sound design and optional phase-linearizer/vinyl-character DSP are Kotlin adaptations of selected ideas from OpenWalkman. The cassette home-screen widget's playback-synchronised ViewFlipper reel behavior is adapted from `native/android/WmCassetteWidget.java` at OpenWalkman v1.6.4f. The sound design references commit [f1b3751](https://github.com/ExelecAKL/OpenWalkman/commit/f1b3751c850daa4b5b766b091a1a2be2ebb2feab); the DSP adaptation references the `native/src/dsp.rs` processing chain at [v1.6.4f](https://github.com/ExelecAKL/OpenWalkman/commit/cbe6d2b00ecd3d48089c2d7d3a9eb2deb99a33ae). These are optional, disabled-by-default effects, not claims of reproducing Sony proprietary processing.
+app/MainActivity.backup.txt:1:package com.aurora.audio
+app/MainActivity.backup.txt:35:            AuroraAudioScreen()
+app/MainActivity.backup.txt:41:fun AuroraAudioScreen() {
+app/MainActivity.before-fullscreen.txt:1:package com.aurora.audio
+app/MainActivity.before-fullscreen.txt:39:            AuroraAudioScreen()
+app/MainActivity.before-fullscreen.txt:45:fun AuroraAudioScreen() {
+app/build.gradle.kts:12:        // Keep the existing application ID so this migration can update the installed Velora app.
+app/build.gradle.kts:13:        applicationId = "com.aurora.audio"
+app/src/androidTest/java/com/aurora/audio/PlaybackManifestInstrumentedTest.kt:1:package com.aurora.audio
+app/src/androidTest/java/com/aurora/audio/PlaybackManifestInstrumentedTest.kt:35:        val component = ComponentName(context, AuroraPlaybackService::class.java)
+app/src/androidTest/java/com/aurora/audio/PlaybackManifestInstrumentedTest.kt:40:        assertTrue("Playback service must be exported for Media3 controllers", info.exported)
+app/src/androidTest/java/com/aurora/audio/PlaybackManifestInstrumentedTest.kt:54:            ComponentName(context, AuroraPlaybackService::class.java)
+app/src/androidTest/java/com/aurora/audio/PlaybackManifestInstrumentedTest.kt:82:        val preferences = context.getSharedPreferences("aurora_audio", android.content.Context.MODE_PRIVATE)
+app/src/androidTest/java/com/aurora/audio/PlaybackManifestInstrumentedTest.kt:86:            ComponentName(context, AuroraPlaybackService::class.java)
+app/src/androidTest/java/com/aurora/audio/PlaybackManifestInstrumentedTest.kt:99:                    listOf(MediaItem.fromUri("https://example.invalid/aurora-queue-test.mp3"))
+app/src/main/java/app/wm/nativeplayer/WmActivity.java:83:                File file = new File(context.getFilesDir(), "velora_crash.txt");
+app/src/main/java/app/wm/nativeplayer/WmActivity.java:102:        File log = new File(context.getFilesDir(), "velora_crash.txt");
+app/src/main/java/app/wm/nativeplayer/WmActivity.java:111:            send.putExtra(Intent.EXTRA_SUBJECT, "Velora crash log");
+app/src/main/java/app/wm/nativeplayer/WmActivity.java:113:            send.setClipData(android.content.ClipData.newUri(context.getContentResolver(), "Velora crash log", uri));
+app/src/main/java/app/wm/nativeplayer/WmActivity.java:114:            context.startActivity(Intent.createChooser(send, "Share Velora crash log")
+app/src/main/java/app/wm/nativeplayer/WmApkProvider.java:30:        File target = new File(ctx.getFilesDir(), "velora_crash.txt");
+app/src/main/java/com/aurora/audio/ArtworkDiskCache.kt:1:package com.aurora.audio
+app/src/main/java/com/aurora/audio/ArtworkDiskCache.kt:15:    private const val DIRECTORY = "velora-artwork-v1"
+app/src/main/java/com/aurora/audio/AudioFileEligibility.kt:1:package com.aurora.audio
+app/src/main/java/com/aurora/audio/AuroraPalette.kt:1:package com.aurora.audio
+app/src/main/java/com/aurora/audio/AuroraPalette.kt:5:internal data class AuroraPalette(
+app/src/main/java/com/aurora/audio/AuroraPalette.kt:16:internal object AuroraPalettes {
+app/src/main/java/com/aurora/audio/AuroraPalette.kt:19:        AuroraPalette("walkman", "Walkman Gold", Color(0xFFF5CE79), Color(0xFF9A7738), Color(0xFFE6B85C), Color(0xFFFFE7A8), Color(0xFF090A0C), Color(0xFF191A1D)),
+app/src/main/java/com/aurora/audio/AuroraPalette.kt:20:        AuroraPalette("aurora", "Velora Blue", Color(0xFF8DAEFF), Color(0xFF315FA8), Color(0xFF65DCEB), Color(0xFFB6A0FF)),
+app/src/main/java/com/aurora/audio/AuroraPalette.kt:21:        AuroraPalette("arctic", "Arctic Cyan", Color(0xFF62DDF5), Color(0xFF167D9D), Color(0xFF8EBBFF), Color(0xFFC1F5F3)),
+app/src/main/java/com/aurora/audio/AuroraPalette.kt:22:        AuroraPalette("violet", "Nebula Violet", Color(0xFFB69CFF), Color(0xFF6848B8), Color(0xFF78C9FF), Color(0xFFFFA8D5)),
+app/src/main/java/com/aurora/audio/AuroraPalette.kt:23:        AuroraPalette("emerald", "Emerald", Color(0xFF62D6B0), Color(0xFF187E65), Color(0xFF77D9E8), Color(0xFFB6E6A0)),
+app/src/main/java/com/aurora/audio/AuroraPalette.kt:24:        AuroraPalette("rose", "Rose Quartz", Color(0xFFFF91B8), Color(0xFF9D456C), Color(0xFFFFC1A1), Color(0xFFB6A7FF)),
+app/src/main/java/com/aurora/audio/AuroraPalette.kt:25:        AuroraPalette("amber", "Solar Amber", Color(0xFFFFBE70), Color(0xFF9D632A), Color(0xFFFFE29A), Color(0xFFFF9B9B)),
+app/src/main/java/com/aurora/audio/AuroraPalette.kt:26:        AuroraPalette("nocturne", "Premium Nocturne", Color(0xFFB78AF4), Color(0xFF592E95), Color(0xFFAA1631), Color(0xFF9864C6), Color(0xFF0A0510), Color(0xFF1A1028))
+app/src/main/java/com/aurora/audio/AuroraPalette.kt:29:    fun find(id: String): AuroraPalette = all.firstOrNull { it.id == id } ?: all.first()
+app/src/main/java/com/aurora/audio/AuroraPlaybackService.kt:1:package com.aurora.audio
+app/src/main/java/com/aurora/audio/AuroraPlaybackService.kt:10:import com.aurora.audio.metadata.ReplayGainMetadata
+app/src/main/java/com/aurora/audio/AuroraPlaybackService.kt:11:import com.aurora.audio.metadata.ReplayGainMode
+app/src/main/java/com/aurora/audio/AuroraPlaybackService.kt:25:import com.aurora.audio.engine.WalkmanMedia3Player
+app/src/main/java/com/aurora/audio/AuroraPlaybackService.kt:26:import com.aurora.audio.widgets.ACTION_REFRESH_WIDGETS
+app/src/main/java/com/aurora/audio/AuroraPlaybackService.kt:27:import com.aurora.audio.widgets.VeloraWidgetActionReceiver
+app/src/main/java/com/aurora/audio/AuroraPlaybackService.kt:34:class AuroraPlaybackService : MediaSessionService() {
+app/src/main/java/com/aurora/audio/AuroraPlaybackService.kt:100:    private var player: WalkmanMedia3Player? = null
+app/src/main/java/com/aurora/audio/AuroraPlaybackService.kt:105:    private val playbackPreferences by lazy { getSharedPreferences("aurora_audio", MODE_PRIVATE) }
+app/src/main/java/com/aurora/audio/AuroraPlaybackService.kt:108:        Thread(runnable, "Velora-Queue-Persistence")
+app/src/main/java/com/aurora/audio/AuroraPlaybackService.kt:123:    private fun initializePersistedState(activePlayer: WalkmanMedia3Player) {
+app/src/main/java/com/aurora/audio/AuroraPlaybackService.kt:153:        sendBroadcast(Intent(this, VeloraWidgetActionReceiver::class.java).apply {
+app/src/main/java/com/aurora/audio/AuroraPlaybackService.kt:210:        val savedDeadline = getSharedPreferences("aurora_audio", MODE_PRIVATE)
+app/src/main/java/com/aurora/audio/AuroraPlaybackService.kt:263:     * The recovery is posted because Media3 calls onPlayerError immediately
+app/src/main/java/com/aurora/audio/AuroraPlaybackService.kt:312:    private fun restorePlaybackQueue(activePlayer: WalkmanMedia3Player) {
+app/src/main/java/com/aurora/audio/AuroraPlaybackService.kt:398:        val walkmanPlayer = WalkmanMedia3Player(contentResolver).apply { addListener(listener) }
+app/src/main/java/com/aurora/audio/AuroraPlaybackService.kt:407:                action = "com.aurora.audio.action.OPEN_PLAYER"
+app/src/main/java/com/aurora/audio/AuroraPlaybackService.kt:451:        const val ACTION_SET_SLEEP_TIMER = "com.aurora.audio.action.SET_SLEEP_TIMER"
+app/src/main/java/com/aurora/audio/AuroraPlaybackService.kt:452:        const val ACTION_SET_REPLAY_GAIN = "com.aurora.audio.action.SET_REPLAY_GAIN"
+app/src/main/java/com/aurora/audio/AuroraPlaybackService.kt:454:        const val ACTION_STOP_AND_CLOSE = "com.aurora.audio.action.STOP_AND_CLOSE"
+app/src/main/java/com/aurora/audio/AuroraPlayerVisuals.kt:1:package com.aurora.audio
+app/src/main/java/com/aurora/audio/AuroraPlayerVisuals.kt:35:fun AuroraPlayerArtwork(
+app/src/main/java/com/aurora/audio/AuroraPlayerVisuals.kt:92:            // Original Velora cassette-deck inspired empty-artwork state, drawn with Compose Canvas.
+app/src/main/java/com/aurora/audio/AuroraPlayerVisuals.kt:215:// Original Velora cassette-deck artwork. It recreates the mechanical layout in Compose
+app/src/main/java/com/aurora/audio/AuroraPlayerVisuals.kt:218:internal fun VeloraCassetteDeck(
+app/src/main/java/com/aurora/audio/AuroraPlayerVisuals.kt:226:    val reelTransition = rememberInfiniteTransition(label = "velora-cassette-reels")
+app/src/main/java/com/aurora/audio/CassetteSfxSynth.kt:1:package com.aurora.audio
+app/src/main/java/com/aurora/audio/LibraryCollections.kt:1:package com.aurora.audio
+app/src/main/java/com/aurora/audio/LibrarySearch.kt:1:package com.aurora.audio
+app/src/main/java/com/aurora/audio/LyricsSidecarResolver.kt:1:package com.aurora.audio
+app/src/main/java/com/aurora/audio/LyricsSidecarResolver.kt:10:import com.aurora.audio.metadata.BoundedTextReader
+app/src/main/java/com/aurora/audio/M3uPlaylistCodec.kt:1:package com.aurora.audio
+app/src/main/java/com/aurora/audio/M3uPlaylistCodec.kt:8:/** M3U8-compatible codec. Velora exports content URIs for reliable same-device round trips. */
+app/src/main/java/com/aurora/audio/MainActivity.kt:1:package com.aurora.audio
+
+=== JNI / RUST EXPORTS ===
+engine/openwalkman/native/src/android_bt.rs:6:    JNIEnv, JavaVM, NativeMethod,
+engine/openwalkman/native/src/android_bt.rs:55:        // NativeActivity loads libwm_native.so via dlopen() rather than System.loadLibrary(),
+engine/openwalkman/native/src/android_bt.rs:59:            NativeMethod {
+engine/openwalkman/native/src/android_bt.rs:62:                fn_ptr: Java_app_wm_nativeplayer_WmActivity_nativeWakeMediaController as *mut c_void,
+engine/openwalkman/native/src/android_bt.rs:64:            NativeMethod {
+engine/openwalkman/native/src/android_bt.rs:67:                fn_ptr: Java_app_wm_nativeplayer_WmActivity_nativeStopAmbience as *mut c_void,
+engine/openwalkman/native/src/android_bt.rs:69:            NativeMethod {
+engine/openwalkman/native/src/android_bt.rs:72:                fn_ptr: Java_app_wm_nativeplayer_WmActivity_nativeOnResume as *mut c_void,
+engine/openwalkman/native/src/android_bt.rs:893:#[no_mangle]
+engine/openwalkman/native/src/android_bt.rs:894:pub extern "system" fn Java_app_wm_nativeplayer_WmActivity_nativeWakeMediaController(
+engine/openwalkman/native/src/android_bt.rs:942:#[no_mangle]
+engine/openwalkman/native/src/android_bt.rs:943:pub extern "system" fn Java_app_wm_nativeplayer_WmActivity_nativeOnResume(
+engine/openwalkman/native/src/android_bt.rs:953:#[no_mangle]
+engine/openwalkman/native/src/android_bt.rs:954:pub extern "system" fn Java_app_wm_nativeplayer_WmActivity_nativeStopAmbience(
+engine/openwalkman/native/src/lib.rs:39:#[no_mangle]
+engine/openwalkman/native/src/lib.rs:226:#[no_mangle]
+engine/openwalkman/native/src/lib.rs:232:#[no_mangle]
+
+=== KOTLIN FILES ===
+app/src/main/java/com/aurora/audio/ArtworkDiskCache.kt
+app/src/main/java/com/aurora/audio/AudioFileEligibility.kt
+app/src/main/java/com/aurora/audio/AuroraPalette.kt
+app/src/main/java/com/aurora/audio/AuroraPlaybackService.kt
+app/src/main/java/com/aurora/audio/AuroraPlayerVisuals.kt
+app/src/main/java/com/aurora/audio/CassetteSfxSynth.kt
+app/src/main/java/com/aurora/audio/LibraryCollections.kt
+app/src/main/java/com/aurora/audio/LibrarySearch.kt
+app/src/main/java/com/aurora/audio/LyricsSidecarResolver.kt
+app/src/main/java/com/aurora/audio/M3uPlaylistCodec.kt
+app/src/main/java/com/aurora/audio/MainActivity.kt
+app/src/main/java/com/aurora/audio/OpenWalkmanIntro.kt
+app/src/main/java/com/aurora/audio/OpenWalkmanSeekTimeline.kt
+app/src/main/java/com/aurora/audio/PlaybackErrorRecoveryState.kt
+app/src/main/java/com/aurora/audio/PlaybackQueueSnapshot.kt
+app/src/main/java/com/aurora/audio/PlayerQueueUiState.kt
+app/src/main/java/com/aurora/audio/QueueBookmarks.kt
+app/src/main/java/com/aurora/audio/SafAudioFolderScanner.kt
+app/src/main/java/com/aurora/audio/SleepTimerDeadline.kt
+app/src/main/java/com/aurora/audio/WalkmanUiComponents.kt
+app/src/main/java/com/aurora/audio/WalkmanUiSoundEngine.kt
+app/src/main/java/com/aurora/audio/bluetooth/BluetoothAudioRoutePanel.kt
+app/src/main/java/com/aurora/audio/dsp/AudioDiagnosticsPanel.kt
+app/src/main/java/com/aurora/audio/dsp/Aurora31BandEqPanel.kt
+app/src/main/java/com/aurora/audio/dsp/AuroraDspProcessor.kt
+app/src/main/java/com/aurora/audio/dsp/AuroraDspRuntime.kt
+app/src/main/java/com/aurora/audio/dsp/AuroraDspSettings.kt
+app/src/main/java/com/aurora/audio/dsp/AuroraRenderersFactory.kt
+app/src/main/java/com/aurora/audio/dsp/BiquadFilter.kt
+app/src/main/java/com/aurora/audio/dsp/CrossfadePlanner.kt
+app/src/main/java/com/aurora/audio/dsp/CrossfadeSettings.kt
+app/src/main/java/com/aurora/audio/dsp/DsdFileHeader.kt
+app/src/main/java/com/aurora/audio/dsp/DsdPcmPipeline.kt
+app/src/main/java/com/aurora/audio/dsp/DspAudioDiagnostics.kt
+app/src/main/java/com/aurora/audio/dsp/DspSpectrumAnalyzer.kt
+app/src/main/java/com/aurora/audio/dsp/ParametricEqPanel.kt
+app/src/main/java/com/aurora/audio/dsp/PcmCaptureAudioProcessor.kt
+app/src/main/java/com/aurora/audio/dsp/PcmCaptureBuffer.kt
+app/src/main/java/com/aurora/audio/dsp/PcmCaptureRenderersFactory.kt
+app/src/main/java/com/aurora/audio/dsp/PcmCrossfadeAudioProcessor.kt
+app/src/main/java/com/aurora/audio/dsp/PcmCrossfadeMixer.kt
+app/src/main/java/com/aurora/audio/dsp/PcmFrameRingBuffer.kt
+app/src/main/java/com/aurora/audio/dsp/WalkmanSoundAdjustments.kt
+app/src/main/java/com/aurora/audio/engine/OpenWalkmanNative.kt
+app/src/main/java/com/aurora/audio/engine/WalkmanMedia3Player.kt
+app/src/main/java/com/aurora/audio/metadata/BoundedTextReader.kt
+app/src/main/java/com/aurora/audio/metadata/LrcLyricsParser.kt
+app/src/main/java/com/aurora/audio/metadata/ReplayGainMetadata.kt
+app/src/main/java/com/aurora/audio/metadata/TtmlLyricsParser.kt
+app/src/main/java/com/aurora/audio/ui/FoldmanPlayerSurface.kt
+app/src/main/java/com/aurora/audio/widgets/VeloraWidgets.kt
+
+=== RES COUNTS ===
+drawable: 31
+drawable-nodpi: 12
+xml: 4
+layout: 4
+values: 3
+mipmap-xxxhdpi: 1
+mipmap-mdpi: 1
+mipmap-xxhdpi: 1
+mipmap-anydpi-v26: 1
+mipmap-hdpi: 1
+mipmap-xhdpi: 1
