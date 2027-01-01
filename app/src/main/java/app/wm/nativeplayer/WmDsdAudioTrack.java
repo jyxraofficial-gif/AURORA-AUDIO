@@ -59,8 +59,8 @@ public class WmDsdAudioTrack {
 
             List<AudioMixerAttributes> supported = am.getSupportedMixerAttributes(usb);
             AudioMixerAttributes chosen = null;
+            AudioFormat chosenFormat = null;
             int containerBytes = 0;
-            int encoding = AudioFormat.ENCODING_INVALID;
 
             // Prefer 32-bit container (24-in-32) or 24-bit packed bit-perfect at exact DoP rate
             for (AudioMixerAttributes attr : supported) {
@@ -74,17 +74,17 @@ public class WmDsdAudioTrack {
                 int enc = fmt.getEncoding();
                 if (enc == AudioFormat.ENCODING_PCM_24BIT_PACKED) {
                     chosen = attr;
+                    chosenFormat = fmt;
                     containerBytes = 3;
-                    encoding = enc;
                     break;
                 } else if (enc == AudioFormat.ENCODING_PCM_32BIT && chosen == null) {
                     chosen = attr;
+                    chosenFormat = fmt;
                     containerBytes = 4;
-                    encoding = enc;
                 }
             }
 
-            if (chosen == null || containerBytes == 0) {
+            if (chosen == null || chosenFormat == null || containerBytes == 0) {
                 return 0;
             }
 
@@ -97,11 +97,7 @@ public class WmDsdAudioTrack {
                 return 0;
             }
 
-            AudioFormat format = new AudioFormat.Builder()
-                .setSampleRate(dopRate)
-                .setChannelMask(chMask)
-                .setEncoding(encoding)
-                .build();
+            AudioFormat format = chosenFormat;
 
             // Retain preference ownership immediately so every fallback clears the OEM override.
             activeUsbDevice = usb;
@@ -112,7 +108,7 @@ public class WmDsdAudioTrack {
                 close();
                 return 0;
             }
-            int minBuf = AudioTrack.getMinBufferSize(dopRate, chMask, encoding);
+            int minBuf = AudioTrack.getMinBufferSize(dopRate, chMask, format.getEncoding());
             if (minBuf <= 0) {
                 close();
                 return 0;
