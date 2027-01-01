@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use serde_json::{json, Value};
 
 /// Track identifiers are opaque indices into the host's local file catalog.
@@ -135,7 +137,7 @@ impl Queue {
             "playNextMany" | "appendMany" => {
                 full_snapshot = true;
                 if let Some(track) = self.track() {
-                    let ids: Vec<u32> = msg["ids"]
+                    let requested_ids: Vec<u32> = msg["ids"]
                         .as_array()
                         .into_iter()
                         .flatten()
@@ -143,26 +145,37 @@ impl Queue {
                         .filter_map(|value| u32::try_from(value).ok())
                         .collect();
                     let play_next = op == "playNextMany";
-                    for &new_id in ids.iter().filter(|&&new_id| new_id != track) {
-                        for list in [&mut self.order, &mut self.original] {
-                            list.retain(|&existing| existing != new_id);
-                        }
-                    }
                     if play_next {
-                        for new_id in ids.into_iter().rev().filter(|&new_id| new_id != track) {
-                            for list in [&mut self.order, &mut self.original] {
-                                let pos = list
-                                    .iter()
-                                    .position(|&existing| existing == track)
-                                    .map_or(0, |index| index + 1);
-                                list.insert(pos, new_id);
-                            }
+                        let mut seen = HashSet::new();
+                        let ids: Vec<u32> = requested_ids
+                            .into_iter()
+                            .filter(|&new_id| new_id != track && seen.insert(new_id))
+                            .collect();
+                        let queued: HashSet<u32> = ids.iter().copied().collect();
+                        self.order.retain(|&existing| !queued.contains(&existing));
+                        self.original
+                            .retain(|&existing| !queued.contains(&existing));
+                        for list in [&mut self.order, &mut self.original] {
+                            let pos = list
+                                .iter()
+                                .position(|&existing| existing == track)
+                                .map_or(0, |index| index + 1);
+                            list.splice(pos..pos, ids.iter().copied());
                         }
                     } else {
-                        for new_id in ids.into_iter().filter(|&new_id| new_id != track) {
-                            self.order.push(new_id);
-                            self.original.push(new_id);
-                        }
+                        let mut seen = HashSet::new();
+                        let mut ids: Vec<u32> = requested_ids
+                            .into_iter()
+                            .rev()
+                            .filter(|&new_id| new_id != track && seen.insert(new_id))
+                            .collect();
+                        ids.reverse();
+                        let queued: HashSet<u32> = ids.iter().copied().collect();
+                        self.order.retain(|&existing| !queued.contains(&existing));
+                        self.original
+                            .retain(|&existing| !queued.contains(&existing));
+                        self.order.extend(ids.iter().copied());
+                        self.original.extend(ids);
                     }
                     self.select(track);
                 }
